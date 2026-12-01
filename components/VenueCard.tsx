@@ -59,7 +59,7 @@ export function VenueCard({
           borderColor: premiumBanging ? venueCardPalette.gold : editorial ? venueCardPalette.border : premiumCard ? colors.goldDeep : featured ? colors.goldLine : colors.border,
           shadowColor: premiumCard ? colors.goldDeep : colors.green950,
         },
-        pressed && styles.pressed,
+        pressed && !compactPreview && styles.pressed,
         premiumBanging && styles.premiumBangingCard,
         premiumFeatured && styles.featuredCard,
         compact && styles.compactCard,

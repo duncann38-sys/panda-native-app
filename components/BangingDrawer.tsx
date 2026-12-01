@@ -191,6 +191,7 @@ export function BangingDrawer({
           keyExtractor={(venue) => venue.id}
           snapToInterval={cardWidth + cardGap}
           snapToAlignment="start"
+          removeClippedSubviews={false}
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={[styles.cards, { paddingHorizontal: sidePadding }]}
           keyboardShouldPersistTaps="handled"

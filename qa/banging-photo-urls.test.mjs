@@ -67,3 +67,13 @@ test('nearby and Banging caches retain venue data but omit photo references', ()
   assert.match(banging, /results: liveArea\.results\.map\(withoutCachedGooglePhotoReferences\)/);
   assert.match(banging, /cache: 'no-store'/);
 });
+
+test('Banging snap keeps card photos attached without applying press scale', () => {
+  const drawer = readFileSync(new URL('../components/BangingDrawer.tsx', import.meta.url), 'utf8');
+  const card = readFileSync(new URL('../components/VenueCard.tsx', import.meta.url), 'utf8');
+  const photo = readFileSync(new URL('../components/VenuePhoto.tsx', import.meta.url), 'utf8');
+  assert.match(drawer, /removeClippedSubviews=\{false\}/);
+  assert.match(card, /pressed && !compactPreview && styles\.pressed/);
+  assert.match(photo, /source=\{\{ uri: displayUri \|\| photo\.uri \}\}/);
+  assert.match(photo, /recyclingKey=\{venue\?\.id \?\? venueId\}/);
+});
