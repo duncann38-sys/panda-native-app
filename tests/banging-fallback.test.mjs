@@ -26,6 +26,7 @@ const { rotateBanging } = loadTypeScript('utils/banging-rotation.ts');
 const { normalizeBangingVenueList } = loadTypeScript('utils/discovery-data-safety.ts');
 const { minimalPartnerVenue } = loadTypeScript('utils/partner-venue-fallback.ts');
 const { buildBangingFallbackCandidates, mergeBangingOrganicResults } = loadTypeScript('utils/banging-fallback.ts');
+const { safeVenuePhotoRequestLimit } = loadTypeScript('utils/venue-photo-data.ts');
 const now = new Date('2026-10-10T00:00:00Z');
 
 function venue(id, extra = {}) {
@@ -97,9 +98,10 @@ test('available partner cards prevent an empty drawer when fewer than four organ
   assert.ok(deck.every(item => !item.premium));
 });
 
-test('organic Banging results do not require photos or display copy', () => {
-  const organic = venue('organic-no-photo', { photoNames: [], description: '', feature: '' });
-  assert.ok(rotateBanging([organic], now).some(item => item.id === 'organic-no-photo'));
+test('organic Banging results without cached photo metadata still request a fresh image by Place ID', () => {
+  const organic = venue('ChIJcurrentPhoto123', { photoNames: [], photoName: undefined, photoCount: 0, primaryPhotoPath: undefined, description: '', feature: '' });
+  assert.ok(rotateBanging([organic], now).some(item => item.id === 'ChIJcurrentPhoto123'));
+  assert.equal(safeVenuePhotoRequestLimit(organic), 1);
 });
 
 test('organic Banging keeps APK 102 rating and hospitality-category eligibility', () => {

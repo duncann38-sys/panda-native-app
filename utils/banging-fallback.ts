@@ -92,8 +92,8 @@ function safeCuratedSeed(venue: Venue): Venue {
 /**
  * Keep real nearby high-end discovery results visible when the separate Banging
  * directory is unavailable. APK 78's approved curated London IDs are the
- * last-resort name list; their synthetic distances, hours and photos are not
- * carried into the fallback cards.
+ * last-resort name list; synthetic distances and hours are omitted, and current
+ * photos are loaded on demand by Place ID rather than carried from old seeds.
  */
 export function buildBangingFallbackCandidates(
   discovery: Venue[],

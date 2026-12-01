@@ -6,7 +6,7 @@ export function getBangingPhotoUri(
   useDirectPhotoName: boolean,
 ) {
   if (useDirectPhotoName && photoName && /^places\/[^/]+\/photos\/[^/]+$/.test(photoName)) {
-    return `${apiBase}/api/place-photo?name=${encodeURIComponent(photoName)}&max=900`;
+    return `${apiBase}/api/place-photo?name=${encodeURIComponent(photoName)}&max=400`;
   }
   return `${apiBase}/api/partner/venues/${encodeURIComponent(venueId)}/photos/${index}/image`;
 }

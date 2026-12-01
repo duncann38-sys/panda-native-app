@@ -1,5 +1,6 @@
 import type { PlannerSearchResult } from '@/components/PandaPlannerSheet';
 import { PANDA_RUNTIME_API } from '@/constants/services';
+import { withoutCachedGooglePhotoReferences } from '@/utils/venue-photo-data';
 
 type Coordinates = { latitude: number; longitude: number };
 export type BangingResult = PlannerSearchResult & {
@@ -22,7 +23,7 @@ async function fetchWithDeadline(input: string, milliseconds = 5_000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), milliseconds);
   try {
-    return await fetch(input, { signal: controller.signal });
+    return await fetch(input, { signal: controller.signal, cache: 'no-store' });
   } finally {
     clearTimeout(timer);
   }
@@ -54,9 +55,17 @@ export function getBangingAreaResults(origin: Coordinates, premiumIds: string[] 
       if (!Array.isArray(body.results) || !body.premiumJourneys || !Number.isFinite(body.expiresAt)) {
         throw new Error('Banging returned incomplete travel verification');
       }
-      cache.set(key, { results: body, expires: Math.min(body.expiresAt, Date.now() + 3 * 60 * 60 * 1000) });
+      const liveArea: BangingArea = {
+        results: body.results,
+        premiumJourneys: body.premiumJourneys,
+        complete: body.complete,
+      };
+      cache.set(key, {
+        results: { ...liveArea, results: liveArea.results.map(withoutCachedGooglePhotoReferences) },
+        expires: Math.min(body.expiresAt, Date.now() + 3 * 60 * 60 * 1000),
+      });
       failures.delete(key);
-      return body;
+      return liveArea;
     })
     .catch(error => {
       failures.set(key, { expires: Date.now() + 60_000, error });

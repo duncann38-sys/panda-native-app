@@ -1,12 +1,12 @@
 import { Image } from 'expo-image';
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { PANDA_PARTNER_ACTIVITY_API, PANDA_PRODUCTION_API } from '@/constants/services';
+import { PANDA_PRODUCTION_API } from '@/constants/services';
 import { getVenue } from '@/data/venues';
 import type { Venue } from '@/data/venues';
 import { useColors } from '@/hooks/useColors';
 import { getBangingPhotoFallbackUris, getBangingPhotoUri } from '@/utils/banging-photo-urls';
-import { safeVenuePhotoData, safeVenuePhotoLimit } from '@/utils/venue-photo-data';
+import { safeVenuePhotoData, safeVenuePhotoLimit, safeVenuePhotoRequestLimit } from '@/utils/venue-photo-data';
 
 export type VenuePhotoItem = {
   uri: string;
@@ -24,24 +24,25 @@ export function venuePhotosFor(venueOrId: Venue | string, useDirectPhotoName = f
   if (!venue) return [];
   if (venue.source === 'openstreetmap' || venue.id.startsWith('osm:')) return [];
   const photoData = safeVenuePhotoData(venue);
-  if (photoData.photoUris.length) return photoData.photoUris.slice(0, MAX_VENUE_PHOTOS);
+  if (photoData.photoUris.length && !photoData.photoNames.length && !photoData.photoName) {
+    return photoData.photoUris.slice(0, MAX_VENUE_PHOTOS);
+  }
   const venueId = venue.id;
-  const count = safeVenuePhotoLimit(photoData);
+  const count = safeVenuePhotoRequestLimit(venue);
   return Array.from({ length: count }, (_, index) => {
     const photoName = photoData.photoNames[index]?.name || (index === 0 ? photoData.photoName : undefined);
     const storedPath = index === 0 ? photoData.primaryPhotoPath : undefined;
     const storedPathUri = storedPath
       ? /^https?:\/\//i.test(storedPath)
         ? storedPath
-        : `${PANDA_PARTNER_ACTIVITY_API}${storedPath.startsWith('/') ? '' : '/'}${storedPath}`
+        : `${PANDA_PRODUCTION_API}${storedPath.startsWith('/') ? '' : '/'}${storedPath}`
       : undefined;
     return {
-      uri: useDirectPhotoName
+      uri: photoName
         ? getBangingPhotoUri(PANDA_PRODUCTION_API, venueId, index, photoName, true)
-        : storedPathUri
-        || (photoName
-          ? `${PANDA_PRODUCTION_API}/api/place-photo?name=${encodeURIComponent(photoName)}&max=900`
-          : `${PANDA_PARTNER_ACTIVITY_API}/api/partner/venues/${encodeURIComponent(venueId)}/photos/${index}/image`),
+        : useDirectPhotoName
+        ? getBangingPhotoUri(PANDA_PRODUCTION_API, venueId, index, undefined, true)
+        : storedPathUri || getBangingPhotoUri(PANDA_PRODUCTION_API, venueId, index, undefined, false),
       attribution: photoData.photoNames[index]?.attribution
         || photoData.photoAttributions[index]
         || photoData.photoAttributions[0]
@@ -69,7 +70,7 @@ export function VenuePhoto({
 }) {
   const colors = useColors();
   const photo = venuePhotosFor(venue ?? venueId, preferDirectPhotoNames)[0];
-  const directFallbackUris = preferDirectPhotoNames && venue
+  const directFallbackUris = venue
     ? getBangingPhotoFallbackUris(PANDA_PRODUCTION_API, venue.id, venue.primaryPhotoPath)
       .filter((uri) => uri !== photo?.uri)
     : [];
@@ -80,7 +81,7 @@ export function VenuePhoto({
   const displayUri = fallbackIndex > 0
     ? directFallbackUris[fallbackIndex - 1] ?? photo?.uri
     : photo?.uri;
-  const photoBackground = preferDirectPhotoNames ? colors.card : colors.secondary;
+  const photoBackground = colors.card;
   useEffect(() => {
     setFailed(false);
     setFallbackIndex(0);
@@ -106,6 +107,8 @@ export function VenuePhoto({
             }
           }}
           source={{ uri: displayUri || photo.uri }}
+          cachePolicy="none"
+          recyclingKey={venue?.id ?? venueId}
           contentFit="cover"
           transition={preferDirectPhotoNames ? 0 : transition}
           accessibilityLabel={`${venueName} venue photo`}

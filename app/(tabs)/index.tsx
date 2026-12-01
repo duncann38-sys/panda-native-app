@@ -59,6 +59,7 @@ import { loadPartnerVenues } from '@/utils/partner-venues';
 import { interleavePromotions, distanceBetween } from '@/utils/venue-actions';
 import { bangingClock, isOrganicBangingVenue, rotateBanging } from '@/utils/banging-rotation';
 import { getBangingAreaResults } from '@/utils/banging-area-search';
+import { withoutCachedGooglePhotoReferences } from '@/utils/venue-photo-data';
 import {
   buildBangingFallbackCandidates,
   mergeBangingOrganicResults,
@@ -242,7 +243,8 @@ async function readNearbyCache(): Promise<NearbyCacheEntry | null> {
     const origin = normalizeMapCoordinate(value.origin);
     const savedAt = finiteNumber(value.savedAt);
     const area = stringValue(value.area);
-    const cachedVenues = normalizeDiscoveryVenueList(value.venues);
+    const cachedVenues = normalizeDiscoveryVenueList(value.venues)
+      .map(withoutCachedGooglePhotoReferences);
     if (!origin || savedAt === undefined || !area || !cachedVenues.length
       || Date.now() - savedAt > DISCOVERY_CACHE_TTL_MS) return null;
     return { savedAt, area, origin, venues: cachedVenues };
@@ -253,7 +255,10 @@ async function readNearbyCache(): Promise<NearbyCacheEntry | null> {
 
 async function writeNearbyCache(value: NearbyCacheEntry) {
   try {
-    await AsyncStorage.setItem(NEARBY_CACHE_KEY, JSON.stringify(value));
+    await AsyncStorage.setItem(NEARBY_CACHE_KEY, JSON.stringify({
+      ...value,
+      venues: value.venues.map(withoutCachedGooglePhotoReferences),
+    }));
   } catch {
     // An unavailable device cache must never prevent live results.
   }

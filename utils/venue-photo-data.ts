@@ -58,3 +58,34 @@ export function safeVenuePhotoLimit(data: SafeVenuePhotoData): number {
   );
   return Math.min(MAX_VENUE_PHOTOS, knownPhotoCount);
 }
+
+const CACHED_GOOGLE_PHOTO_FIELDS = [
+  'photoName',
+  'photoNames',
+  'photoUris',
+  'photoAttributions',
+  'photoAttribution',
+  'photoCount',
+  'primaryPhotoPath',
+] as const;
+
+/** Google photo references are short-lived; keep them only in the live response. */
+export function withoutCachedGooglePhotoReferences<T extends object>(value: T): T {
+  const safe = { ...value } as Record<string, unknown>;
+  for (const field of CACHED_GOOGLE_PHOTO_FIELDS) delete safe[field];
+  return safe as T;
+}
+
+export function canRequestVenuePhotoByPlaceId(venue: Pick<Partial<Venue>, 'id' | 'source'>): boolean {
+  const id = venue.id;
+  return venue.source !== 'openstreetmap'
+    && typeof id === 'string'
+    && !id.startsWith('osm:')
+    && /^[A-Za-z0-9_-]{8,256}$/.test(id);
+}
+
+/** Keep a single on-demand image request available when Places photo metadata is absent. */
+export function safeVenuePhotoRequestLimit(venue: Partial<Venue>): number {
+  const knownPhotoCount = safeVenuePhotoLimit(safeVenuePhotoData(venue));
+  return knownPhotoCount || (canRequestVenuePhotoByPlaceId(venue) ? 1 : 0);
+}

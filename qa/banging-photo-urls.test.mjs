@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { getBangingPhotoFallbackUris, getBangingPhotoUri } from '../utils/banging-photo-urls.ts';
+import { safeVenuePhotoRequestLimit, withoutCachedGooglePhotoReferences } from '../utils/venue-photo-data.ts';
 
 const api = 'https://api.panda.example';
 const venueId = 'ChIJbangingPlace123';
@@ -10,7 +11,7 @@ const photoName = 'places/ChIJbangingPlace123/photos/current-photo';
 test('organic Banging cards use their current Google photo reference', () => {
   assert.equal(
     getBangingPhotoUri(api, venueId, 0, photoName, true),
-    `${api}/api/place-photo?name=${encodeURIComponent(photoName)}&max=900`,
+    `${api}/api/place-photo?name=${encodeURIComponent(photoName)}&max=400`,
   );
 });
 
@@ -26,11 +27,38 @@ test('expired photo references fall back without duplicate image requests', () =
   assert.deepEqual(getBangingPhotoFallbackUris(api, venueId), [`${api}${route}`]);
 });
 
-test('the fast photo path has no fade and uses the card surface while loading', () => {
+test('every card uses the current photo service and avoids stale image caching', () => {
   const card = readFileSync(new URL('../components/VenueCard.tsx', import.meta.url), 'utf8');
   const photo = readFileSync(new URL('../components/VenuePhoto.tsx', import.meta.url), 'utf8');
   assert.match(card, /preferDirectPhotoNames=\{editorial && venue\.banging && !venue\.promoted && !venue\.premium\}/);
-  assert.match(photo, /transition=\{preferDirectPhotoNames \? 0 : transition\}/);
   assert.match(photo, /venuePhotosFor\(venue \?\? venueId, preferDirectPhotoNames\)/);
-  assert.match(photo, /const photoBackground = preferDirectPhotoNames \? colors\.card : colors\.secondary/);
+  assert.match(photo, /safeVenuePhotoRequestLimit\(venue\)/);
+  assert.match(photo, /getBangingPhotoFallbackUris\(PANDA_PRODUCTION_API, venue\.id/);
+  assert.match(photo, /cachePolicy=\"none\"/);
+  assert.match(photo, /const photoBackground = colors\.card/);
+  assert.doesNotMatch(photo, /PANDA_PARTNER_ACTIVITY_API/);
+});
+
+test('cards with a valid Place ID can load a current photo without stored metadata', () => {
+  assert.equal(safeVenuePhotoRequestLimit({ id: venueId, source: 'google_places' }), 1);
+  assert.equal(safeVenuePhotoRequestLimit({ id: 'osm:12345', source: 'openstreetmap' }), 0);
+});
+
+test('saved venue data drops expiring Google photo references', () => {
+  const saved = withoutCachedGooglePhotoReferences({
+    photoName, photoNames: [{ name: photoName, attribution: 'Google' }], photoUris: [{ uri: 'https://example.com/photo', attribution: '' }],
+    photoAttributions: ['Google'], photoAttribution: 'Google', photoCount: 4, primaryPhotoPath: '/api/partner/venues/x/photos/0/image', id: venueId,
+  });
+  for (const key of ['photoName', 'photoNames', 'photoUris', 'photoAttributions', 'photoAttribution', 'photoCount', 'primaryPhotoPath']) {
+    assert.equal(Object.hasOwn(saved, key), false);
+  }
+});
+
+test('nearby and Banging caches retain venue data but omit photo references', () => {
+  const nearby = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
+  const banging = readFileSync(new URL('../utils/banging-area-search.ts', import.meta.url), 'utf8');
+  assert.match(nearby, /normalizeDiscoveryVenueList\(value\.venues\)[\s\S]*?map\(withoutCachedGooglePhotoReferences\)/);
+  assert.match(nearby, /venues: value\.venues\.map\(withoutCachedGooglePhotoReferences\)/);
+  assert.match(banging, /results: liveArea\.results\.map\(withoutCachedGooglePhotoReferences\)/);
+  assert.match(banging, /cache: 'no-store'/);
 });
