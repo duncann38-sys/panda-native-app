@@ -49,9 +49,14 @@ test('saved venue data drops expiring Google photo references', () => {
     photoName, photoNames: [{ name: photoName, attribution: 'Google' }], photoUris: [{ uri: 'https://example.com/photo', attribution: '' }],
     photoAttributions: ['Google'], photoAttribution: 'Google', photoCount: 4, primaryPhotoPath: '/api/partner/venues/x/photos/0/image', id: venueId,
   });
-  for (const key of ['photoName', 'photoNames', 'photoUris', 'photoAttributions', 'photoAttribution', 'photoCount', 'primaryPhotoPath']) {
-    assert.equal(Object.hasOwn(saved, key), false);
-  }
+  assert.equal(saved.photoName, undefined);
+  assert.deepEqual(saved.photoNames, []);
+  assert.deepEqual(saved.photoUris, []);
+  assert.deepEqual(saved.photoAttributions, []);
+  assert.equal(saved.photoAttribution, undefined);
+  assert.equal(saved.photoCount, 0);
+  assert.equal(saved.primaryPhotoPath, undefined);
+  assert.doesNotMatch(JSON.stringify(saved), /current-photo|primaryPhotoPath/);
 });
 
 test('nearby and Banging caches retain venue data but omit photo references', () => {

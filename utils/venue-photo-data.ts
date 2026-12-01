@@ -59,21 +59,17 @@ export function safeVenuePhotoLimit(data: SafeVenuePhotoData): number {
   return Math.min(MAX_VENUE_PHOTOS, knownPhotoCount);
 }
 
-const CACHED_GOOGLE_PHOTO_FIELDS = [
-  'photoName',
-  'photoNames',
-  'photoUris',
-  'photoAttributions',
-  'photoAttribution',
-  'photoCount',
-  'primaryPhotoPath',
-] as const;
-
-/** Google photo references are short-lived; keep them only in the live response. */
+/** Google photo references are short-lived; clear them from saved venue records. */
 export function withoutCachedGooglePhotoReferences<T extends object>(value: T): T {
-  const safe = { ...value } as Record<string, unknown>;
-  for (const field of CACHED_GOOGLE_PHOTO_FIELDS) delete safe[field];
-  return safe as T;
+  const safe = { ...value } as unknown as Record<string, unknown>;
+  safe.photoName = undefined;
+  safe.photoNames = [];
+  safe.photoUris = [];
+  safe.photoAttributions = [];
+  safe.photoAttribution = undefined;
+  safe.photoCount = 0;
+  safe.primaryPhotoPath = undefined;
+  return safe as unknown as T;
 }
 
 export function canRequestVenuePhotoByPlaceId(venue: Pick<Partial<Venue>, 'id' | 'source'>): boolean {
