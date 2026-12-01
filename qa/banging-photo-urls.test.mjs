@@ -31,6 +31,7 @@ test('the faster path and no-fade behavior are limited to non-promoted Banging c
   const photo = readFileSync(new URL('../components/VenuePhoto.tsx', import.meta.url), 'utf8');
   assert.match(card, /preferDirectPhotoNames=\{editorial && venue\.banging && !venue\.promoted && !venue\.premium\}/);
   assert.match(photo, /transition=\{preferDirectPhotoNames \? 0 : 180\}/);
-  assert.match(photo, /preferDirectPhotoNames && record && galleryIndex === null/);
+  assert.match(photo, /const useDirectPhotoNamesNow = preferDirectPhotoNames && galleryIndex === null/);
+  assert.match(photo, /if \(preferDirectPhotoNames && venue\.photoNames\?\.length\)/);
   assert.match(photo, /backgroundColor: preferDirectPhotoNames \? colors\.card : colors\.secondary/);
 });

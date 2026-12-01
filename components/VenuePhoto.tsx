@@ -16,12 +16,16 @@ export type VenuePhotoItem = {
 const photoLists = new Map<string, { expires: number; verifiedAt: number; photos: VenuePhotoItem[] }>();
 const pendingPhotos = new Map<string, Promise<VenuePhotoItem[]>>();
 
-export function useVenuePhotos(venue?: Venue | null, allowDetails = false) {
+export function useVenuePhotos(venue?: Venue | null, allowDetails = false, preferDirectPhotoNames = false) {
   const limit = allowDetails || venue?.promoted || venue?.banging || venue?.premium ? 10 : 5;
   const [loaded, setLoaded] = useState<{ id: string; photos: VenuePhotoItem[] } | null>(null);
   useEffect(() => {
     if (!venue?.id) return;
     if (venue.id.startsWith('osm:') || (venue.detailsDeferred && !allowDetails)) return;
+    if (preferDirectPhotoNames && venue.photoNames?.length) {
+      setLoaded(null);
+      return;
+    }
     if (!allowDetails && venue.photoNames?.length && venue.photoNames.length >= Math.min(limit, venue.photoCount || limit)) {
       setLoaded(null);
       return;
@@ -54,7 +58,8 @@ export function useVenuePhotos(venue?: Venue | null, allowDetails = false) {
     }
     request.then(photos => { if (active) setLoaded({ id, photos }); }).catch(() => {});
     return () => { active = false; };
-  }, [venue?.id, venue?.photoNames, venue?.photoCount, venue?.detailsDeferred, allowDetails, limit]);
+  }, [venue?.id, venue?.photoNames, venue?.photoCount, venue?.detailsDeferred, allowDetails, limit,
+    preferDirectPhotoNames]);
   const initial = venue ? venuePhotosFor(venue) : [];
   const candidates = loaded && loaded.id === venue?.id && loaded.photos.length ? loaded.photos : initial;
   return [...new Map(candidates.map(photo => [photo.uri, photo])).values()].slice(0, limit);
@@ -114,8 +119,9 @@ export function VenuePhoto({
   const { liveVenues } = useLiveVenues();
   const record = venue ?? liveVenues.find((item) => item.id === venueId) ?? getVenue(venueId);
   const [galleryIndex, setGalleryIndex] = useState<number | null>(null);
-  const photos = useVenuePhotos(record, galleryIndex !== null);
-  const initialPhotos = preferDirectPhotoNames && record && galleryIndex === null
+  const useDirectPhotoNamesNow = preferDirectPhotoNames && galleryIndex === null;
+  const photos = useVenuePhotos(record, galleryIndex !== null, useDirectPhotoNamesNow);
+  const initialPhotos = useDirectPhotoNamesNow && record
     ? venuePhotosFor(record, true)
     : photos;
   const [width, setWidth] = useState(0);
@@ -128,7 +134,7 @@ export function VenuePhoto({
     setCoverPhotoFailed(false);
   }, [venueId, initialPhotos[0]?.uri]);
   const photo = initialPhotos[Math.min(page, initialPhotos.length - 1)] ?? initialPhotos[0];
-  const coverFallbackUris = preferDirectPhotoNames && record
+  const coverFallbackUris = useDirectPhotoNamesNow && record
     ? getBangingPhotoFallbackUris(PANDA_PRODUCTION_API, record.id, record.primaryPhotoPath)
       .filter(uri => uri !== initialPhotos[0]?.uri)
     : [
