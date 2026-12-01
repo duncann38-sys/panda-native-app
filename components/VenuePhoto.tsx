@@ -5,6 +5,7 @@ import { PANDA_PARTNER_ACTIVITY_API, PANDA_PRODUCTION_API } from '@/constants/se
 import { getVenue } from '@/data/venues';
 import type { Venue } from '@/data/venues';
 import { useColors } from '@/hooks/useColors';
+import { getBangingPhotoFallbackUris, getBangingPhotoUri } from '@/utils/banging-photo-urls';
 import { safeVenuePhotoData, safeVenuePhotoLimit } from '@/utils/venue-photo-data';
 
 export type VenuePhotoItem = {
@@ -18,7 +19,7 @@ export function venuePhotoLimit(venue: Venue) {
   return safeVenuePhotoLimit(safeVenuePhotoData(venue));
 }
 
-export function venuePhotosFor(venueOrId: Venue | string): VenuePhotoItem[] {
+export function venuePhotosFor(venueOrId: Venue | string, useDirectPhotoName = false): VenuePhotoItem[] {
   const venue = typeof venueOrId === 'string' ? getVenue(venueOrId) : venueOrId;
   if (!venue) return [];
   if (venue.source === 'openstreetmap' || venue.id.startsWith('osm:')) return [];
@@ -35,7 +36,9 @@ export function venuePhotosFor(venueOrId: Venue | string): VenuePhotoItem[] {
         : `${PANDA_PARTNER_ACTIVITY_API}${storedPath.startsWith('/') ? '' : '/'}${storedPath}`
       : undefined;
     return {
-      uri: storedPathUri
+      uri: useDirectPhotoName
+        ? getBangingPhotoUri(PANDA_PRODUCTION_API, venueId, index, photoName, true)
+        : storedPathUri
         || (photoName
           ? `${PANDA_PRODUCTION_API}/api/place-photo?name=${encodeURIComponent(photoName)}&max=900`
           : `${PANDA_PARTNER_ACTIVITY_API}/api/partner/venues/${encodeURIComponent(venueId)}/photos/${index}/image`),
@@ -54,6 +57,7 @@ export function VenuePhoto({
   height,
   transition = 250,
   placeholderMode = 'initial',
+  preferDirectPhotoNames = false,
 }: {
   venueId: string;
   venueName: string;
@@ -61,13 +65,27 @@ export function VenuePhoto({
   height: number;
   transition?: number;
   placeholderMode?: 'initial' | 'clean';
+  preferDirectPhotoNames?: boolean;
 }) {
   const colors = useColors();
-  const photo = venuePhotosFor(venue ?? venueId)[0];
+  const photo = venuePhotosFor(venue ?? venueId, preferDirectPhotoNames)[0];
+  const directFallbackUris = preferDirectPhotoNames && venue
+    ? getBangingPhotoFallbackUris(PANDA_PRODUCTION_API, venue.id, venue.primaryPhotoPath)
+      .filter((uri) => uri !== photo?.uri)
+    : [];
   const [failed, setFailed] = useState(false);
   const [retryReady, setRetryReady] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
-  useEffect(() => setFailed(false), [photo?.uri]);
+  const [fallbackIndex, setFallbackIndex] = useState(0);
+  const displayUri = fallbackIndex > 0
+    ? directFallbackUris[fallbackIndex - 1] ?? photo?.uri
+    : photo?.uri;
+  const photoBackground = preferDirectPhotoNames ? colors.card : colors.secondary;
+  useEffect(() => {
+    setFailed(false);
+    setFallbackIndex(0);
+    setRetryReady(false);
+  }, [photo?.uri]);
   useEffect(() => {
     if (!failed) return;
     setRetryReady(false);
@@ -77,20 +95,26 @@ export function VenuePhoto({
 
   if (photo) {
     return (
-      <View style={[styles.photoShell, { height, backgroundColor: colors.secondary }]}>
+      <View style={[styles.photoShell, { height, backgroundColor: photoBackground }]}>
         <Image
-          key={retryKey}
-          onError={() => setFailed(true)}
-          source={{ uri: photo.uri }}
+          key={`${retryKey}-${fallbackIndex}`}
+          onError={() => {
+            if (fallbackIndex < directFallbackUris.length) {
+              setFallbackIndex((current) => current + 1);
+            } else {
+              setFailed(true);
+            }
+          }}
+          source={{ uri: displayUri || photo.uri }}
           contentFit="cover"
-          transition={transition}
+          transition={preferDirectPhotoNames ? 0 : transition}
           accessibilityLabel={`${venueName} venue photo`}
           style={StyleSheet.absoluteFillObject}
         />
         {failed ? <Pressable accessibilityRole="button" accessibilityLabel={`Retry ${venueName} photo`}
           disabled={!retryReady}
-          onPress={() => { setFailed(false); setRetryKey(value => value + 1); }}
-          style={[StyleSheet.absoluteFillObject, { justifyContent: 'center', alignItems: 'center', backgroundColor: colors.secondary }]}>
+          onPress={() => { setFailed(false); setFallbackIndex(0); setRetryKey(value => value + 1); }}
+          style={[StyleSheet.absoluteFillObject, { justifyContent: 'center', alignItems: 'center', backgroundColor: photoBackground }]}>
           <Text
             style={[
               placeholderMode === 'clean' ? styles.unavailable : undefined,
@@ -112,14 +136,14 @@ export function VenuePhoto({
 
   if (placeholderMode === 'clean') {
     return (
-      <View style={[styles.fallback, styles.cleanFallback, { height, backgroundColor: colors.secondary }]}>
+      <View style={[styles.fallback, styles.cleanFallback, { height, backgroundColor: photoBackground }]}>
         <Text style={[styles.unavailable, { color: colors.mutedForeground }]}>Photo unavailable</Text>
       </View>
     );
   }
 
   return (
-    <View style={[styles.fallback, { height, backgroundColor: colors.secondary }]}>
+    <View style={[styles.fallback, { height, backgroundColor: photoBackground }]}>
       <Text style={[styles.initial, { color: colors.green700 }]}>{venueName.charAt(0)}</Text>
     </View>
   );

@@ -633,8 +633,8 @@ export default function VenueDetailScreen() {
                 styles.premiumLabel,
                 styles.editorialPremium,
                 {
-                  backgroundColor: colors.honeySoft,
-                  borderColor: colors.honey,
+                  backgroundColor: venue.premium ? colors.goldSoft : colors.honeySoft,
+                  borderColor: venue.premium ? colors.goldLine : colors.honey,
                   shadowColor: colors.goldDeep,
                 },
                 paidPremium ? [styles.paidPremiumLabel, { backgroundColor: colors.green900, borderColor: colors.gold }] : null,

@@ -52,12 +52,14 @@ export function VenueCard({
       onPress={onPress}
       style={({ pressed }) => [
         styles.card,
+        editorial && styles.editorialCard,
+        premiumCard && styles.premiumCard,
         {
-          backgroundColor: premiumBanging ? colors.green900 : editorial ? venueCardPalette.row : premiumCard ? colors.green800 : colors.card,
-          borderColor: premiumBanging ? venueCardPalette.gold : editorial ? venueCardPalette.border : premiumCard ? colors.goldLine : featured ? colors.goldLine : colors.border,
+          backgroundColor: premiumBanging ? colors.green900 : editorial ? venueCardPalette.row : premiumCard ? colors.green900 : colors.card,
+          borderColor: premiumBanging ? venueCardPalette.gold : editorial ? venueCardPalette.border : premiumCard ? colors.goldDeep : featured ? colors.goldLine : colors.border,
+          shadowColor: premiumCard ? colors.goldDeep : colors.green950,
         },
         pressed && styles.pressed,
-        editorial && styles.editorialCard,
         premiumBanging && styles.premiumBangingCard,
         premiumFeatured && styles.featuredCard,
         compact && styles.compactCard,
@@ -72,6 +74,7 @@ export function VenueCard({
           height={compactPreview ? VENUE_PREVIEW_PHOTO_HEIGHT : compact ? 100 : premiumFeatured ? 148 : 136}
           transition={compactPreview ? 0 : undefined}
           placeholderMode={compactPreview ? 'clean' : 'initial'}
+          preferDirectPhotoNames={editorial && venue.banging && !venue.promoted && !venue.premium}
         />
         {editorial && !compactPreview ? (
           <LinearGradient
@@ -285,11 +288,16 @@ const styles = StyleSheet.create({
     shadowRadius: 12,
     elevation: 2,
   },
-  premiumBangingCard: {
+  premiumCard: {
     borderWidth: 1.5,
-    elevation: 3,
-    shadowColor: '#033B2B',
-    shadowOpacity: 0.18,
+    elevation: 6,
+    shadowOpacity: 0.2,
+    shadowRadius: 16,
+  },
+  premiumBangingCard: {
+    borderWidth: 2,
+    elevation: 8,
+    shadowOpacity: 0.24,
   },
   compactCard: {
     borderRadius: 18,
@@ -343,9 +351,8 @@ const styles = StyleSheet.create({
   },
   premiumBadgeStrong: {
     borderWidth: 1,
-    gap: 4,
-    paddingHorizontal: 7,
-    paddingVertical: 3.5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
   },
   premiumTextStrong: {
     fontSize: 9,

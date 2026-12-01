@@ -498,8 +498,9 @@ export function PandaPlannerSheet({
             style={[
               styles.sheet,
               {
-                backgroundColor: colors.background,
+                backgroundColor: colors.ivory,
                 borderColor: colors.goldLine,
+                shadowColor: colors.green950,
                 paddingBottom: Math.max(18, insets.bottom + 10),
               },
             ]}
@@ -829,7 +830,7 @@ const styles = StyleSheet.create({
   grip: { alignSelf: 'center', borderRadius: 999, height: 5, marginBottom: 11, width: 44 },
   header: { alignItems: 'center', flexDirection: 'row', marginBottom: 12 },
   headingCopy: { flex: 1 },
-  title: { fontFamily: 'Inter_700Bold', fontSize: 23, letterSpacing: -0.5 },
+  title: { fontFamily: 'serif', fontSize: 25, fontWeight: '400', letterSpacing: -0.45 },
   subtitle: { fontFamily: 'Inter_500Medium', fontSize: 11, marginTop: 3 },
   closeButton: { alignItems: 'center', borderRadius: 999, height: 38, justifyContent: 'center', width: 38 },
   modeRow: { borderRadius: 15, flexDirection: 'row', padding: 4 },

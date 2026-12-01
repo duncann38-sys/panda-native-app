@@ -5,6 +5,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   Linking,
   Modal,
@@ -111,6 +112,17 @@ type Message = {
   rideRequest?: boolean;
   transit?: AiTransitContext;
   requestId?: number;
+  venuePagination?: VenuePagination;
+};
+
+type VenuePagination = {
+  conversation: Array<{ role: 'user' | 'model'; text: string }>;
+  location: { latitude: number; longitude: number } | null;
+  shownVenueIds: string[];
+  hasMore: boolean;
+  loading?: boolean;
+  failed?: boolean;
+  exhausted?: boolean;
 };
 
 type SavedHomeDestination = {
@@ -199,11 +211,21 @@ type VoiceRecognition = {
 type VoiceRecognitionConstructor = new () => VoiceRecognition;
 
 const PANDA_AI_URL = `${PANDA_PRODUCTION_API}/api/panda-ai`;
-const PANDA_AI_VENUE_LIMIT = 15;
+const PANDA_AI_VENUE_PAGE_SIZE = 10;
 const PANDA_AI_REQUEST_TIMEOUT_MS = 18_000;
 const OPTIONAL_REQUEST_TIMEOUT_MS = 5_000;
 const TRANSIT_REQUEST_TIMEOUT_MS = 9_000;
 const REQUIRED_LOCATION_TIMEOUT_MS = 14_000;
+
+function uniqueAiVenues(venues: AiVenue[]) {
+  const seen = new Set<string>();
+  return venues.filter((venue) => {
+    if (!venue.id || seen.has(venue.id)) return false;
+    seen.add(venue.id);
+    return true;
+  });
+}
+
 const suggestions = ['Nearest station & directions', 'Open right now', 'Dinner tonight', 'Nearby bars', 'Cheap eats', 'Pint'];
 const nearbyShortcutPrompts: Record<string, string> = {
   'Open right now': 'Restaurants open right now near me',
@@ -524,6 +546,7 @@ export function PandaAiScreen({ embedded = false }: { embedded?: boolean }) {
   const primaryPendingRef = useRef(false);
   const primaryControllerRef = useRef<AbortController | null>(null);
   const activeAiVenueRef = useRef<AiVenue | null>(null);
+  const loadMorePendingRef = useRef<Set<number>>(new Set());
   useEffect(() => {
     const timer = setTimeout(() => scrollRef.current?.scrollToEnd({ animated: false }), 50);
     return () => clearTimeout(timer);
@@ -894,6 +917,7 @@ export function PandaAiScreen({ embedded = false }: { embedded?: boolean }) {
         customPubCrawl?: boolean;
         newOpeningsSearch?: boolean;
         rideRequest?: boolean;
+        hasMore?: boolean;
       };
       if (!response.ok && data.newOpeningsSearch !== true) throw new Error('Panda AI request failed');
       if (!isCurrentRequest()) return;
@@ -903,13 +927,13 @@ export function PandaAiScreen({ embedded = false }: { embedded?: boolean }) {
       // Live venue results stay in this conversation; the curated local catalogue is untouched.
       // Standard searches can use the existing branded fallback card when Google has no photos.
       const pubOnly = isPubOnlyConciergeRequest(trimmed);
-      const eligibleVenues = (data.venues ?? []).filter((venue) =>
+      const eligibleVenues = uniqueAiVenues((data.venues ?? []).filter((venue) =>
         Boolean(venue.id && venue.name)
         && (!pubOnly || classifyGooglePlace({ name: venue.name || '', type: venue.type || '' }).primary === 'Pub')
         && (!isNearbyShortcut(trimmed) || (Number.isFinite(venue.distanceMeters)
           && Number(venue.distanceMeters) >= 0 && Number(venue.distanceMeters) <= 5000))
         && (!openingSearch || (data.newOpeningsSearch === true && hasDatedOpeningEvidence(venue))),
-      );
+      ));
       if (!data.customItinerary && !data.customPubCrawl && !data.newOpeningsSearch) {
         eligibleVenues.sort(
           (left, right) => (isNearbyShortcut(trimmed)
@@ -918,10 +942,24 @@ export function PandaAiScreen({ embedded = false }: { embedded?: boolean }) {
             || Number(left.distanceMeters ?? Infinity) - Number(right.distanceMeters ?? Infinity),
         );
       }
-      eligibleVenues.splice(data.newOpeningsSearch ? 20 : PANDA_AI_VENUE_LIMIT);
+      eligibleVenues.splice(data.newOpeningsSearch ? 20 : PANDA_AI_VENUE_PAGE_SIZE);
       const onlyOpenNow = wantsOpenVenues(trimmed);
       const selectedVenues = isNearestStationOnly(trimmed) ? [] : openVenueSelection(eligibleVenues, onlyOpenNow);
-      const initialVenues = rideRequest ? selectedVenues.slice(0, 1) : selectedVenues;
+      const initialVenues = rideRequest
+        ? selectedVenues.slice(0, 1)
+        : selectedVenues.slice(0, PANDA_AI_VENUE_PAGE_SIZE);
+      const initialVenueIds = new Set(initialVenues.map((venue) => venue.id).filter((id): id is string => Boolean(id)));
+      const venuePagination: VenuePagination | undefined = initialVenues.length && !rideRequest
+        ? {
+            conversation: conversation
+              .filter((message) => message.requestId !== requestId)
+              .map(({ role, text }) => ({ role, text })),
+            location: requestCoordinates,
+            shownVenueIds: [...initialVenueIds],
+            hasMore: data.hasMore === true,
+            exhausted: data.hasMore !== true,
+          }
+        : undefined;
       const baseReply = pubOnly && !initialVenues.length
         ? 'I couldn’t verify any pubs in the live results just now. Try a nearby area or a more specific pub search. 🍺'
         : pubOnly
@@ -951,6 +989,7 @@ export function PandaAiScreen({ embedded = false }: { embedded?: boolean }) {
         venues: initialVenues,
         rideRequest,
         newSelection: data.newOpeningsSearch === true,
+        venuePagination,
       }));
       primaryPendingRef.current = false;
       setSending(false);
@@ -959,9 +998,20 @@ export function PandaAiScreen({ embedded = false }: { embedded?: boolean }) {
       void Promise.all(initialVenues.map(enrichAiVenue))
         .then((enrichedVenues) => {
           const visibleVenues = openVenueSelection(enrichedVenues, onlyOpenNow);
+          const visibleIds = new Set(visibleVenues.map((venue) => venue.id).filter((id): id is string => Boolean(id)));
+          const enrichedById = new Map<string, AiVenue>(
+            enrichedVenues.filter((venue) => venue.id).map((venue) => [venue.id as string, venue] as const),
+          );
           updateResult((message) => ({
             ...message,
-            venues: visibleVenues,
+            venues: (message.venues ?? [])
+              .filter((venue) => !venue.id || !initialVenueIds.has(venue.id) || visibleIds.has(venue.id))
+              .map((venue) => {
+                const enriched = enrichedById.get(venue.id ?? '');
+                return enriched
+                  ? { ...venue, ...enriched, ...(venue.nearest_station ? { nearest_station: venue.nearest_station } : {}) }
+                  : venue;
+              }),
             text: onlyOpenNow && !visibleVenues.length && !isTransit
               ? NO_OPEN_VENUES_REPLY
               : message.text,
@@ -1066,7 +1116,7 @@ export function PandaAiScreen({ embedded = false }: { embedded?: boolean }) {
                 text: venueStationText,
                 venues: message.venues?.some((item) => item.id === venue.id)
                   ? message.venues.map((item) => item.id === venue.id ? venueWithStation : item)
-                  : [venueWithStation, ...(message.venues ?? [])].slice(0, PANDA_AI_VENUE_LIMIT),
+                  : [venueWithStation, ...(message.venues ?? [])].slice(0, PANDA_AI_VENUE_PAGE_SIZE),
                 transit,
               }));
               return;
@@ -1110,6 +1160,126 @@ export function PandaAiScreen({ embedded = false }: { embedded?: boolean }) {
         primaryControllerRef.current = null;
         setSending(false);
       }
+    }
+  };
+
+  const loadMoreVenues = async (message: Message) => {
+    const requestId = message.requestId;
+    const pagination = message.venuePagination;
+    if (
+      typeof requestId !== 'number'
+      || !pagination?.hasMore
+      || pagination.loading
+      || loadMorePendingRef.current.has(requestId)
+    ) return;
+
+    const chatGeneration = chatGenerationRef.current;
+    loadMorePendingRef.current.add(requestId);
+    setMessages((current) => current.map((item) => (
+      item.requestId === requestId && item.venuePagination
+        ? { ...item, venuePagination: { ...item.venuePagination, loading: true, failed: false } }
+        : item
+    )));
+
+    try {
+      const contents = [
+        ...pagination.conversation,
+        { role: 'user' as const, text: 'Show me more' },
+      ];
+      const response = await fetchWithTimeout(
+        PANDA_AI_URL,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({
+            contents: contents.map((item) => ({ role: item.role, parts: [{ text: item.text }] })),
+            shownVenueIds: pagination.shownVenueIds,
+            systemInstruction: {
+              parts: [{
+                text: buildPandaPersonalInstruction(
+                  pandaMemory.displayName || account?.name,
+                  pandaMemory.enabled ? pandaMemory.memories : [],
+                ),
+              }],
+            },
+            chatContext: {
+              timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/London',
+            },
+            generationConfig: { temperature: 0.85, maxOutputTokens: 700 },
+            ...(pagination.location
+              ? {
+                  location: {
+                    lat: pagination.location.latitude,
+                    lng: pagination.location.longitude,
+                  },
+                }
+              : {}),
+          }),
+        },
+        PANDA_AI_REQUEST_TIMEOUT_MS,
+      );
+      const data = (await response.json()) as { venues?: AiVenue[]; hasMore?: boolean };
+      if (!response.ok) throw new Error('Panda AI could not load more venues');
+      if (chatGenerationRef.current !== chatGeneration) return;
+
+      const candidates = uniqueAiVenues((data.venues ?? []).filter((venue) => Boolean(venue.id && venue.name)));
+      const currentIds = new Set((message.venues ?? []).map((venue) => venue.id).filter((id): id is string => Boolean(id)));
+      const additions = candidates
+        .filter((venue) => venue.id && !currentIds.has(venue.id))
+        .slice(0, PANDA_AI_VENUE_PAGE_SIZE);
+      const returnedIds = candidates.map((venue) => venue.id).filter((id): id is string => Boolean(id));
+      const hasMore = data.hasMore === true && additions.length > 0;
+
+      setMessages((current) => current.map((item) => {
+        if (item.requestId !== requestId || !item.venuePagination) return item;
+        const existingVenues = item.venues ?? [];
+        const existingIds = new Set(existingVenues.map((venue) => venue.id).filter((id): id is string => Boolean(id)));
+        const safeAdditions = additions.filter((venue) => venue.id && !existingIds.has(venue.id));
+        return {
+          ...item,
+          venues: [...existingVenues, ...safeAdditions],
+          venuePagination: {
+            ...item.venuePagination,
+            shownVenueIds: [...new Set([...item.venuePagination.shownVenueIds, ...returnedIds])],
+            hasMore: hasMore && safeAdditions.length > 0,
+            exhausted: !(hasMore && safeAdditions.length > 0),
+            loading: false,
+            failed: false,
+          },
+        };
+      }));
+
+      if (additions.length) {
+        void Promise.all(additions.map(enrichAiVenue)).then((enrichedVenues) => {
+          if (chatGenerationRef.current !== chatGeneration) return;
+          const enrichedById = new Map<string, AiVenue>(
+            enrichedVenues.filter((venue) => venue.id).map((venue) => [venue.id as string, venue] as const),
+          );
+          setMessages((current) => current.map((item) => (
+            item.requestId === requestId
+              ? {
+                  ...item,
+                  venues: (item.venues ?? []).map((venue) => {
+                    const enriched = enrichedById.get(venue.id ?? '');
+                    return enriched ? { ...venue, ...enriched } : venue;
+                  }),
+                }
+              : item
+          )));
+        }).catch(() => {
+          // Enrichment is optional; show the new cards immediately.
+        });
+      }
+    } catch {
+      if (chatGenerationRef.current === chatGeneration) {
+        setMessages((current) => current.map((item) => (
+          item.requestId === requestId && item.venuePagination
+            ? { ...item, venuePagination: { ...item.venuePagination, loading: false, failed: true } }
+            : item
+        )));
+      }
+    } finally {
+      loadMorePendingRef.current.delete(requestId);
     }
   };
 
@@ -1367,7 +1537,19 @@ export function PandaAiScreen({ embedded = false }: { embedded?: boolean }) {
       keyboardVerticalOffset={0}
       style={[styles.screen, { backgroundColor: colors.background }]}
     >
-      <View style={[styles.header, polish.header, { backgroundColor: colors.green800, paddingTop: insets.top + 8 }]}>
+      <View
+        style={[
+          styles.header,
+          polish.header,
+          {
+            backgroundColor: colors.green900,
+            borderBottomColor: colors.goldLine,
+            borderBottomWidth: StyleSheet.hairlineWidth,
+            paddingTop: insets.top + 8,
+            shadowColor: colors.green950,
+          },
+        ]}
+      >
         {isRouteFocused ? <StatusBar style="light" /> : null}
         {embedded ? (
           <View style={styles.headerIcon} />
@@ -1539,8 +1721,9 @@ export function PandaAiScreen({ embedded = false }: { embedded?: boolean }) {
             {message.role === 'model' && message.rideRequest && message.venues?.length ? (
               <UberJourneyCard venue={message.venues[0]} colors={colors} />
             ) : message.venues?.length ? (
+              <>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.results}>
-                {message.venues.slice(0, message.newSelection ? 20 : PANDA_AI_VENUE_LIMIT).map((venue, venueIndex) => {
+                {message.venues.map((venue, venueIndex) => {
                   const liveMatch = liveVenues.find((candidate) => candidate.id === venue.id);
                   const cardVenue: AiVenue = {
                     ...venue,
@@ -1593,6 +1776,45 @@ export function PandaAiScreen({ embedded = false }: { embedded?: boolean }) {
                   );
                 })}
               </ScrollView>
+              {message.venuePagination?.hasMore ? (
+                <View style={styles.aiLoadMoreContainer}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={message.venuePagination.loading ? 'Loading more venues' : message.venuePagination.failed ? 'Retry loading more venues' : 'Load more venues'}
+                    disabled={message.venuePagination.loading}
+                    onPress={() => void loadMoreVenues(message)}
+                    style={({ pressed }) => [
+                      styles.aiLoadMoreButton,
+                      {
+                        backgroundColor: colors.green900,
+                        borderColor: colors.goldLine,
+                        opacity: message.venuePagination?.loading ? 0.7 : pressed ? 0.82 : 1,
+                      },
+                    ]}
+                  >
+                    {message.venuePagination.loading ? (
+                      <View style={styles.aiLoadMoreLoading}>
+                        <ActivityIndicator size="small" color={colors.honey} />
+                        <Text style={[styles.aiLoadMoreText, { color: colors.ivory }]}>Finding more</Text>
+                      </View>
+                    ) : (
+                      <Text style={[styles.aiLoadMoreText, { color: colors.ivory }]}>
+                        {message.venuePagination.failed ? 'Try again' : 'Load more'}
+                      </Text>
+                    )}
+                  </Pressable>
+                  {message.venuePagination.failed ? (
+                    <Text style={[styles.aiLoadMoreStatus, { color: colors.mutedForeground }]}>
+                      More places could not load. Your current cards are still here.
+                    </Text>
+                  ) : null}
+                </View>
+              ) : message.venuePagination?.exhausted ? (
+                <Text style={[styles.aiLoadMoreStatus, { color: colors.mutedForeground }]}>
+                  That’s all the matching places I found.
+                </Text>
+              ) : null}
+              </>
             ) : null}
             {message.transit ? (
               <AiTransitCard
@@ -2439,6 +2661,33 @@ const styles = StyleSheet.create({
     gap: 10,
     paddingTop: 10,
     paddingRight: 14,
+  },
+  aiLoadMoreContainer: {
+    alignItems: 'flex-start',
+    marginTop: 10,
+  },
+  aiLoadMoreButton: {
+    alignItems: 'center',
+    borderRadius: 999,
+    borderWidth: 1,
+    justifyContent: 'center',
+    minHeight: 38,
+    minWidth: 112,
+    paddingHorizontal: 15,
+  },
+  aiLoadMoreText: {
+    fontFamily: 'Inter_700Bold',
+    fontSize: 12,
+  },
+  aiLoadMoreLoading: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: 8,
+  },
+  aiLoadMoreStatus: {
+    fontFamily: 'Inter_500Medium',
+    fontSize: 11,
+    marginTop: 6,
   },
   resultCardShell: {
     borderRadius: 24,
