@@ -9,9 +9,14 @@
     | 114 | Finished; corrected current source | `panda-build-114` · `3a3f48c6bf8093449cf37c6c6387b12bd3b8fb40` | Wed 2 Dec 2026, 01:40:08 | `bae0274a-ae58-4d97-8609-34089f5fc846` · 01:42:57–02:04:16 Wed 2 Dec | [Download APK 114](https://expo.dev/artifacts/eas/R6jQrXkeUnCP-VDpZr89y0-D7l7sDJwOivGWPWNeG1I.apk) |
     | 115 | Finished; prior release build | `panda-build-115` · `534d28884701be29a11d7c0c0483dc930fbef562` | Wed 2 Dec 2026, 03:43:33 | `ac9b55d0-ee9b-4b81-8971-2b37acdb2c29` · 03:46:11–04:06:24 Wed 2 Dec | [APK 115](https://expo.dev/artifacts/eas/CRYuzXOyy01-YK4uh1BBRE1VRRo2HKyQi-gIk_I7XxY.apk) |
     | 116 | Finished; photo recovery update | `panda-build-116` · `60919a9707894074e3ad505d927a973e9b1763b5` | Wed 2 Dec 2026, 05:08:04 | `c34d590e-4558-446b-a978-782d6f6c0988` · 05:08:47–05:29:26 Wed 2 Dec | [Panda Android APK 116](https://expo.dev/artifacts/eas/ANSxXIu7TZD6qODqaTEB0N-4vWKTp6k5AwezhGD1miU.apk) |
+    | 117 | Finished; Google photo loading fix | `panda-build-117` · `f8d4d9302962ce1adfa6dd1fcc07f7f5f328d3d0` | Wed 2 Dec 2026, 06:45:11 | `47102927-141f-41f8-ae4e-63598ed616cf` · 06:47:36–07:08:29 Wed 2 Dec | [Panda Android APK 117](https://expo.dev/artifacts/eas/gCFMQuJG98IsACpE3b1UJgIUYEeFqZH0Nw9LEUE6A2o.apk) |
 
     APK 114 was downloaded and verified: HTTP 200, 100,604,948 bytes. SHA-256: `6ef2695dae19d2e6c86d7cd1c440b7164368ddae9b854725c513624ede1b223c`.
 
     APK 114 is built from the Dec 1 complete app source with today's focused photo fixes and versionCode 114. It retains Panda Me and Panda AI's 10-card/load-more flow. The production API retry-cache update `7df8eae277df97dc5d1ef78864e80a7bb6304f13` was deployed successfully on Wed 2 Dec at 01:39:00. No OpenStreetMap photo logic was added; Google photo attribution is preserved and gallery image caching is disabled.
 
     For each future APK, append the source commit, weekday/date/time, version code, EAS build ID, start/finish times, result and artifact link. Keep superseded builds in the history and mark them clearly.
+
+    APK 117 was downloaded and verified: HTTP 200, 100,605,832 bytes. SHA-256: `c702cb3e73e3f0ac8b68d05d117d935d7956004fbf9baa2462f6bbf2172e7428`.
+
+    APK 117 was built from the current `panda-build-116` source lineage with the photo fixes, versionCode 117, and Panda Me present. Google photo bytes and references remain uncached; attribution is preserved.
