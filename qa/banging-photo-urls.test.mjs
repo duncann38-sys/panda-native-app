@@ -116,7 +116,7 @@ test('AI and detail photos use fresh high-resolution requests without disk cachi
   assert.match(detail, /cachePolicy="none"/);
   assert.match(gallery, /photoUriAtSize\(sourceUri, 1200\)/);
   assert.match(gallery, /cachePolicy="none"/);
-  assert.match(gallery, /backgroundColor: colors\.green950/);
+  assert.match(gallery, /backgroundColor: visible \? colors\.photoViewerBackground : colors\.green950/);
   assert.match(gallery, /transitionState\.photoIndexes\.map/);
   assert.match(gallery, /Photo by \$\{credit\}/);
   assert.doesNotMatch(gallery, /requestedPhotoUris|prefetch/);

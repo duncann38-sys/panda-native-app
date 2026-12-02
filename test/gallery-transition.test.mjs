@@ -19,7 +19,7 @@ test('the currently shown photo stays visible while the selected photo loads', (
 
   const shown = completeGalleryPhotoLoad(pending, 1, 1, pending.requestIds[1]);
   assert.equal(visibleGalleryPhotoIndex(shown), 1);
-  assert.equal(shown.photoIndexes[0], null);
+  assert.equal(shown.photoIndexes[0], 0);
   assert.equal(shown.pendingSlot, null);
 });
 
@@ -39,6 +39,17 @@ test('rapid swipes replace only the pending target and ignore stale loads', () =
   assert.equal(returned.photoIndexes[1], null);
 });
 
+test('a recently displayed adjacent photo is reused without another request', () => {
+  const pending = requestGalleryPhoto(createGalleryTransition(0), 1, 4);
+  const shown = completeGalleryPhotoLoad(pending, 1, 1, pending.requestIds[1]);
+  const returned = requestGalleryPhoto(shown, 0, 4);
+
+  assert.equal(returned.visibleSlot, 0);
+  assert.equal(returned.pendingSlot, null);
+  assert.equal(returned.requestIds[0], shown.requestIds[0]);
+  assert.equal(returned.photoIndexes[1], 1);
+});
+
 test('failed selected photos leave the previous photo visible and can be retried', () => {
   const pending = requestGalleryPhoto(createGalleryTransition(0), 1, 3);
   const failed = failGalleryPhotoLoad(pending, 1, 1, pending.requestIds[1]);
@@ -50,6 +61,8 @@ test('failed selected photos leave the previous photo visible and can be retried
   const gallery = readFileSync(new URL('../components/VenueGallery.tsx', import.meta.url), 'utf8');
   assert.match(gallery, /cachePolicy="none"/);
   assert.doesNotMatch(gallery, /Image\.prefetch|prefetch\(/);
+  assert.match(gallery, /photoViewerBackground/);
+  assert.doesNotMatch(gallery, /Loading next photo/);
 });
 
 test('opening the full-screen viewer expands the mounted no-cache hero image', () => {

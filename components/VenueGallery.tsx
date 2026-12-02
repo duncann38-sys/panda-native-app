@@ -102,8 +102,9 @@ export function VenueGallery({
   const activePhoto = activeIndex === null ? undefined : photos[activeIndex];
   const credit = creditName(activePhoto?.attribution);
   const loading = Boolean(visible && activePhoto && (
-    transitionState.pendingSlot !== null
-    || (loadedIndex !== activeIndex && failedIndex !== activeIndex)
+    transitionState.pendingSlot === null
+    && loadedIndex !== activeIndex
+    && failedIndex !== activeIndex
   ));
 
   useEffect(() => {
@@ -133,6 +134,10 @@ export function VenueGallery({
     if (updated === current) return;
     updateTransition(updated);
     setFailedIndex(null);
+    if (updated.pendingSlot === null && updated.visibleSlot !== current.visibleSlot) {
+      const reusedIndex = visibleGalleryPhotoIndex(updated);
+      if (reusedIndex !== null) setLoadedIndex(reusedIndex);
+    }
     if (updated.pendingSlot !== null) {
       const slot = updated.pendingSlot;
       setFallbackSlots((currentFallbacks) => {
@@ -238,12 +243,12 @@ export function VenueGallery({
           styles.frame,
           {
             width,
-            backgroundColor: colors.green950,
+            backgroundColor: visible ? colors.photoViewerBackground : colors.green950,
           },
           frameAnimatedStyle,
         ]}
       >
-        {visible ? <StatusBar barStyle="light-content" backgroundColor={colors.green950} /> : null}
+        {visible ? <StatusBar barStyle="light-content" backgroundColor={colors.photoViewerBackground} /> : null}
         <View
           style={[StyleSheet.absoluteFillObject, imageStageAnimatedStyle]}
           {...panResponder.panHandlers}
@@ -261,15 +266,14 @@ export function VenueGallery({
             const imageUri = photoUriAtSize(sourceUri, 1200);
             const requestId = transitionState.requestIds[slotIndex];
             return (
-              <Image
+              <AnimatedGalleryPhoto
                 testID={`gallery-photo-${photoIndex}`}
                 key={`gallery-slot-${slotIndex}-${requestId}-${retryKeys[slotIndex]}`}
-                source={{ uri: imageUri }}
+                uri={imageUri}
                 contentFit={expanded ? 'contain' : 'cover'}
-                cachePolicy="none"
-                priority="high"
-                transition={0}
                 accessibilityLabel={`${venueName} full photo ${photoIndex + 1} of ${photos.length}`}
+                visible={transitionState.visibleSlot === slotIndex}
+                backgroundColor={visible ? colors.photoViewerBackground : colors.green950}
                 onLoadStart={() => {
                   const current = transitionRef.current;
                   if (current.photoIndexes[slotIndex] === photoIndex
@@ -280,15 +284,6 @@ export function VenueGallery({
                 }}
                 onLoad={() => handleImageLoad(slotIndex, photoIndex, requestId)}
                 onError={() => handleImageError(slotIndex, photoIndex, requestId)}
-                pointerEvents="none"
-                style={[
-                  StyleSheet.absoluteFillObject,
-                  styles.photo,
-                  {
-                    opacity: transitionState.visibleSlot === slotIndex ? 1 : 0,
-                    backgroundColor: colors.green950,
-                  },
-                ]}
               />
             );
           })}
@@ -306,13 +301,10 @@ export function VenueGallery({
         {visible && loading ? (
           <View pointerEvents="none" style={styles.loadingOverlay}>
             <ActivityIndicator size="small" color={colors.goldDeep} />
-            <Text style={[styles.loadingText, { color: colors.photoCredit }]}>
-              {transitionState.pendingSlot !== null ? 'Loading next photo' : 'Loading photo'}
-            </Text>
           </View>
         ) : null}
 
-        {visible && failedIndex !== null ? (
+        {visible && failedIndex === activeIndex ? (
           <View pointerEvents="box-none" style={styles.failureOverlay}>
             <View style={[styles.failureCard, { backgroundColor: colors.green900, borderColor: colors.goldLine }]}>
               <PandaIcon name="image" size={24} color={colors.goldDeep} />
@@ -465,6 +457,56 @@ export function VenueGallery({
   );
 }
 
+function AnimatedGalleryPhoto({
+  testID,
+  uri,
+  contentFit,
+  accessibilityLabel,
+  visible,
+  backgroundColor,
+  onLoadStart,
+  onLoad,
+  onError,
+}: {
+  testID: string;
+  uri: string;
+  contentFit: 'cover' | 'contain';
+  accessibilityLabel: string;
+  visible: boolean;
+  backgroundColor: string;
+  onLoadStart: () => void;
+  onLoad: () => void;
+  onError: () => void;
+}) {
+  const opacity = useSharedValue(visible ? 1 : 0);
+  const animatedStyle = useAnimatedStyle(() => ({ opacity: opacity.value }));
+
+  useEffect(() => {
+    opacity.value = withTiming(visible ? 1 : 0, { duration: 170 });
+  }, [opacity, visible]);
+
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={[StyleSheet.absoluteFillObject, { backgroundColor }, animatedStyle]}
+    >
+      <Image
+        testID={testID}
+        source={{ uri }}
+        contentFit={contentFit}
+        cachePolicy="none"
+        priority="high"
+        transition={visible ? 140 : 0}
+        accessibilityLabel={accessibilityLabel}
+        onLoadStart={onLoadStart}
+        onLoad={onLoad}
+        onError={onError}
+        style={StyleSheet.absoluteFillObject}
+      />
+    </Animated.View>
+  );
+}
+
 const styles = StyleSheet.create({
   layer: {
     overflow: 'visible',
@@ -524,11 +566,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 10,
-  },
-  loadingText: {
-    fontFamily: 'Inter_500Medium',
-    fontSize: 12,
-    letterSpacing: 0.3,
   },
   failureOverlay: {
     ...StyleSheet.absoluteFillObject,

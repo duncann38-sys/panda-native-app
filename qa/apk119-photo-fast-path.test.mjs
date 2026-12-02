@@ -40,7 +40,8 @@ test('the live venue route expands the mounted hero into the full-screen gallery
   assert.ok(venue.includes('photos={photos}'));
   assert.ok(venue.includes('onOpen={openGallery}'));
   assert.ok(venue.includes('key={venue.id}'));
-  assert.ok(gallery.includes('backgroundColor: colors.green950'));
+  assert.ok(gallery.includes('backgroundColor: visible ? colors.photoViewerBackground : colors.green950'));
+  assert.ok(gallery.includes('backgroundColor={visible ? colors.photoViewerBackground : colors.green950}'));
   assert.ok(gallery.includes('cachePolicy="none"'));
   assert.ok(gallery.includes('photoUriAtSize(sourceUri, 1200)'));
   assert.ok(gallery.includes('contentFit={expanded ? \'contain\' : \'cover\'}'));

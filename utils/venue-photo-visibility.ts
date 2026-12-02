@@ -1,7 +1,25 @@
 type PhotoVisibilitySurface = string;
 
+type VenuePhotoViewToken = {
+  isViewable?: boolean;
+  item?: { id?: unknown };
+};
+
 const visibleVenueIds = new Map<PhotoVisibilitySurface, Set<string>>();
 const subscribers = new Map<string, Set<() => void>>();
+
+export function mergeVisibleVenuePhotoIds(
+  ...groups: ReadonlyArray<ReadonlyArray<VenuePhotoViewToken>>
+): string[] {
+  const ids = new Set<string>();
+  for (const group of groups) {
+    for (const token of group) {
+      const id = token.item?.id;
+      if (token.isViewable && typeof id === 'string' && id) ids.add(id);
+    }
+  }
+  return [...ids];
+}
 
 function subscriptionKey(surface: PhotoVisibilitySurface, venueId: string) {
   return `${surface}\u0000${venueId}`;
