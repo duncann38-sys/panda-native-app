@@ -198,7 +198,9 @@ export function BangingDrawer({
           scrollEventThrottle={16}
           initialNumToRender={4}
           maxToRenderPerBatch={5}
-          windowSize={5}
+          // Keep a few recently visited cards mounted for quick back-swipes.
+          // VenuePhoto still waits until a card is actually visible to fetch.
+          windowSize={9}
           renderItem={({ item: venue }) => (
             <View style={[styles.cardSlot, { alignSelf: 'flex-start', marginRight: cardGap, width: cardWidth }]}>
               <VenueCard
