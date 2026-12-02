@@ -1312,7 +1312,8 @@ export default function DiscoverScreen() {
         numColumns={1}
         initialNumToRender={8}
         maxToRenderPerBatch={10}
-        windowSize={7}
+        removeClippedSubviews={false}
+        windowSize={9}
         onEndReached={() => void loadMoreFeed()}
         onEndReachedThreshold={0.8}
         showsVerticalScrollIndicator={false}
