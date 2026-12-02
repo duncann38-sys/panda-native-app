@@ -72,6 +72,7 @@ export function VenueCard({
           venueId={venue.id}
           venueName={venue.name}
           height={compactPreview ? VENUE_PREVIEW_PHOTO_HEIGHT : compact ? 100 : premiumFeatured ? 148 : 136}
+          maxDimension={compact ? 400 : 900}
           transition={compactPreview ? 0 : undefined}
           placeholderMode={compactPreview ? 'clean' : 'initial'}
           preferDirectPhotoNames={editorial && venue.banging && !venue.promoted && !venue.premium}
