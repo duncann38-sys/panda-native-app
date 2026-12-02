@@ -35,7 +35,7 @@ test('Banging uses measured drawer geometry and a bounded horizontal venue list'
   assert.match(drawer, /viewabilityConfigCallbackPairs=\{bangingViewabilityPairs\}/);
   assert.match(drawer, /initialNumToRender=\{4\}/);
   assert.match(drawer, /maxToRenderPerBatch=\{5\}/);
-  assert.match(drawer, /windowSize=\{5\}/);
+  assert.match(drawer, /windowSize=\{9\}/);
   assert.match(drawer, /snapToInterval=/);
   const photo = readFileSync(new URL('../components/VenuePhoto.tsx', import.meta.url), 'utf8');
   assert.match(photo, /useVenuePhotoVisibility/);
@@ -43,4 +43,12 @@ test('Banging uses measured drawer geometry and a bounded horizontal venue list'
   assert.match(photo, /transition=\{preferDirectPhotoNames \? 0 : transition\}/);
   assert.doesNotMatch(photo, /requestedPhotoUris/);
   assert.doesNotMatch(photo, /firstPartyGallery = Boolean\(venue.promoted \|\| venue.banging/);
+});
+
+test('discovery keeps recently viewed rows mounted without preloading their photos', () => {
+  const screen = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
+  const photo = readFileSync(new URL('../components/VenuePhoto.tsx', import.meta.url), 'utf8');
+  assert.match(screen, /removeClippedSubviews=\{false\}[\s\S]{0,80}windowSize=\{9\}/);
+  assert.match(photo, /photoVisibilitySurface/);
+  assert.match(photo, /cachePolicy="none"/);
 });
