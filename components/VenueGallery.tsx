@@ -36,7 +36,7 @@ export function VenueGallery({ photos, venueName, initialIndex, visible, onClose
   };
   return <Modal visible={visible} onRequestClose={onClose} animationType="fade" statusBarTranslucent={false}>
     <View style={{ flex: 1, backgroundColor: '#071b14' }}>
-      <Image source={{ uri: photos[index]?.uri }} contentFit="cover" blurRadius={30}
+      <Image source={{ uri: photos[index]?.uri }} cachePolicy="none" contentFit="cover" blurRadius={30}
         style={{ position: 'absolute', width: '100%', height: '100%', opacity: 0.75 }} />
       <ScrollView ref={scroll} horizontal pagingEnabled showsHorizontalScrollIndicator={false}
         onMomentumScrollEnd={event => {
@@ -45,7 +45,7 @@ export function VenueGallery({ photos, venueName, initialIndex, visible, onClose
           onIndexChange?.(next);
         }}>
         {photos.map((photo, i) => <View key={photo.uri} style={{ width, height: '100%', paddingTop: top + 60, paddingBottom: Math.max(insets.bottom, 20) + 94 }}>
-          {Math.abs(i - index) <= 1 ? <Image source={{ uri: photo.uri }} contentFit="contain"
+          {Math.abs(i - index) <= 1 ? <Image source={{ uri: photo.uri }} cachePolicy="none" contentFit="contain"
             accessibilityLabel={`${venueName} full photo ${i + 1} of ${photos.length}`}
             style={{ width, flex: 1 }} /> : null}
         </View>)}

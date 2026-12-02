@@ -1,5 +1,5 @@
 import { Image } from 'expo-image';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { PANDA_PRODUCTION_API } from '@/constants/services';
 import { getVenue } from '@/data/venues';
@@ -14,6 +14,15 @@ export type VenuePhotoItem = {
 };
 
 const MAX_VENUE_PHOTOS = 10;
+
+function isTransientPhotoError(event: unknown): boolean {
+  if (typeof event === 'string') return /\b429\b|\b5\d{2}\b|network|timeout|timed out|connection|reset|temporar/i.test(event);
+  if (!event || typeof event !== 'object') return true;
+  const payload = event as { error?: unknown; nativeEvent?: { error?: unknown } };
+  const message = payload.nativeEvent?.error ?? payload.error;
+  if (typeof message !== 'string' || !message.trim()) return true;
+  return /\b429\b|\b5\d{2}\b|network|timeout|timed out|connection|reset|temporar/i.test(message);
+}
 
 export function venuePhotoLimit(venue: Venue) {
   return safeVenuePhotoLimit(safeVenuePhotoData(venue));
@@ -78,19 +87,30 @@ export function VenuePhoto({
   const [retryReady, setRetryReady] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
   const [fallbackIndex, setFallbackIndex] = useState(0);
+  const photoRetryCount = useRef(0);
+  const photoRetryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const displayUri = fallbackIndex > 0
     ? directFallbackUris[fallbackIndex - 1] ?? photo?.uri
     : photo?.uri;
   const photoBackground = colors.card;
   useEffect(() => {
+    photoRetryCount.current = 0;
+    if (photoRetryTimer.current) {
+      clearTimeout(photoRetryTimer.current);
+      photoRetryTimer.current = null;
+    }
     setFailed(false);
     setFallbackIndex(0);
     setRetryReady(false);
+    setRetryKey(0);
+    return () => {
+      if (photoRetryTimer.current) clearTimeout(photoRetryTimer.current);
+    };
   }, [photo?.uri]);
   useEffect(() => {
     if (!failed) return;
     setRetryReady(false);
-    const timer = setTimeout(() => setRetryReady(true), 30_000);
+    const timer = setTimeout(() => setRetryReady(true), 3_000);
     return () => clearTimeout(timer);
   }, [failed]);
 
@@ -99,7 +119,16 @@ export function VenuePhoto({
       <View style={[styles.photoShell, { height, backgroundColor: photoBackground }]}>
         <Image
           key={`${retryKey}-${fallbackIndex}`}
-          onError={() => {
+          onError={(event) => {
+            if (isTransientPhotoError(event) && photoRetryCount.current < 1) {
+              photoRetryCount.current += 1;
+              photoRetryTimer.current = setTimeout(() => {
+                photoRetryTimer.current = null;
+                setRetryKey((value) => value + 1);
+              }, 650);
+              return;
+            }
+            photoRetryCount.current = 0;
             if (fallbackIndex < directFallbackUris.length) {
               setFallbackIndex((current) => current + 1);
             } else {
@@ -116,7 +145,7 @@ export function VenuePhoto({
         />
         {failed ? <Pressable accessibilityRole="button" accessibilityLabel={`Retry ${venueName} photo`}
           disabled={!retryReady}
-          onPress={() => { setFailed(false); setFallbackIndex(0); setRetryKey(value => value + 1); }}
+          onPress={() => { photoRetryCount.current = 0; setFailed(false); setFallbackIndex(0); setRetryKey(value => value + 1); }}
           style={[StyleSheet.absoluteFillObject, { justifyContent: 'center', alignItems: 'center', backgroundColor: photoBackground }]}>
           <Text
             style={[

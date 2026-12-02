@@ -68,7 +68,7 @@ export function getBangingAreaResults(origin: Coordinates, premiumIds: string[] 
       return liveArea;
     })
     .catch(error => {
-      failures.set(key, { expires: Date.now() + 60_000, error });
+      failures.set(key, { expires: Date.now() + 3_000, error });
       throw error;
     })
     .finally(() => flights.delete(key));
