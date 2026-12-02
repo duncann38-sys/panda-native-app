@@ -233,7 +233,7 @@ type DiscoveryPage = {
   failure?: DiscoveryPageFailure;
 };
 const DISCOVERY_REQUEST_WINDOW_MS = 60_000;
-const DISCOVERY_REQUESTS_PER_WINDOW = 10;
+const DISCOVERY_REQUESTS_PER_WINDOW = 120;
 const CACHE_REUSE_DISTANCE_METERS = 2_000;
 const DISCOVERY_CACHE_TTL_MS = 30 * 60 * 1000;
 const NEARBY_CACHE_KEY = 'panda-live-nearby-v1';

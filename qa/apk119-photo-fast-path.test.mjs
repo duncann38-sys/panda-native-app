@@ -28,3 +28,7 @@ import assert from 'node:assert/strict';
       assert.ok(photo.includes('const photoBackground = photoBackgroundColor ?? colors.card'));
     });
     
+    test('client discovery limit matches the server allowance', () => {
+      assert.ok(discovery.includes('const DISCOVERY_REQUESTS_PER_WINDOW = 120;'));
+    });
+    
