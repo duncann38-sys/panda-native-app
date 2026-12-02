@@ -36,12 +36,21 @@ test('every card uses the current photo service and avoids stale image caching',
   const card = readFileSync(new URL('../components/VenueCard.tsx', import.meta.url), 'utf8');
   const photo = readFileSync(new URL('../components/VenuePhoto.tsx', import.meta.url), 'utf8');
   assert.match(card, /preferDirectPhotoNames=\{editorial && venue\.banging && !venue\.promoted && !venue\.premium\}/);
-  assert.match(photo, /venuePhotosFor\(venue \?\? venueId, preferDirectPhotoNames\)/);
+  assert.match(photo, /venuePhotosFor\(venue \?\? venueId, preferDirectPhotoNames, maxDimension\)/);
   assert.match(photo, /safeVenuePhotoRequestLimit\(venue\)/);
   assert.match(photo, /getBangingPhotoFallbackUris\(PANDA_PRODUCTION_API, venue\.id/);
   assert.match(photo, /cachePolicy=\"none\"/);
   assert.match(photo, /const photoBackground = colors\.card/);
   assert.doesNotMatch(photo, /PANDA_PARTNER_ACTIVITY_API/);
+});
+
+test('compact cards use 400px photos and the detail hero uses live photo names directly', () => {
+  const card = readFileSync(new URL('../components/VenueCard.tsx', import.meta.url), 'utf8');
+  const photo = readFileSync(new URL('../components/VenuePhoto.tsx', import.meta.url), 'utf8');
+  const detail = readFileSync(new URL('../app/venue/[id].tsx', import.meta.url), 'utf8');
+  assert.match(card, /maxDimension=\{compact \? 400 : 900\}/);
+  assert.match(photo, /venuePhotosFor\(venue \?\? venueId, preferDirectPhotoNames, maxDimension\)/);
+  assert.match(detail, /venuePhotosFor\(venue, true, 1200\)/);
 });
 
 test('cards with a valid Place ID can load a current photo without stored metadata', () => {
@@ -77,7 +86,7 @@ test('detail photo errors fall back to a fresh Place-ID image route', () => {
   const photo = readFileSync(new URL('../components/VenuePhoto.tsx', import.meta.url), 'utf8');
   const detail = readFileSync(new URL('../app/venue/[id].tsx', import.meta.url), 'utf8');
   assert.ok(photo.includes('fallbackUri?: string'));
-  assert.ok(photo.includes('/photos/${index}/image?max=900'));
+  assert.ok(photo.includes('/photos/${index}/image?max=${maxDimension}'));
   assert.ok(detail.includes('photo.fallbackUri'));
   assert.ok(detail.includes('onError={handleImageError}'));
   assert.ok(detail.includes('cachePolicy="none"'));
@@ -100,7 +109,7 @@ test('AI and detail photos use fresh high-resolution requests without disk cachi
   const gallery = readFileSync(new URL('../components/VenueGallery.tsx', import.meta.url), 'utf8');
   assert.match(ai, /api\/place-photo\?name=\$\{encodeURIComponent\(venue\.photoName\)\}&max=900/);
   assert.match(ai, /cachePolicy="none"[\s\S]*?priority="high"/);
-  assert.match(detail, /const dimension = contentFit === 'contain' \? 1600 : 900/);
+  assert.match(detail, /const dimension = contentFit === 'contain' \? 1600 : 1200/);
   assert.match(detail, /photoUriAtSize\(photo\.uri, dimension\)/);
   assert.match(detail, /cachePolicy="none"/);
   assert.match(detail, /backgroundColor: colors\.ivory/);

@@ -214,7 +214,7 @@ export default function VenueDetailScreen() {
     }
   }, [venue]);
   
-  const photos = venue ? venuePhotosFor(venue) : [];
+  const photos = venue ? venuePhotosFor(venue, true, 1200) : [];
 
   const [heroActive, setHeroActive] = useState(0);
   const [galleryOpen, setGalleryOpen] = useState(false);
@@ -1470,7 +1470,7 @@ function UniversalSwiper({
 
   const renderPhoto = (photo: VenuePhotoItem, index: number) => {
     const loadPhoto = shouldLoadGalleryPhoto(index, activeIndex) || requestedPhotoUris.has(photo.uri);
-    const dimension = contentFit === 'contain' ? 1600 : 900;
+    const dimension = contentFit === 'contain' ? 1600 : 1200;
     const imageUri = photoUriAtSize(photo.uri, dimension);
     const fallbackUri = photo.fallbackUri ? photoUriAtSize(photo.fallbackUri, dimension) : undefined;
     const currentImageUri = fallbackPhotoUris.get(photo.uri) ?? imageUri;

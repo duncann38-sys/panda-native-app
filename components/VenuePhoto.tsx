@@ -29,7 +29,11 @@ export function venuePhotoLimit(venue: Venue) {
   return safeVenuePhotoLimit(safeVenuePhotoData(venue));
 }
 
-export function venuePhotosFor(venueOrId: Venue | string, useDirectPhotoName = false): VenuePhotoItem[] {
+export function venuePhotosFor(
+  venueOrId: Venue | string,
+  useDirectPhotoName = false,
+  maxDimension = 900,
+): VenuePhotoItem[] {
   const venue = typeof venueOrId === 'string' ? getVenue(venueOrId) : venueOrId;
   if (!venue) return [];
   if (venue.source === 'openstreetmap' || venue.id.startsWith('osm:')) return [];
@@ -48,14 +52,14 @@ export function venuePhotosFor(venueOrId: Venue | string, useDirectPhotoName = f
         : `${PANDA_PRODUCTION_API}${storedPath.startsWith('/') ? '' : '/'}${storedPath}`
       : undefined;
     const uri = photoName
-      ? getBangingPhotoUri(PANDA_PRODUCTION_API, venueId, index, photoName, true)
+      ? getBangingPhotoUri(PANDA_PRODUCTION_API, venueId, index, photoName, true, maxDimension)
       : useDirectPhotoName
-      ? getBangingPhotoUri(PANDA_PRODUCTION_API, venueId, index, undefined, true)
-      : storedPathUri || getBangingPhotoUri(PANDA_PRODUCTION_API, venueId, index, undefined, false);
+      ? getBangingPhotoUri(PANDA_PRODUCTION_API, venueId, index, undefined, true, maxDimension)
+      : storedPathUri || getBangingPhotoUri(PANDA_PRODUCTION_API, venueId, index, undefined, false, maxDimension);
     return {
       uri,
       ...(photoName ? {
-        fallbackUri: `${PANDA_PRODUCTION_API}/api/partner/venues/${encodeURIComponent(venueId)}/photos/${index}/image?max=900`,
+        fallbackUri: `${PANDA_PRODUCTION_API}/api/partner/venues/${encodeURIComponent(venueId)}/photos/${index}/image?max=${maxDimension}`,
       } : {}),
       attribution: photoData.photoNames[index]?.attribution
         || photoData.photoAttributions[index]
@@ -73,6 +77,7 @@ export function VenuePhoto({
   transition = 0,
   placeholderMode = 'initial',
   preferDirectPhotoNames = false,
+  maxDimension = 900,
 }: {
   venueId: string;
   venueName: string;
@@ -81,11 +86,12 @@ export function VenuePhoto({
   transition?: number;
   placeholderMode?: 'initial' | 'clean';
   preferDirectPhotoNames?: boolean;
+  maxDimension?: number;
 }) {
   const colors = useColors();
-  const photo = venuePhotosFor(venue ?? venueId, preferDirectPhotoNames)[0];
+  const photo = venuePhotosFor(venue ?? venueId, preferDirectPhotoNames, maxDimension)[0];
   const directFallbackUris = venue
-    ? getBangingPhotoFallbackUris(PANDA_PRODUCTION_API, venue.id, venue.primaryPhotoPath)
+    ? getBangingPhotoFallbackUris(PANDA_PRODUCTION_API, venue.id, venue.primaryPhotoPath, maxDimension)
       .filter((uri) => uri !== photo?.uri)
     : [];
   const [failed, setFailed] = useState(false);
