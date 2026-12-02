@@ -33,3 +33,6 @@ Check the Native App with:
     pnpm run typecheck
 
 The app uses Expo Router. The source tree is kept at the repository root so future developers can work on the Native App without understanding the original multi-product workspace.
+## Android APK releases
+
+- Record every Android build, exact source commit, weekday/time, build status and artifact in [docs/ANDROID_APK_RELEASES.md](docs/ANDROID_APK_RELEASES.md).
