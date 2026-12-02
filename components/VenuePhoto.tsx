@@ -1,7 +1,7 @@
 import { Image } from 'expo-image';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { VenueGallery } from './VenueGallery';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { PANDA_PRODUCTION_API } from '@/constants/services';
 import { getVenue, type Venue } from '@/data/venues';
 import { useLiveVenues } from '@/context/live-venues';
@@ -12,11 +12,56 @@ export type VenuePhotoItem = {
   attribution: string;
 };
 
-const photoLists = new Map<string, { expires: number; verifiedAt: number; photos: VenuePhotoItem[] }>();
 const pendingPhotos = new Map<string, Promise<VenuePhotoItem[]>>();
+const TRANSIENT_PHOTO_ERROR = /(?:\b429\b|\b5\d\d\b|network|timed?\s*out|timeout|connection|fetch failed|temporarily unavailable)/i;
+
+function isTransientPhotoError(error: unknown) {
+  const detail = error && typeof error === 'object' && 'error' in error
+    ? (error as { error?: unknown }).error : error;
+  return TRANSIENT_PHOTO_ERROR.test(String(detail ?? ''));
+}
+
+function pause(milliseconds: number) {
+  return new Promise<void>(resolve => setTimeout(resolve, milliseconds));
+}
+
+async function fetchVenuePhotoList(id: string, allowDetails: boolean): Promise<VenuePhotoItem[]> {
+  const query = allowDetails ? '?limit=10&refresh=1' : '?limit=1';
+  const url = PANDA_PRODUCTION_API + '/api/partner/venues/' + encodeURIComponent(id) + '/photos' + query;
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const response = await fetch(url);
+      if (!response.ok) {
+        const error = new Error('Venue photo request failed (' + response.status + ')');
+        if (attempt === 0 && (response.status === 429 || response.status >= 500)) {
+          await pause(response.status === 429 ? 800 : 450);
+          continue;
+        }
+        throw error;
+      }
+      const body = await response.json() as { photos?: Array<{ path: string; attribution: string | Array<{ displayName?: string }> }> };
+      return (body.photos ?? []).filter(item =>
+        item.path.startsWith('/api/partner/venues/' + encodeURIComponent(id) + '/photos/'),
+      ).map(item => ({
+        uri: PANDA_PRODUCTION_API + item.path,
+        attribution: typeof item.attribution === 'string' ? item.attribution
+          : (Array.isArray(item.attribution) ? item.attribution : []).map(author => author.displayName).filter(Boolean).join(' · '),
+      }));
+    } catch (error) {
+      lastError = error;
+      if (attempt === 0 && isTransientPhotoError(error)) {
+        await pause(450);
+        continue;
+      }
+      throw error;
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error('Venue photo request failed');
+}
 
 export function useVenuePhotos(venue?: Venue | null, allowDetails = false) {
-  const limit = allowDetails || venue?.promoted || venue?.banging || venue?.premium ? 10 : 5;
+  const limit = allowDetails ? 10 : 1;
   const [loaded, setLoaded] = useState<{ id: string; photos: VenuePhotoItem[] } | null>(null);
   useEffect(() => {
     if (!venue?.id) return;
@@ -27,29 +72,11 @@ export function useVenuePhotos(venue?: Venue | null, allowDetails = false) {
     }
     let active = true;
     const id = venue.id;
-    const cached = photoLists.get(id);
-    if (cached && cached.expires > Date.now() && (!allowDetails || Date.now() - cached.verifiedAt < 60_000)) {
-      setLoaded({ id, photos: cached.photos });
-      return;
-    }
-    let request = pendingPhotos.get(id);
+    const requestKey = id + ':' + (allowDetails ? 'gallery' : 'cover');
+    let request = pendingPhotos.get(requestKey);
     if (!request) {
-      request = fetch(`${PANDA_PRODUCTION_API}/api/partner/venues/${encodeURIComponent(id)}/photos${allowDetails ? '?refresh=1' : ''}`)
-        .then(async response => {
-          if (!response.ok) throw new Error('Venue gallery unavailable');
-          const body = await response.json() as { photos?: Array<{
-            path: string; attribution: string | Array<{ displayName?: string }>;
-          }> };
-          const photos = (body.photos ?? []).filter(photo =>
-            photo.path.startsWith(`/api/partner/venues/${encodeURIComponent(id)}/photos/`),
-          ).map(photo => ({ uri: PANDA_PRODUCTION_API + photo.path,
-            attribution: typeof photo.attribution === 'string' ? photo.attribution
-              : (Array.isArray(photo.attribution) ? photo.attribution : [])
-                .map(author => author.displayName).filter(Boolean).join(' · ') }));
-          photoLists.set(id, { expires: Date.now() + 3 * 60 * 60 * 1000, verifiedAt: Date.now(), photos });
-          return photos;
-        }).finally(() => pendingPhotos.delete(id));
-      pendingPhotos.set(id, request);
+      request = fetchVenuePhotoList(id, allowDetails).finally(() => pendingPhotos.delete(requestKey));
+      pendingPhotos.set(requestKey, request);
     }
     request.then(photos => { if (active) setLoaded({ id, photos }); }).catch(() => {});
     return () => { active = false; };
@@ -61,8 +88,6 @@ export function useVenuePhotos(venue?: Venue | null, allowDetails = false) {
 
 export function venuePhotosFor(value: string | Venue): VenuePhotoItem[] {
   const id = typeof value === 'string' ? value : value.id;
-  const cached = photoLists.get(id);
-  if (cached && cached.expires > Date.now()) return cached.photos;
   const venue = typeof value === 'string' ? getVenue(value) : value;
   if (!venue) return [];
   if (venue.photoNames?.length) {
@@ -109,9 +134,20 @@ export function VenuePhoto({
   const [width, setWidth] = useState(0);
   const [page, setPage] = useState(0);
   const [coverFallbackIndex, setCoverFallbackIndex] = useState(0);
+  const [retryCount, setRetryCount] = useState(0);
+  const [retryKey, setRetryKey] = useState(0);
+  const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     setPage(0);
     setCoverFallbackIndex(0);
+    setRetryCount(0);
+    setRetryKey(0);
+    if (retryTimer.current) clearTimeout(retryTimer.current);
+    retryTimer.current = null;
+    return () => {
+      if (retryTimer.current) clearTimeout(retryTimer.current);
+      retryTimer.current = null;
+    };
   }, [venueId, photos[0]?.uri]);
   const photo = photos[Math.min(page, photos.length - 1)] ?? photos[0];
   const coverFallbackUris = [
@@ -129,17 +165,32 @@ export function VenuePhoto({
           {photos.map((item, index) => (
             <Pressable key={item.uri} accessibilityRole="button" accessibilityLabel={`Open ${venueName} photo ${index + 1}`}
               onPress={event => { event.stopPropagation(); setGalleryIndex(index); }} style={{ height, width: width || 1 }}>
-              {Math.abs(index - page) <= 1 ? <Image
+              {index === page ? <Image
+                key={item.uri + ':' + retryKey}
                 source={{
                   uri: index === 0 && coverFallbackIndex > 0
                     ? coverFallbackUris[Math.min(coverFallbackIndex - 1, coverFallbackUris.length - 1)] || item.uri
                     : item.uri,
                 }}
                 contentFit="cover"
-                cachePolicy="memory"
+                cachePolicy="none"
                 transition={180}
-                onError={() => {
+                onLoad={() => {
+                  if (retryTimer.current) clearTimeout(retryTimer.current);
+                  retryTimer.current = null;
+                  setRetryCount(0);
+                }}
+                onError={event => {
+                  if (index === 0 && retryCount === 0 && isTransientPhotoError(event.error)) {
+                    setRetryCount(1);
+                    retryTimer.current = setTimeout(() => {
+                      retryTimer.current = null;
+                      setRetryKey(current => current + 1);
+                    }, String(event.error || '').includes('429') ? 850 : 450);
+                    return;
+                  }
                   if (index === 0 && coverFallbackIndex < coverFallbackUris.length) {
+                    setRetryCount(0);
                     setCoverFallbackIndex(current => Math.min(current + 1, coverFallbackUris.length));
                   }
                 }}

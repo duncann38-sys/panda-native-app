@@ -156,6 +156,7 @@ export function BangingDrawer({
         <FlatList
           data={bangingVenues}
           horizontal
+          removeClippedSubviews={false}
           decelerationRate="fast"
           keyExtractor={(venue, index) => `${venue.id}:${index}`}
           snapToInterval={cardWidth + cardGap}
