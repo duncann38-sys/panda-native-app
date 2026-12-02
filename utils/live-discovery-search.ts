@@ -1,4 +1,6 @@
-export const LIVE_DISCOVERY_SEARCH_QUERIES: Record<string, string> = {
+import type { DiscoveryCategory } from '@/data/venue-categories';
+
+export const LIVE_DISCOVERY_SEARCH_QUERIES: Record<DiscoveryCategory | 'All', string> = {
   All: 'restaurants bars cafes',
   Indian: 'indian restaurants',
   Italian: 'italian restaurants',
@@ -9,7 +11,7 @@ export const LIVE_DISCOVERY_SEARCH_QUERIES: Record<string, string> = {
   Japanese: 'japanese sushi',
   Mexican: 'mexican restaurants',
   Turkish: 'turkish restaurants',
-  Pubs: 'pubs gastropubs beer gardens',
+  Pubs: 'pubs gastropubs beer gardens pub food',
   American: 'american diner',
   Meat: 'steakhouses barbecue restaurants',
   Bar: 'bars cocktail bars',
@@ -20,6 +22,7 @@ export const LIVE_DISCOVERY_SEARCH_QUERIES: Record<string, string> = {
   Burgers: 'burger restaurants',
   Coffee: 'coffee shops cafe',
   Breakfast: 'breakfast',
+  Brunch: 'brunch',
   Lunch: 'lunch',
   Bottomless: 'bottomless brunch',
   Dinner: 'dinner restaurants',
@@ -41,7 +44,8 @@ export type LiveSearchCursor = {
 };
 
 export function liveDiscoverySearchQuery(category: string): string {
-  return LIVE_DISCOVERY_SEARCH_QUERIES[category] ?? LIVE_DISCOVERY_SEARCH_QUERIES.All;
+  const query = LIVE_DISCOVERY_SEARCH_QUERIES[category as DiscoveryCategory | 'All'];
+  return query ?? LIVE_DISCOVERY_SEARCH_QUERIES.All;
 }
 
 export function liveSearchRequest(cursor?: LiveSearchCursor): {

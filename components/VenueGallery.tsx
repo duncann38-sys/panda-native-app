@@ -1,11 +1,19 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Image } from 'expo-image';
+import Animated, {
+  cancelAnimation,
+  interpolate,
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import {
   ActivityIndicator,
-  Modal,
+  BackHandler,
+  PanResponder,
   Platform,
   Pressable,
-  ScrollView,
   StatusBar,
   StyleSheet,
   Text,
@@ -13,9 +21,19 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { LinearGradient } from 'expo-linear-gradient';
 import { PandaIcon } from './PandaIcon';
 import { useColors } from '@/hooks/useColors';
+import { useVenueCardDesign } from '@/hooks/useVenueCardDesign';
 import type { VenuePhotoItem } from './VenuePhoto';
+import {
+  completeGalleryPhotoLoad,
+  createGalleryTransition,
+  failGalleryPhotoLoad,
+  requestGalleryPhoto,
+  selectedGalleryPhotoIndex,
+  visibleGalleryPhotoIndex,
+} from '@/utils/gallery-transition';
 
 function photoUriAtSize(uri: string, dimension: number) {
   if (!uri.includes('/api/place-photo') && !uri.includes('/api/partner/venues/')) return uri;
@@ -36,195 +54,259 @@ function clampGalleryIndex(value: number, photoCount: number): number {
   return Math.max(0, Math.min(Math.max(0, photoCount - 1), value));
 }
 
-export function VenueGallery({ photos, venueName, initialIndex, visible, onClose, onIndexChange }: {
+export function VenueGallery({
+  photos,
+  venueName,
+  heroCaption,
+  heroHeight,
+  initialIndex,
+  visible,
+  onOpen,
+  onClose,
+}: {
   photos: VenuePhotoItem[];
   venueName: string;
+  heroCaption: string;
+  heroHeight: number;
   initialIndex: number;
   visible: boolean;
+  onOpen: () => void;
   onClose: () => void;
-  onIndexChange?: (index: number) => void;
 }) {
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const colors = useColors();
-  const scroll = useRef<ScrollView>(null);
-  const wasVisible = useRef(false);
-  const indexRef = useRef(initialIndex);
-  const initialIndexRef = useRef(initialIndex);
-  initialIndexRef.current = initialIndex;
-  const [index, setIndex] = useState(() => clampGalleryIndex(initialIndex, photos.length));
+  const { cardColors, fonts } = useVenueCardDesign('light');
+  const [transitionState, setTransitionState] = useState(() =>
+    createGalleryTransition(photos.length ? clampGalleryIndex(initialIndex, photos.length) : null));
+  const transitionRef = useRef(transitionState);
+  const [fallbackSlots, setFallbackSlots] = useState<[boolean, boolean]>([false, false]);
   const [loadedIndex, setLoadedIndex] = useState<number | null>(null);
   const [failedIndex, setFailedIndex] = useState<number | null>(null);
-  const [usingFallback, setUsingFallback] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
+  const [expanded, setExpanded] = useState(visible);
+  const expandProgress = useSharedValue(visible ? 1 : 0);
   const android = Platform.OS === 'android';
   const top = Math.max(insets.top, android ? StatusBar.currentHeight || 24 : 0) + 16;
   const bottom = Math.max(insets.bottom, android ? 20 : 0);
-  const activeIndex = visible && !wasVisible.current
-    ? clampGalleryIndex(initialIndex, photos.length)
-    : clampGalleryIndex(index, photos.length);
-  const activePhoto = photos[activeIndex];
+  const frameAnimatedStyle = useAnimatedStyle(() => ({
+    height: interpolate(expandProgress.value, [0, 1], [heroHeight, height]),
+    borderRadius: interpolate(expandProgress.value, [0, 1], [16, 0]),
+  }));
+  const imageStageAnimatedStyle = useAnimatedStyle(() => ({
+    top: interpolate(expandProgress.value, [0, 1], [0, top + 50]),
+    bottom: interpolate(expandProgress.value, [0, 1], [0, bottom + 94]),
+  }));
+  const activeIndex = visibleGalleryPhotoIndex(transitionState);
+  const selectedIndex = selectedGalleryPhotoIndex(transitionState);
+  const activePhoto = activeIndex === null ? undefined : photos[activeIndex];
   const credit = creditName(activePhoto?.attribution);
-  const sourceUri = activePhoto
-    ? usingFallback && activePhoto.fallbackUri ? activePhoto.fallbackUri : activePhoto.uri
-    : undefined;
-  const imageUri = sourceUri ? photoUriAtSize(sourceUri, 1600) : undefined;
-  const loading = Boolean(
-    visible && activePhoto && loadedIndex !== activeIndex && failedIndex !== activeIndex,
-  );
+  const loading = Boolean(visible && activePhoto && (
+    transitionState.pendingSlot !== null
+    || (loadedIndex !== activeIndex && failedIndex !== activeIndex)
+  ));
 
   useEffect(() => {
-    if (!visible) {
-      wasVisible.current = false;
-      return;
-    }
-
-    const opening = !wasVisible.current;
-    const previous = indexRef.current;
-    const target = clampGalleryIndex(opening ? initialIndexRef.current : previous, photos.length);
-    wasVisible.current = true;
-    const shouldResync = opening || target !== previous;
-    if (shouldResync) {
-      indexRef.current = target;
-      setIndex(target);
-    }
-    if (opening) {
-      setLoadedIndex(null);
-      setFailedIndex(null);
-      setUsingFallback(false);
-    }
-
-    if (!shouldResync) return;
-    const frame = requestAnimationFrame(() => {
-      scroll.current?.scrollTo({ x: target * width, animated: false });
+    expandProgress.value = withTiming(visible ? 1 : 0, { duration: visible ? 260 : 220 }, (finished) => {
+      if (finished) runOnJS(setExpanded)(visible);
     });
-    return () => cancelAnimationFrame(frame);
-  }, [visible, photos.length, width]);
+    return () => cancelAnimation(expandProgress);
+  }, [expandProgress, visible]);
 
-  const updateVisibleIndex = (next: number) => {
-    const target = clampGalleryIndex(next, photos.length);
-    if (target === indexRef.current) return;
-    indexRef.current = target;
-    setIndex(target);
-    setLoadedIndex(null);
+  useEffect(() => {
+    if (!visible || Platform.OS !== 'android') return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      onClose();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [onClose, visible]);
+
+  const updateTransition = useCallback((next: ReturnType<typeof createGalleryTransition>) => {
+    transitionRef.current = next;
+    setTransitionState(next);
+  }, []);
+
+  const movePhoto = useCallback((next: number) => {
+    const current = transitionRef.current;
+    const updated = requestGalleryPhoto(current, next, photos.length);
+    if (updated === current) return;
+    updateTransition(updated);
     setFailedIndex(null);
-    setUsingFallback(false);
-  };
-
-  const commitIndex = (next: number) => {
-    const target = clampGalleryIndex(next, photos.length);
-    updateVisibleIndex(target);
-    onIndexChange?.(target);
-  };
-
-  const movePhoto = (next: number) => {
-    const target = clampGalleryIndex(next, photos.length);
-    commitIndex(target);
-    scroll.current?.scrollTo({ x: target * width, animated: true });
-  };
+    if (updated.pendingSlot !== null) {
+      const slot = updated.pendingSlot;
+      setFallbackSlots((currentFallbacks) => {
+        const nextFallbacks: [boolean, boolean] = [...currentFallbacks];
+        nextFallbacks[slot] = false;
+        return nextFallbacks;
+      });
+      setRetryKey((value) => value + 1);
+    }
+  }, [photos.length, updateTransition]);
 
   const retryPhoto = () => {
-    setLoadedIndex(null);
+    if (failedIndex === null) return;
+    const currentlyVisible = visibleGalleryPhotoIndex(transitionRef.current);
     setFailedIndex(null);
-    setUsingFallback(false);
-    setRetryKey(current => current + 1);
-  };
-
-  const handlePhotoError = () => {
-    if (!visible || (wasVisible.current && indexRef.current !== activeIndex)) return;
-    if (activePhoto?.fallbackUri && !usingFallback) {
+    if (failedIndex === currentlyVisible) {
       setLoadedIndex(null);
-      setUsingFallback(true);
+      setFallbackSlots((currentFallbacks) => {
+        const nextFallbacks: [boolean, boolean] = [...currentFallbacks];
+        nextFallbacks[transitionRef.current.visibleSlot] = false;
+        return nextFallbacks;
+      });
+      setRetryKey((value) => value + 1);
       return;
     }
-    setLoadedIndex(null);
-    setFailedIndex(activeIndex);
+    movePhoto(failedIndex);
   };
 
-  return (
-    <Modal
-      visible={visible}
-      onRequestClose={onClose}
-      onShow={() => {
-        const target = clampGalleryIndex(initialIndexRef.current, photos.length);
-        indexRef.current = target;
-        setIndex(target);
-        scroll.current?.scrollTo({ x: target * width, animated: false });
-      }}
-      animationType="fade"
-      presentationStyle="fullScreen"
-      statusBarTranslucent={android}
-      navigationBarTranslucent={android}
-      transparent={false}
-      testID="venue-gallery-modal"
-    >
-      <View style={[styles.screen, { backgroundColor: colors.green950 }]}>
-        {visible ? <StatusBar barStyle="light-content" backgroundColor={colors.green950} /> : null}
-        <ScrollView
-          ref={scroll}
-          horizontal
-          pagingEnabled
-          bounces={false}
-          overScrollMode="never"
-          scrollEnabled={photos.length > 1}
-          showsHorizontalScrollIndicator={false}
-          scrollEventThrottle={16}
-          style={StyleSheet.absoluteFill}
-          onScroll={event => {
-            updateVisibleIndex(Math.round(event.nativeEvent.contentOffset.x / width));
-          }}
-          onScrollEndDrag={event => {
-            commitIndex(Math.round(event.nativeEvent.contentOffset.x / width));
-          }}
-          onMomentumScrollEnd={event => {
-            commitIndex(Math.round(event.nativeEvent.contentOffset.x / width));
-          }}
-        >
-          {photos.map((photo, photoIndex) => (
-            <View
-              key={photo.uri}
-              style={[
-                styles.page,
-                {
-                  width,
-                  height,
-                  backgroundColor: colors.green950,
-                  paddingTop: top + 50,
-                  paddingBottom: bottom + 94,
-                },
-              ]}
-            >
-              {visible && photoIndex === activeIndex && imageUri ? (
-                <Image
-                  testID={`gallery-photo-${photoIndex}`}
-                  key={`${imageUri}:${retryKey}`}
-                  source={{ uri: imageUri }}
-                  contentFit="contain"
-                  cachePolicy="none"
-                  priority="high"
-                  transition={0}
-                  accessibilityLabel={`${venueName} full photo ${photoIndex + 1} of ${photos.length}`}
-                  onLoadStart={() => {
-                    setLoadedIndex(null);
-                    setFailedIndex(null);
-                  }}
-                  onLoad={() => setLoadedIndex(photoIndex)}
-                  onError={handlePhotoError}
-                  style={[styles.photo, { backgroundColor: colors.green950 }]}
-                />
-              ) : null}
-            </View>
-          ))}
-        </ScrollView>
+  const handleImageLoad = (slot: 0 | 1, photoIndex: number, requestId: number) => {
+    const current = transitionRef.current;
+    if (current.photoIndexes[slot] !== photoIndex || current.requestIds[slot] !== requestId) return;
+    if (current.pendingSlot === slot) {
+      const updated = completeGalleryPhotoLoad(current, slot, photoIndex, requestId);
+      if (updated === current) return;
+      updateTransition(updated);
+      setLoadedIndex(photoIndex);
+      setFailedIndex(null);
+      setFallbackSlots((currentFallbacks) => {
+        const nextFallbacks: [boolean, boolean] = [...currentFallbacks];
+        nextFallbacks[current.visibleSlot] = false;
+        return nextFallbacks;
+      });
+      return;
+    }
 
-        {loading ? (
+    if (current.visibleSlot === slot) {
+      setLoadedIndex(photoIndex);
+      setFailedIndex(null);
+    }
+  };
+
+  const handleImageError = (slot: 0 | 1, photoIndex: number, requestId: number) => {
+    const current = transitionRef.current;
+    if (current.photoIndexes[slot] !== photoIndex || current.requestIds[slot] !== requestId) return;
+    const photo = photos[photoIndex];
+    if (photo?.fallbackUri && photo.fallbackUri !== photo.uri && !fallbackSlots[slot]) {
+      setFallbackSlots((currentFallbacks) => {
+        const nextFallbacks: [boolean, boolean] = [...currentFallbacks];
+        nextFallbacks[slot] = true;
+        return nextFallbacks;
+      });
+      return;
+    }
+
+    setFailedIndex(photoIndex);
+    if (current.pendingSlot === slot) {
+      updateTransition(failGalleryPhotoLoad(current, slot, photoIndex, requestId));
+    } else if (current.visibleSlot === slot) {
+      setLoadedIndex(null);
+    }
+  };
+
+  const panResponder = useMemo(() => PanResponder.create({
+    onStartShouldSetPanResponder: () => false,
+    onMoveShouldSetPanResponder: (_event, gesture) =>
+      Math.abs(gesture.dx) > 18 && Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.2,
+    onMoveShouldSetPanResponderCapture: (_event, gesture) =>
+      Math.abs(gesture.dx) > 18 && Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.2,
+    onPanResponderRelease: (_event, gesture) => {
+      const current = transitionRef.current;
+      const selected = selectedGalleryPhotoIndex(current) ?? visibleGalleryPhotoIndex(current) ?? 0;
+      if (gesture.dx < -50) movePhoto(selected + 1);
+      else if (gesture.dx > 50) movePhoto(selected - 1);
+    },
+    onPanResponderTerminationRequest: () => false,
+  }), [movePhoto]);
+
+  return (
+    <View
+      testID="venue-gallery"
+      pointerEvents={visible ? 'auto' : 'box-none'}
+      style={[
+        StyleSheet.absoluteFillObject,
+        styles.layer,
+        { zIndex: visible ? 1000 : 1, elevation: visible ? 1000 : 1 },
+      ]}
+    >
+      <Animated.View
+        style={[
+          styles.frame,
+          {
+            width,
+            backgroundColor: colors.green950,
+          },
+          frameAnimatedStyle,
+        ]}
+      >
+        {visible ? <StatusBar barStyle="light-content" backgroundColor={colors.green950} /> : null}
+        <View
+          style={[StyleSheet.absoluteFillObject, imageStageAnimatedStyle]}
+          {...panResponder.panHandlers}
+        >
+          {transitionState.photoIndexes.map((photoIndex, slot) => {
+            if (!visible || photoIndex === null) return null;
+            const photo = photos[photoIndex];
+            if (!photo) return null;
+            const sourceUri = fallbackSlots[slot] && photo.fallbackUri ? photo.fallbackUri : photo.uri;
+            // Keep both the view and its request URI stable while it expands.
+            const imageUri = photoUriAtSize(sourceUri, 1200);
+            const requestId = transitionState.requestIds[slot];
+            const slotIndex = slot as 0 | 1;
+            return (
+              <Image
+                testID={`gallery-photo-${photoIndex}`}
+                key={`gallery-slot-${slot}-${requestId}-${retryKey}`}
+                source={{ uri: imageUri }}
+                contentFit={expanded ? 'contain' : 'cover'}
+                cachePolicy="none"
+                priority="high"
+                transition={0}
+                accessibilityLabel={`${venueName} full photo ${photoIndex + 1} of ${photos.length}`}
+                onLoadStart={() => {
+                  const current = transitionRef.current;
+                  if (current.photoIndexes[slotIndex] === photoIndex
+                    && current.visibleSlot === slotIndex
+                    && current.pendingSlot !== slotIndex) {
+                    setLoadedIndex(null);
+                  }
+                }}
+                onLoad={() => handleImageLoad(slotIndex, photoIndex, requestId)}
+                onError={() => handleImageError(slotIndex, photoIndex, requestId)}
+                pointerEvents="none"
+                style={[
+                  StyleSheet.absoluteFillObject,
+                  styles.photo,
+                  {
+                    opacity: transitionState.visibleSlot === slotIndex ? 1 : 0,
+                    backgroundColor: colors.green950,
+                  },
+                ]}
+              />
+            );
+          })}
+          {!visible ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Open ${venueName} full-screen photos`}
+              testID="gallery-open"
+              onPress={onOpen}
+              style={StyleSheet.absoluteFillObject}
+            />
+          ) : null}
+        </View>
+
+        {visible && loading ? (
           <View pointerEvents="none" style={styles.loadingOverlay}>
             <ActivityIndicator size="small" color={colors.goldDeep} />
-            <Text style={[styles.loadingText, { color: colors.photoCredit }]}>Loading full photo</Text>
+            <Text style={[styles.loadingText, { color: colors.photoCredit }]}>
+              {transitionState.pendingSlot !== null ? 'Loading next photo' : 'Loading photo'}
+            </Text>
           </View>
         ) : null}
 
-        {activePhoto && failedIndex === activeIndex ? (
+        {visible && failedIndex !== null ? (
           <View pointerEvents="box-none" style={styles.failureOverlay}>
             <View style={[styles.failureCard, { backgroundColor: colors.green900, borderColor: colors.goldLine }]}>
               <PandaIcon name="image" size={24} color={colors.goldDeep} />
@@ -242,28 +324,28 @@ export function VenueGallery({ photos, venueName, initialIndex, visible, onClose
           </View>
         ) : null}
 
-        {!activePhoto ? (
+        {visible && !activePhoto ? (
           <View style={styles.emptyOverlay}>
             <PandaIcon name="image" size={28} color={colors.goldDeep} />
             <Text style={[styles.emptyText, { color: colors.photoCredit }]}>No photos are available for this venue.</Text>
           </View>
         ) : null}
 
-        {photos.length > 1 ? (
+        {visible && photos.length > 1 ? (
           <>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Previous photo"
-              accessibilityState={{ disabled: activeIndex === 0 }}
+              accessibilityState={{ disabled: selectedIndex === 0 }}
               testID="gallery-previous"
-              disabled={activeIndex === 0}
-              onPress={() => movePhoto(activeIndex - 1)}
+              disabled={selectedIndex === 0}
+              onPress={() => movePhoto((selectedIndex ?? 0) - 1)}
               hitSlop={8}
               style={[
                 styles.navButton,
                 styles.previousButton,
                 { top: height * 0.5 - 24, backgroundColor: colors.photoOverlay, borderColor: colors.goldLine },
-                activeIndex === 0 && styles.disabledButton,
+                selectedIndex === 0 && styles.disabledButton,
               ]}
             >
               <PandaIcon name="arrow-left" color={colors.photoCredit} size={23} />
@@ -271,16 +353,16 @@ export function VenueGallery({ photos, venueName, initialIndex, visible, onClose
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Next photo"
-              accessibilityState={{ disabled: activeIndex === photos.length - 1 }}
+              accessibilityState={{ disabled: selectedIndex === photos.length - 1 }}
               testID="gallery-next"
-              disabled={activeIndex === photos.length - 1}
-              onPress={() => movePhoto(activeIndex + 1)}
+              disabled={selectedIndex === photos.length - 1}
+              onPress={() => movePhoto((selectedIndex ?? 0) + 1)}
               hitSlop={8}
               style={[
                 styles.navButton,
                 styles.nextButton,
                 { top: height * 0.5 - 24, backgroundColor: colors.photoOverlay, borderColor: colors.goldLine },
-                activeIndex === photos.length - 1 && styles.disabledButton,
+                selectedIndex === photos.length - 1 && styles.disabledButton,
               ]}
             >
               <PandaIcon name="arrow-left" color={colors.photoCredit} size={23} />
@@ -288,55 +370,148 @@ export function VenueGallery({ photos, venueName, initialIndex, visible, onClose
           </>
         ) : null}
 
-        <Pressable
-          testID="gallery-close"
-          accessibilityLabel="Close gallery"
-          accessibilityRole="button"
-          hitSlop={12}
-          onPress={onClose}
-          style={[
-            styles.closeButton,
-            { top, right: 20, backgroundColor: colors.card, borderColor: colors.goldLine },
-          ]}
-        >
-          <PandaIcon name="x" size={23} color={colors.foreground} />
-        </Pressable>
-
-        <View
-          pointerEvents="none"
-          style={[
-            styles.caption,
-            { bottom: bottom + 12, backgroundColor: colors.green900, borderColor: colors.goldLine },
-          ]}
-        >
-          <View style={styles.captionTop}>
-            <Text style={[styles.venueName, { color: colors.photoCredit }]} numberOfLines={1}>
-              {venueName}
-            </Text>
-            {activePhoto ? (
-              <Text style={[styles.counter, { color: colors.goldDeep }]}>{activeIndex + 1} / {photos.length}</Text>
-            ) : null}
-          </View>
-          <Text style={[styles.attribution, { color: colors.photoCredit }]} numberOfLines={2}>
-            {activePhoto ? (credit ? `Photo by ${credit}` : 'Google Maps photo') : 'No photo credit available'}
-          </Text>
-        </View>
-      </View>
-    </Modal>
+        {visible ? (
+          <>
+            <Pressable
+              testID="gallery-close"
+              accessibilityLabel="Close gallery"
+              accessibilityRole="button"
+              hitSlop={12}
+              onPress={onClose}
+              style={[
+                styles.closeButton,
+                { top, right: 20, backgroundColor: colors.card, borderColor: colors.goldLine },
+              ]}
+            >
+              <PandaIcon name="x" size={23} color={colors.foreground} />
+            </Pressable>
+            <View
+              pointerEvents="none"
+              style={[
+                styles.caption,
+                { bottom: bottom + 12, backgroundColor: colors.green900, borderColor: colors.goldLine },
+              ]}
+            >
+              <View style={styles.captionTop}>
+                <Text style={[styles.venueName, { color: colors.photoCredit }]} numberOfLines={1}>
+                  {venueName}
+                </Text>
+                {activePhoto ? (
+                  <Text style={[styles.counter, { color: colors.goldDeep }]}>{(activeIndex ?? 0) + 1} / {photos.length}</Text>
+                ) : null}
+              </View>
+              <Text style={[styles.attribution, { color: colors.photoCredit }]} numberOfLines={2}>
+                {activePhoto ? (credit ? `Photo by ${credit}` : 'Google Maps photo') : 'No photo credit available'}
+              </Text>
+            </View>
+          </>
+        ) : (
+          <>
+            <LinearGradient
+              pointerEvents="none"
+              colors={['transparent', cardColors.photoShade]}
+              locations={[0.35, 1]}
+              style={StyleSheet.absoluteFillObject}
+            />
+            <View pointerEvents="none" style={styles.heroOverlay}>
+              <View style={styles.heroCaptionBlock}>
+                {credit ? (
+                  <View style={[styles.heroCredit, { backgroundColor: cardColors.photoCreditBackground }]}>
+                    <Text
+                      numberOfLines={2}
+                      style={[
+                        styles.heroCreditText,
+                        { color: cardColors.photoCreditForeground, fontFamily: fonts.medium },
+                      ]}
+                    >
+                      {credit}
+                    </Text>
+                  </View>
+                ) : null}
+                <Text
+                  numberOfLines={1}
+                  style={[styles.heroCaption, { color: cardColors.onGreen, fontFamily: fonts.display }]}
+                >
+                  {heroCaption}
+                </Text>
+              </View>
+              {photos.length > 1 ? (
+                <View style={styles.pagination}>
+                  {photos.map((_, index) => (
+                    <View
+                      key={index}
+                      style={[
+                        styles.dot,
+                        {
+                          backgroundColor: index === activeIndex ? '#FFF' : 'rgba(255,255,255,0.4)',
+                          width: index === activeIndex ? 18 : 6,
+                        },
+                      ]}
+                    />
+                  ))}
+                </View>
+              ) : null}
+            </View>
+          </>
+        )}
+      </Animated.View>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    overflow: 'hidden',
+  layer: {
+    overflow: 'visible',
   },
-  page: {
-    justifyContent: 'center',
+  frame: {
+    left: 0,
+    overflow: 'hidden',
+    position: 'absolute',
+    top: 0,
+  },
+  heroOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    alignItems: 'flex-start',
+    bottom: 18,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingHorizontal: 18,
+    paddingBottom: 3,
+  },
+  heroCaptionBlock: {
+    alignItems: 'flex-start',
+    alignSelf: 'flex-end',
+    flex: 1,
+    gap: 6,
+  },
+  heroCredit: {
+    borderRadius: 999,
+    maxWidth: '90%',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  heroCreditText: {
+    fontSize: 10,
+    letterSpacing: 0.2,
+  },
+  heroCaption: {
+    fontSize: 18,
+    lineHeight: 22,
+  },
+  pagination: {
+    alignSelf: 'flex-end',
+    flexDirection: 'row',
+    gap: 5,
+    marginBottom: 7,
+    marginLeft: 12,
+  },
+  dot: {
+    borderRadius: 4,
+    height: 6,
   },
   photo: {
     width: '100%',
-    flex: 1,
+    height: '100%',
   },
   loadingOverlay: {
     ...StyleSheet.absoluteFillObject,

@@ -7,7 +7,6 @@ import {
   ActivityIndicator,
   Alert,
   Linking,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -214,12 +213,12 @@ export default function VenueDetailScreen() {
     }
   }, [venue]);
   
-  const photos = venue ? venuePhotosFor(venue, true, 1200) : [];
-  const galleryPhotos = venue ? venuePhotosFor(venue, true, 1600) : [];
+  const photos = useMemo(
+    () => (venue ? venuePhotosFor(venue, true, 1200) : []),
+    [venue],
+  );
 
-  const [heroActive, setHeroActive] = useState(0);
   const [galleryOpen, setGalleryOpen] = useState(false);
-  const [galleryActive, setGalleryActive] = useState(0);
   const [transitContext, setTransitContext] = useState<TransitContext | null>(null);
   const [transitStatus, setTransitStatus] = useState<TransitStatus>('idle');
   const [transitRetryKey, setTransitRetryKey] = useState(0);
@@ -468,12 +467,10 @@ export default function VenueDetailScreen() {
 
   const openGallery = () => {
     recordVenueActivity('photo_click', venue);
-    setGalleryActive(heroActive);
     setGalleryOpen(true);
   };
 
   const closeGallery = () => {
-    setHeroActive(galleryActive);
     setGalleryOpen(false);
   };
 
@@ -544,61 +541,14 @@ export default function VenueDetailScreen() {
   return (
     <View style={[styles.screen, { backgroundColor: colors.ivory, paddingBottom: screenBottomInset }]}>
       {/* Fixed hero area: only the venue information panel below it scrolls. */}
-      <View style={{ height: heroHeight, backgroundColor: colors.ivory }}>
-        {photos.length > 0 ? (
-          <>
-            <UniversalSwiper
-              photos={photos}
-              activeIndex={heroActive}
-              width={width}
-              height={heroHeight}
-              onIndexChange={setHeroActive}
-              onPhotoTap={openGallery}
-            />
-            <LinearGradient
-              pointerEvents="none"
-              colors={['transparent', cardColors.photoShade]}
-              locations={[0.35, 1]}
-              style={StyleSheet.absoluteFillObject}
-            />
-            <View pointerEvents="none" style={[styles.heroOverlay, styles.editorialHeroOverlay]}>
-              <View style={styles.heroCaptionBlock}>
-                {photos[heroActive]?.attribution ? (
-                  <View style={[styles.heroCredit, { backgroundColor: cardColors.photoCreditBackground }]}>
-                    <Text numberOfLines={2} style={[styles.heroCreditText, { fontFamily: fonts.medium, color: cardColors.photoCreditForeground }]}>
-                      {photos[heroActive].attribution}
-                    </Text>
-                  </View>
-                ) : null}
-                <Text numberOfLines={1} style={[styles.heroCaption, { fontFamily: fonts.display, color: cardColors.onGreen }]}>
-                  {venue.neighborhood || displayedType}
-                </Text>
-              </View>
-              {photos.length > 1 && (
-                <View style={styles.pagination}>
-                  {photos.map((_, idx) => (
-                    <View
-                      key={idx}
-                      style={[
-                        styles.dot,
-                        {
-                          backgroundColor: idx === heroActive ? '#FFF' : 'rgba(255,255,255,0.4)',
-                          width: idx === heroActive ? 18 : 6,
-                        },
-                      ]}
-                    />
-                  ))}
-                </View>
-              )}
-            </View>
-          </>
-        ) : (
+      <View style={{ height: heroHeight, backgroundColor: colors.green950 }}>
+        {photos.length === 0 ? (
           <View style={[styles.heroFallback, { backgroundColor: colors.ivory, width, height: heroHeight }]}>
             <Text style={[styles.heroFallbackText, { color: colors.mutedForeground }]}>
               {venue.name.charAt(0)}
             </Text>
           </View>
-        )}
+        ) : null}
       </View>
 
       <View
@@ -854,25 +804,31 @@ export default function VenueDetailScreen() {
         </ScrollView>
       </View>
 
-      {/* Fixed close control stays available while the details panel scrolls. */}
-      <BoutiqueCloseButton
-        accessibilityLabel="Close venue details"
-        onPress={closeVenue}
-        colors={colors}
-        testID="venue-close"
-        round
-        containerStyle={[styles.floatingClose, { top: Math.max(16, insets.top + 8) }]}
-      />
+      {photos.length > 0 ? (
+        <VenueGallery
+          key={venue.id}
+          photos={photos}
+          venueName={venue.name}
+          heroCaption={venue.neighborhood || displayedType}
+          heroHeight={heroHeight}
+          initialIndex={0}
+          visible={galleryOpen}
+          onOpen={openGallery}
+          onClose={closeGallery}
+        />
+      ) : null}
 
-      {/* Full Screen Gallery */}
-      <VenueGallery
-        photos={galleryPhotos}
-        venueName={venue.name}
-        initialIndex={galleryActive}
-        visible={galleryOpen}
-        onIndexChange={setGalleryActive}
-        onClose={closeGallery}
-      />
+      {/* Keep the venue close control above the inline hero, but hide it in gallery mode. */}
+      {!galleryOpen ? (
+        <BoutiqueCloseButton
+          accessibilityLabel="Close venue details"
+          onPress={closeVenue}
+          colors={colors}
+          testID="venue-close"
+          round
+          containerStyle={[styles.floatingClose, { top: Math.max(16, insets.top + 8) }]}
+        />
+      ) : null}
     </View>
   );
 }

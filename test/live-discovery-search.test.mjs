@@ -6,16 +6,19 @@ import {
   hasMoreLiveSearch,
   liveDiscoverySearchQuery,
   liveSearchRequest,
+  LIVE_DISCOVERY_SEARCH_QUERIES,
   LIVE_DISCOVERY_EXPANSION_RINGS_KM,
 } from '../utils/live-discovery-search.ts';
 import { classifyGooglePlace } from '../data/venue-categories.ts';
 
 test('category searches use their WAP-style names and specific discovery queries', () => {
-  assert.equal(liveDiscoverySearchQuery('Pubs'), 'pubs gastropubs beer gardens');
+  assert.equal(liveDiscoverySearchQuery('Pubs'), 'pubs gastropubs beer gardens pub food');
+  assert.equal(liveDiscoverySearchQuery('Brunch'), 'brunch');
   assert.equal(liveDiscoverySearchQuery('Burgers'), 'burger restaurants');
   assert.equal(liveDiscoverySearchQuery('Lebanese'), 'lebanese middle eastern');
   assert.equal(liveDiscoverySearchQuery('Live Music'), 'live music venues concert halls karaoke music bars');
   assert.equal(liveDiscoverySearchQuery('Unknown category'), 'restaurants bars cafes');
+  assert.equal(Object.keys(LIVE_DISCOVERY_SEARCH_QUERIES).length, 31);
 });
 
 test('live search rings expand after provider pages and stop at twenty kilometres', () => {
@@ -61,6 +64,18 @@ test('category tags use both Google types and live query context without over-ta
   assert.equal(allRestaurant.includes('Pubs'), false);
   assert.equal(allRestaurant.includes('Burgers'), false);
   assert.equal(allRestaurant.includes('Coffee'), false);
+});
+
+test('explicit cuisine labels prevent unrelated restaurants matching a broad category query', () => {
+  const portugueseRestaurant = classifyGooglePlace({
+    name: 'A Toca Restaurant',
+    type: 'Portuguese Restaurant',
+    primaryType: 'restaurant',
+    types: ['restaurant'],
+    sourceQueries: ['turkish restaurants'],
+  });
+  assert.equal(portugueseRestaurant.categories.includes('Turkish'), false);
+  assert.ok(portugueseRestaurant.categories.includes('Lunch'));
 });
 
 test('native discovery uses its guarded category classification instead of stale provider tags', () => {
