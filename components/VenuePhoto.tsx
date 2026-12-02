@@ -1,6 +1,5 @@
-import { Image } from 'expo-image';
-import { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useRef } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
 import { PANDA_PRODUCTION_API } from '@/constants/services';
 import { getVenue } from '@/data/venues';
 import type { Venue } from '@/data/venues';
@@ -8,6 +7,7 @@ import { useColors } from '@/hooks/useColors';
 import { useVenuePhotoVisibility, type VenuePhotoVisibilitySurface } from '@/hooks/useVenuePhotoVisibility';
 import { getBangingPhotoFallbackUris, getBangingPhotoUri } from '@/utils/banging-photo-urls';
 import { safeVenuePhotoData, safeVenuePhotoLimit, safeVenuePhotoRequestLimit } from '@/utils/venue-photo-data';
+import { VenuePhotoCarousel } from './VenuePhotoCarousel';
 
 export type VenuePhotoItem = {
   uri: string;
@@ -16,15 +16,6 @@ export type VenuePhotoItem = {
 };
 
 const MAX_VENUE_PHOTOS = 10;
-
-function isTransientPhotoError(event: unknown): boolean {
-  if (typeof event === 'string') return /\b429\b|\b5\d{2}\b|network|timeout|timed out|connection|reset|temporar/i.test(event);
-  if (!event || typeof event !== 'object') return true;
-  const payload = event as { error?: unknown; nativeEvent?: { error?: unknown } };
-  const message = payload.nativeEvent?.error ?? payload.error;
-  if (typeof message !== 'string' || !message.trim()) return true;
-  return /\b429\b|\b5\d{2}\b|network|timeout|timed out|connection|reset|temporar/i.test(message);
-}
 
 export function venuePhotoLimit(venue: Venue) {
   return safeVenuePhotoLimit(safeVenuePhotoData(venue));
@@ -94,7 +85,8 @@ export function VenuePhoto({
   photoVisibilitySurface?: VenuePhotoVisibilitySurface;
 }) {
   const colors = useColors();
-  const photo = venuePhotosFor(venue ?? venueId, preferDirectPhotoNames, maxDimension)[0];
+  const photos = venuePhotosFor(venue ?? venueId, preferDirectPhotoNames, maxDimension);
+  const photo = photos[0];
   const isPhotoVisible = useVenuePhotoVisibility(photoVisibilitySurface, venueId);
   const mountedVisibility = useRef({
     venueId,
@@ -117,91 +109,27 @@ export function VenuePhoto({
     ? getBangingPhotoFallbackUris(PANDA_PRODUCTION_API, venue.id, venue.primaryPhotoPath, maxDimension)
       .filter((uri) => uri !== photo?.uri)
     : [];
-  const [failed, setFailed] = useState(false);
-  const [retryReady, setRetryReady] = useState(false);
-  const [retryKey, setRetryKey] = useState(0);
-  const [fallbackIndex, setFallbackIndex] = useState(0);
-  const photoRetryCount = useRef(0);
-  const photoRetryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const displayUri = fallbackIndex > 0
-    ? directFallbackUris[fallbackIndex - 1] ?? photo?.uri
-    : photo?.uri;
   const photoBackground = photoBackgroundColor ?? colors.card;
-  useEffect(() => {
-    photoRetryCount.current = 0;
-    if (photoRetryTimer.current) {
-      clearTimeout(photoRetryTimer.current);
-      photoRetryTimer.current = null;
-    }
-    setFailed(false);
-    setFallbackIndex(0);
-    setRetryReady(false);
-    setRetryKey(0);
-    return () => {
-      if (photoRetryTimer.current) clearTimeout(photoRetryTimer.current);
-    };
-  }, [photo?.uri]);
-  useEffect(() => {
-    if (!failed) return;
-    setRetryReady(false);
-    const timer = setTimeout(() => setRetryReady(true), 3_000);
-    return () => clearTimeout(timer);
-  }, [failed]);
 
   if (photo && !shouldLoadPhoto) {
     return <View style={[styles.photoShell, { height, backgroundColor: photoBackground }]} />;
   }
 
   if (photo) {
+    const carouselPhotos = photos.map((item, index) => ({
+      ...item,
+      fallbackUri: item.fallbackUri ?? (index === 0 ? directFallbackUris[0] : undefined),
+    }));
     return (
-      <View style={[styles.photoShell, { height, backgroundColor: photoBackground }]}>
-        <Image
-          key={`${retryKey}-${fallbackIndex}`}
-          onError={(event) => {
-            if (isTransientPhotoError(event) && photoRetryCount.current < 1) {
-              photoRetryCount.current += 1;
-              photoRetryTimer.current = setTimeout(() => {
-                photoRetryTimer.current = null;
-                setRetryKey((value) => value + 1);
-              }, 300);
-              return;
-            }
-            photoRetryCount.current = 0;
-            if (fallbackIndex < directFallbackUris.length) {
-              setFallbackIndex((current) => current + 1);
-            } else {
-              setFailed(true);
-            }
-          }}
-          source={{ uri: displayUri || photo.uri }}
-          cachePolicy="none"
-          priority="high"
-          recyclingKey={venue?.id ?? venueId}
-          contentFit="cover"
-          transition={preferDirectPhotoNames ? 0 : transition}
-          accessibilityLabel={`${venueName} venue photo`}
-          style={StyleSheet.absoluteFillObject}
-        />
-        {failed ? <Pressable accessibilityRole="button" accessibilityLabel={`Retry ${venueName} photo`}
-          disabled={!retryReady}
-          onPress={() => { photoRetryCount.current = 0; setFailed(false); setFallbackIndex(0); setRetryKey(value => value + 1); }}
-          style={[StyleSheet.absoluteFillObject, { justifyContent: 'center', alignItems: 'center', backgroundColor: photoBackground }]}>
-          <Text
-            style={[
-              placeholderMode === 'clean' ? styles.unavailable : undefined,
-              { color: placeholderMode === 'clean' ? colors.mutedForeground : colors.foreground },
-              placeholderMode !== 'clean' && { fontSize: height < 100 ? 10 : 14, textAlign: 'center' },
-            ]}
-          >
-            {placeholderMode === 'clean' ? 'Photo unavailable' : height < 100 ? 'Photo unavailable' : 'Photo temporarily unavailable'}
-          </Text>
-          {placeholderMode !== 'clean' && height >= 100 ? (
-            <Text style={{ color: colors.mutedForeground, marginTop: 6 }}>
-              {retryReady ? 'Tap to retry' : 'Please try again shortly'}
-            </Text>
-          ) : null}
-        </Pressable> : null}
-      </View>
+      <VenuePhotoCarousel
+        key={`${venueId}:${photos.map(item => item.uri).join('|')}`}
+        venueId={venueId}
+        venueName={venueName}
+        photos={carouselPhotos}
+        height={height}
+        backgroundColor={photoBackground}
+        transition={preferDirectPhotoNames ? 0 : transition}
+      />
     );
   }
 

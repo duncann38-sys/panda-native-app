@@ -35,11 +35,14 @@ test('expired photo references fall back without duplicate image requests', () =
 test('every card uses the current photo service and avoids stale image caching', () => {
   const card = readFileSync(new URL('../components/VenueCard.tsx', import.meta.url), 'utf8');
   const photo = readFileSync(new URL('../components/VenuePhoto.tsx', import.meta.url), 'utf8');
+  const carousel = readFileSync(new URL('../components/VenuePhotoCarousel.tsx', import.meta.url), 'utf8');
   assert.match(card, /preferDirectPhotoNames=\{editorial && venue\.banging && !venue\.promoted && !venue\.premium\}/);
   assert.match(photo, /venuePhotosFor\(venue \?\? venueId, preferDirectPhotoNames, maxDimension\)/);
   assert.match(photo, /safeVenuePhotoRequestLimit\(venue\)/);
   assert.match(photo, /getBangingPhotoFallbackUris\(PANDA_PRODUCTION_API, venue\.id/);
-  assert.match(photo, /cachePolicy=\"none\"/);
+  assert.match(photo, /<VenuePhotoCarousel/);
+  assert.match(carousel, /cachePolicy=\"none\"/);
+  assert.doesNotMatch(carousel, /Image\.prefetch|prefetch\(/);
   assert.match(photo, /const photoBackground = photoBackgroundColor \?\? colors\.card/);
   assert.doesNotMatch(photo, /PANDA_PARTNER_ACTIVITY_API/);
 });
@@ -97,11 +100,11 @@ test('detail photo errors fall back to a fresh Place-ID image route', () => {
 test('Banging snap keeps card photos attached without applying press scale', () => {
   const drawer = readFileSync(new URL('../components/BangingDrawer.tsx', import.meta.url), 'utf8');
   const card = readFileSync(new URL('../components/VenueCard.tsx', import.meta.url), 'utf8');
-  const photo = readFileSync(new URL('../components/VenuePhoto.tsx', import.meta.url), 'utf8');
+  const carousel = readFileSync(new URL('../components/VenuePhotoCarousel.tsx', import.meta.url), 'utf8');
   assert.match(drawer, /removeClippedSubviews=\{false\}/);
   assert.match(card, /pressed && !compactPreview && styles\.pressed/);
-  assert.match(photo, /source=\{\{ uri: displayUri \|\| photo\.uri \}\}/);
-  assert.match(photo, /recyclingKey=\{venue\?\.id \?\? venueId\}/);
+  assert.match(carousel, /source=\{\{ uri \}\}/);
+  assert.match(carousel, /recyclingKey=\{`\$\{venueName\}-\$\{photoIndex\}`\}/);
 });
 
 

@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
 const discovery = read('../app/(tabs)/index.tsx');
 const photo = read('../components/VenuePhoto.tsx');
+const carousel = read('../components/VenuePhotoCarousel.tsx');
 const card = read('../components/VenueCard.tsx');
 const venue = read('../app/venue/[id].tsx');
 const gallery = read('../components/VenueGallery.tsx');
@@ -20,7 +21,10 @@ test('live search forwards fresh Google photo names to cards and venue hero', ()
 
 test('photo references are not persisted and image bytes remain uncached', () => {
   assert.ok(discovery.includes('.map(withoutCachedGooglePhotoReferences)'));
-  assert.ok(photo.includes('cachePolicy="none"'));
+  assert.ok(photo.includes('<VenuePhotoCarousel'));
+  assert.ok(carousel.includes('cachePolicy="none"'));
+  assert.ok(!carousel.includes('Image.prefetch'));
+  assert.ok(!carousel.includes('prefetch('));
   assert.ok(photo.includes('transition={preferDirectPhotoNames ? 0 : transition}'));
 });
 
