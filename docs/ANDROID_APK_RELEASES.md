@@ -11,6 +11,8 @@
     | 116 | Finished; photo recovery update | `panda-build-116` · `60919a9707894074e3ad505d927a973e9b1763b5` | Wed 2 Dec 2026, 05:08:04 | `c34d590e-4558-446b-a978-782d6f6c0988` · 05:08:47–05:29:26 Wed 2 Dec | [Panda Android APK 116](https://expo.dev/artifacts/eas/ANSxXIu7TZD6qODqaTEB0N-4vWKTp6k5AwezhGD1miU.apk) |
     | 117 | Finished; Google photo loading fix | `panda-build-117` · `f8d4d9302962ce1adfa6dd1fcc07f7f5f328d3d0` | Wed 2 Dec 2026, 06:45:11 | `47102927-141f-41f8-ae4e-63598ed616cf` · 06:47:36–07:08:29 Wed 2 Dec | [Panda Android APK 117](https://expo.dev/artifacts/eas/gCFMQuJG98IsACpE3b1UJgIUYEeFqZH0Nw9LEUE6A2o.apk) |
     | 118 | Finished; venue photo loading improvements | `panda-build-118` · `d9b7e4073c64f85336d3448435c183f0c072c233` | Wed 2 Dec 2026, 07:49:27 | `aecb609d-f376-42fb-bd80-be274341d55d` · 07:49:55–08:10:07 Wed 2 Dec | [Panda Android APK 118](https://expo.dev/artifacts/eas/RPRJaFxc4QC1xhE7aia6TrzGOL3BVG2rKMAhbrP6hmA.apk) |
+     | 119 | Finished; superseded by APK 120 | `panda-build-119` · `108856b917624199a42f299565e0321d9e099314` | Wed 2 Dec 2026, 12:14:31 | `a10289ff-c693-403a-8b24-3eb3ac2e138b` · 12:15:20–12:36:02 Wed 2 Dec | [Panda Android APK 119](https://expo.dev/artifacts/eas/q_H9qmP8xpWi91v3Q1XOTVfbyGAXiIOpcZ2BiO8mcck.apk) |
+     | 120 | Finished; continuous hero-to-gallery photos and discovery fixes | `panda-build-119` · `596c602c246294473fa4bf7ab9395150863d8835` | Wed 2 Dec 2026, 14:09:07 | `87e53cf9-5de9-4cd2-8704-d97010adc167` · 14:09:36–14:31:22 Wed 2 Dec | [Panda Android APK 120](https://expo.dev/artifacts/eas/q_AQ7qMauI1wiWbvRWUiJVIoKCX9Oyo690PqREAjg5Q.apk) |
 
     APK 114 was downloaded and verified: HTTP 200, 100,604,948 bytes. SHA-256: `6ef2695dae19d2e6c86d7cd1c440b7164368ddae9b854725c513624ede1b223c`.
 
@@ -22,3 +24,5 @@
 
     APK 117 was built from the current `panda-build-116` source lineage with the photo fixes, versionCode 117, and Panda Me present. Google photo bytes and references remain uncached; attribution is preserved.
 APK 118 artifact verification: 100,606,848 bytes; SHA-256 `a587c44fe70cc7621f594a187eaaae2ca1bf241634fad6969f908b2ac8a8a1f7`.
+
+APK 120's artifact URL returned HTTP 200 with a reported size of 100,619,988 bytes. It has not been installed on a device in this task.
