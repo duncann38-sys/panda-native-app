@@ -44,6 +44,13 @@ export function requestGalleryPhoto(
   }
   if (target === selectedGalleryPhotoIndex(state)) return state;
 
+  if (state.pendingSlot === null) {
+    const retainedSlot = otherSlot(state.visibleSlot);
+    if (state.photoIndexes[retainedSlot] === target) {
+      return { ...state, visibleSlot: retainedSlot };
+    }
+  }
+
   const slot = state.pendingSlot ?? otherSlot(state.visibleSlot);
   const photoIndexes: [number | null, number | null] = [...state.photoIndexes];
   const requestIds: [number, number] = [...state.requestIds];
@@ -70,9 +77,9 @@ export function completeGalleryPhotoLoad(
     || state.requestIds[slot] !== requestId
   ) return state;
 
-  const photoIndexes: [number | null, number | null] = [...state.photoIndexes];
-  photoIndexes[state.visibleSlot] = null;
-  return { ...state, visibleSlot: slot, photoIndexes, pendingSlot: null };
+  // Keep the outgoing image mounted as the second layer. It crossfades out
+  // after this slot becomes visible and can be reused for a quick back-swipe.
+  return { ...state, visibleSlot: slot, pendingSlot: null };
 }
 
 export function failGalleryPhotoLoad(

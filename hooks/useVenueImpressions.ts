@@ -3,7 +3,7 @@ import { AppState, type ViewToken } from 'react-native';
 import { usePathname } from 'expo-router';
 import { recordVenueExposure } from '@/utils/record-venue-activity';
 import type { VenueActivitySurface } from '@/utils/venue-activity';
-import { publishVisibleVenuePhotos } from '@/utils/venue-photo-visibility';
+import { mergeVisibleVenuePhotoIds, publishVisibleVenuePhotos } from '@/utils/venue-photo-visibility';
 
 /** A show means >=50% visible for 600ms, not merely downloaded or rendered.
  * Repeat visibility is coalesced per venue/surface for one minute.
@@ -27,6 +27,14 @@ export function useVenueImpressions(surface: VenueActivitySurface, enabled = tru
       if (token.isViewable && token.item?.id) recordVenueExposure('presentation', token.item, surfaceRef.current);
     }
   }, []);
+  const syncVisiblePhotos = useCallback(() => {
+    publishVisibleVenuePhotos(
+      surfaceRef.current,
+      activeRef.current
+        ? mergeVisibleVenuePhotoIds(visible.current, presented.current)
+        : [],
+    );
+  }, []);
   const reconcile = useCallback(() => {
     const items = activeRef.current ? visible.current.filter(t => t.isViewable && t.item?.id) : [];
     const ids = new Set<string>(items.map(t => t.item.id));
@@ -46,32 +54,27 @@ export function useVenueImpressions(surface: VenueActivitySurface, enabled = tru
   }, []);
   const onViewableItemsChanged = useCallback(({ viewableItems }: { viewableItems: ViewToken[] }) => {
     visible.current = viewableItems;
-    publishVisibleVenuePhotos(
-      surfaceRef.current,
-      activeRef.current
-        ? viewableItems.filter(token => token.isViewable && token.item?.id).map(token => token.item.id)
-        : [],
-    );
+    syncVisiblePhotos();
     reconcile();
-  }, [reconcile]);
+  }, [reconcile, syncVisiblePhotos]);
   useEffect(() => {
     const subscription = AppState.addEventListener('change', setAppState);
     return () => subscription.remove();
   }, []);
   const onPresentedChanged = useCallback(({ viewableItems }: { viewableItems: ViewToken[] }) => {
     presented.current = viewableItems;
+    syncVisiblePhotos();
     present();
-  }, [present]);
+  }, [present, syncVisiblePhotos]);
   useEffect(() => {
-    publishVisibleVenuePhotos(
-      surfaceRef.current,
-      activeRef.current
-        ? visible.current.filter(token => token.isViewable && token.item?.id).map(token => token.item.id)
-        : [],
-    );
+    if (!active) {
+      visible.current = [];
+      presented.current = [];
+    }
+    syncVisiblePhotos();
     present();
     reconcile();
-  }, [active, present, reconcile]);
+  }, [active, present, reconcile, syncVisiblePhotos]);
   useEffect(() => () => {
     for (const timer of timers.current.values()) clearTimeout(timer);
     timers.current.clear();

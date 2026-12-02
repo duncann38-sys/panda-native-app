@@ -11,9 +11,26 @@ const built = await build({
 });
 const {
   isVenuePhotoVisible,
+  mergeVisibleVenuePhotoIds,
   publishVisibleVenuePhotos,
   subscribeVenuePhotoVisibility,
 } = await import(`data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString('base64')}`);
+
+test('photos begin loading as soon as either viewability threshold sees a card', () => {
+  const regular = [
+    { isViewable: true, item: { id: 'half-visible' } },
+    { isViewable: false, item: { id: 'not-visible' } },
+  ];
+  const early = [
+    { isViewable: true, item: { id: 'just-entered' } },
+    { isViewable: true, item: { id: 'half-visible' } },
+  ];
+
+  assert.deepEqual(
+    mergeVisibleVenuePhotoIds(regular, early).sort(),
+    ['half-visible', 'just-entered'],
+  );
+});
 
 test('only visible Discovery and Banging venues are marked for photo loading', () => {
   publishVisibleVenuePhotos('discovery', ['venue-a', 'venue-b']);
