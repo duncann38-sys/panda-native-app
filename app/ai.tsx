@@ -2119,7 +2119,7 @@ function AiVenueCard({
     transform: [{ scale: scale.value }],
   }));
   const photoUri = venue.photoName
-    ? `${PANDA_PRODUCTION_API}/api/place-photo?name=${encodeURIComponent(venue.photoName)}&max=500`
+    ? `${PANDA_PRODUCTION_API}/api/place-photo?name=${encodeURIComponent(venue.photoName)}&max=900`
     : null;
   const distanceMeters =
     typeof venue.distanceMeters === 'number'
@@ -2198,8 +2198,10 @@ function AiVenueCard({
             {photoUri ? (
               <Image
                 source={{ uri: photoUri }}
+                cachePolicy="none"
+                priority="high"
                 contentFit="cover"
-                transition={320}
+                transition={0}
                 accessibilityLabel={`${venue.name ?? 'Venue'} photo`}
                 style={StyleSheet.absoluteFillObject}
               />

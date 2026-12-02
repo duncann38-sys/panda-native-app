@@ -65,7 +65,7 @@ export function VenuePhoto({
   venueName,
   venue,
   height,
-  transition = 250,
+  transition = 0,
   placeholderMode = 'initial',
   preferDirectPhotoNames = false,
 }: {
@@ -125,7 +125,7 @@ export function VenuePhoto({
               photoRetryTimer.current = setTimeout(() => {
                 photoRetryTimer.current = null;
                 setRetryKey((value) => value + 1);
-              }, 650);
+              }, 300);
               return;
             }
             photoRetryCount.current = 0;
@@ -137,6 +137,7 @@ export function VenuePhoto({
           }}
           source={{ uri: displayUri || photo.uri }}
           cachePolicy="none"
+          priority="high"
           recyclingKey={venue?.id ?? venueId}
           contentFit="cover"
           transition={preferDirectPhotoNames ? 0 : transition}

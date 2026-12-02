@@ -11,20 +11,25 @@ const photoName = 'places/ChIJbangingPlace123/photos/current-photo';
 test('organic Banging cards use their current Google photo reference', () => {
   assert.equal(
     getBangingPhotoUri(api, venueId, 0, photoName, true),
-    `${api}/api/place-photo?name=${encodeURIComponent(photoName)}&max=400`,
+    `${api}/api/place-photo?name=${encodeURIComponent(photoName)}&max=900`,
   );
 });
 
 test('promoted and non-Banging cards keep the place-ID image route', () => {
-  const expected = `${api}/api/partner/venues/${venueId}/photos/0/image`;
+  const expected = `${api}/api/partner/venues/${venueId}/photos/0/image?max=900`;
   assert.equal(getBangingPhotoUri(api, venueId, 0, photoName, false), expected);
   assert.equal(getBangingPhotoUri(api, venueId, 0, undefined, true), expected);
 });
 
 test('expired photo references fall back without duplicate image requests', () => {
   const route = `/api/partner/venues/${venueId}/photos/0/image`;
-  assert.deepEqual(getBangingPhotoFallbackUris(api, venueId, route), [`${api}${route}`]);
-  assert.deepEqual(getBangingPhotoFallbackUris(api, venueId), [`${api}${route}`]);
+  assert.deepEqual(getBangingPhotoFallbackUris(api, venueId, route), [`${api}${route}?max=900`]);
+  assert.deepEqual(getBangingPhotoFallbackUris(api, venueId), [`${api}${route}?max=900`]);
+  assert.deepEqual(getBangingPhotoFallbackUris(api, venueId, route, 1600), [`${api}${route}?max=1600`]);
+  assert.deepEqual(
+    getBangingPhotoFallbackUris(api, venueId, `${route}?max=600`),
+    [`${api}${route}?max=900`],
+  );
 });
 
 test('every card uses the current photo service and avoids stale image caching', () => {
@@ -76,4 +81,20 @@ test('Banging snap keeps card photos attached without applying press scale', () 
   assert.match(card, /pressed && !compactPreview && styles\.pressed/);
   assert.match(photo, /source=\{\{ uri: displayUri \|\| photo\.uri \}\}/);
   assert.match(photo, /recyclingKey=\{venue\?\.id \?\? venueId\}/);
+});
+
+
+test('AI and detail photos use fresh high-resolution requests without disk caching', () => {
+  const ai = readFileSync(new URL('../app/ai.tsx', import.meta.url), 'utf8');
+  const detail = readFileSync(new URL('../app/venue/[id].tsx', import.meta.url), 'utf8');
+  const gallery = readFileSync(new URL('../components/VenueGallery.tsx', import.meta.url), 'utf8');
+  assert.match(ai, /api\/place-photo\?name=\$\{encodeURIComponent\(venue\.photoName\)\}&max=900/);
+  assert.match(ai, /cachePolicy="none"[\s\S]*?priority="high"/);
+  assert.match(detail, /photoUriAtSize\(photo\.uri, contentFit === 'contain' \? 1600 : 900\)/);
+  assert.match(detail, /cachePolicy="none"/);
+  assert.match(detail, /backgroundColor: colors\.ivory/);
+  assert.match(gallery, /cachePolicy="none"/);
+  assert.match(gallery, /backgroundColor: colors\.ivory/);
+  assert.match(gallery, /\{i === index \?/);
+  assert.doesNotMatch(gallery, /blurRadius/);
 });

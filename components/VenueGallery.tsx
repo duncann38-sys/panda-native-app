@@ -3,7 +3,15 @@ import { Image } from 'expo-image';
 import { Modal, Platform, Pressable, ScrollView, StatusBar, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PandaIcon } from './PandaIcon';
+import { useColors } from '@/hooks/useColors';
 import type { VenuePhotoItem } from './VenuePhoto';
+
+function photoUriAtSize(uri: string, dimension: number) {
+  if (!uri.includes('/api/place-photo') && !uri.includes('/api/partner/venues/')) return uri;
+  const maxParameter = /([?&]max=)\d+/;
+  if (maxParameter.test(uri)) return uri.replace(maxParameter, `$1${dimension}`);
+  return `${uri}${uri.includes('?') ? '&' : '?'}max=${dimension}`;
+}
 
 function creditName(value: unknown): string {
   if (typeof value === 'string') return value === '[object Object]' ? '' : value;
@@ -18,6 +26,7 @@ export function VenueGallery({ photos, venueName, initialIndex, visible, onClose
 }) {
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
+  const colors = useColors();
   const scroll = useRef<ScrollView>(null);
   const [index, setIndex] = useState(initialIndex);
   useEffect(() => {
@@ -35,9 +44,7 @@ export function VenueGallery({ photos, venueName, initialIndex, visible, onClose
     scroll.current?.scrollTo({ x: target * width, animated: false });
   };
   return <Modal visible={visible} onRequestClose={onClose} animationType="fade" statusBarTranslucent={false}>
-    <View style={{ flex: 1, backgroundColor: '#071b14' }}>
-      <Image source={{ uri: photos[index]?.uri }} cachePolicy="none" contentFit="cover" blurRadius={30}
-        style={{ position: 'absolute', width: '100%', height: '100%', opacity: 0.75 }} />
+    <View style={{ flex: 1, backgroundColor: colors.ivory }}>
       <ScrollView ref={scroll} horizontal pagingEnabled showsHorizontalScrollIndicator={false}
         onMomentumScrollEnd={event => {
           const next = Math.min(photos.length - 1, Math.round(event.nativeEvent.contentOffset.x / width));
@@ -45,8 +52,8 @@ export function VenueGallery({ photos, venueName, initialIndex, visible, onClose
           onIndexChange?.(next);
         }}>
         {photos.map((photo, i) => <View key={photo.uri} style={{ width, height: '100%', paddingTop: top + 60, paddingBottom: Math.max(insets.bottom, 20) + 94 }}>
-          {Math.abs(i - index) <= 1 ? <Image source={{ uri: photo.uri }} cachePolicy="none" contentFit="contain"
-            accessibilityLabel={`${venueName} full photo ${i + 1} of ${photos.length}`}
+          {i === index ? <Image source={{ uri: photoUriAtSize(photo.uri, 1600) }} cachePolicy="none" contentFit="contain"
+            priority="high" transition={0} accessibilityLabel={`${venueName} full photo ${i + 1} of ${photos.length}`}
             style={{ width, flex: 1 }} /> : null}
         </View>)}
       </ScrollView>

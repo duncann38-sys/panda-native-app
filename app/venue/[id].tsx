@@ -543,7 +543,7 @@ export default function VenueDetailScreen() {
   return (
     <View style={[styles.screen, { backgroundColor: colors.ivory, paddingBottom: screenBottomInset }]}>
       {/* Fixed hero area: only the venue information panel below it scrolls. */}
-      <View style={{ height: heroHeight, backgroundColor: colors.green800 }}>
+      <View style={{ height: heroHeight, backgroundColor: colors.ivory }}>
         {photos.length > 0 ? (
           <>
             <UniversalSwiper
@@ -592,8 +592,8 @@ export default function VenueDetailScreen() {
             </View>
           </>
         ) : (
-          <View style={[styles.heroFallback, { backgroundColor: colors.green700, width, height: heroHeight }]}>
-            <Text style={[styles.heroFallbackText, { color: colors.primaryForeground }]}>
+          <View style={[styles.heroFallback, { backgroundColor: colors.ivory, width, height: heroHeight }]}>
+            <Text style={[styles.heroFallbackText, { color: colors.mutedForeground }]}>
               {venue.name.charAt(0)}
             </Text>
           </View>
@@ -1354,15 +1354,14 @@ function PhotoGallery({
   return (
     <Modal visible={visible} animationType="fade" transparent={false} onRequestClose={onClose}>
       <StatusBar style="dark" backgroundColor={colors.ivory} translucent={false} />
-      <View style={[styles.gallery, { backgroundColor: colors.green950 }]}>
+      <View style={[styles.gallery, { backgroundColor: colors.ivory }]}>
         <UniversalSwiper
           photos={photos}
           activeIndex={active}
           width={width}
           height={height}
           contentFit="contain"
-          backdropColor={colors.green950}
-          fixedBackdropUri={photos[0]?.uri}
+          backdropColor={colors.ivory}
           centerForeground
           onIndexChange={onActiveChange}
         />
@@ -1416,6 +1415,13 @@ function PhotoGallery({
 // -----------------------------------------------------------------------------
 // Universal Swiper (Web PanResponder + Native ScrollView)
 // -----------------------------------------------------------------------------
+function photoUriAtSize(uri: string, dimension: number) {
+  if (!uri.includes('/api/place-photo') && !uri.includes('/api/partner/venues/')) return uri;
+  const maxParameter = /([?&]max=)\d+/;
+  if (maxParameter.test(uri)) return uri.replace(maxParameter, `$1${dimension}`);
+  return `${uri}${uri.includes('?') ? '&' : '?'}max=${dimension}`;
+}
+
 function UniversalSwiper({
   photos,
   activeIndex,
@@ -1425,7 +1431,6 @@ function UniversalSwiper({
   onPhotoTap,
   contentFit = 'cover',
   backdropColor,
-  fixedBackdropUri,
   centerForeground = false,
 }: {
   photos: VenuePhotoItem[];
@@ -1436,10 +1441,10 @@ function UniversalSwiper({
   onPhotoTap?: () => void;
   contentFit?: 'cover' | 'contain';
   backdropColor?: string;
-  fixedBackdropUri?: string;
   centerForeground?: boolean;
 }) {
   const isWeb = Platform.OS === 'web';
+  const colors = useColors();
   const scrollRef = useRef<ScrollView>(null);
   const lastIndex = useRef(activeIndex);
   const [requestedPhotoUris, setRequestedPhotoUris] = useState<ReadonlySet<string>>(() => new Set());
@@ -1464,45 +1469,35 @@ function UniversalSwiper({
 
   const renderPhoto = (photo: VenuePhotoItem, index: number) => {
     const loadPhoto = shouldLoadGalleryPhoto(index, activeIndex) || requestedPhotoUris.has(photo.uri);
+    const imageUri = photoUriAtSize(photo.uri, contentFit === 'contain' ? 1600 : 900);
     return (
     <Pressable
       accessibilityLabel={`Photo ${index + 1}`}
       key={`${photo.uri}-${index}`}
-      style={{ width, height }}
+      style={{ width, height, backgroundColor: backdropColor ?? colors.ivory }}
       onPress={onPhotoTap}
     >
-      {loadPhoto && contentFit === 'contain' && backdropColor ? (
-        <>
-          <Image
-            source={{ uri: fixedBackdropUri ?? photo.uri }}
-            contentFit="cover"
-            blurRadius={4}
-            pointerEvents="none"
-            style={[StyleSheet.absoluteFill, { opacity: 0.78 }]}
-          />
-          <View
-            pointerEvents="none"
-            style={[StyleSheet.absoluteFill, { backgroundColor: backdropColor, opacity: 0.18 }]}
-          />
-        </>
-      ) : null}
       {loadPhoto ? centerForeground ? (
         <View pointerEvents="none" style={styles.galleryForegroundFrame}>
           <Image
-            source={{ uri: photo.uri }}
+            source={{ uri: imageUri }}
+            cachePolicy="none"
+            priority="high"
             contentFit={contentFit}
             contentPosition="center"
-            transition={250}
+            transition={0}
             pointerEvents="none"
             style={StyleSheet.absoluteFill}
           />
         </View>
       ) : (
         <Image
-          source={{ uri: photo.uri }}
+          source={{ uri: imageUri }}
+            cachePolicy="none"
+            priority="high"
           contentFit={contentFit}
           contentPosition={contentFit === 'contain' ? 'center' : 'center'}
-          transition={250}
+          transition={0}
           pointerEvents="none"
           style={StyleSheet.absoluteFill}
         />
@@ -2494,7 +2489,7 @@ const styles = StyleSheet.create({
     borderRadius: 5,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: 'rgba(255,253,248,0.28)',
-    backgroundColor: 'rgba(3,59,43,0.14)',
+    backgroundColor: 'transparent',
     shadowColor: '#000',
     shadowOpacity: 0.3,
     shadowRadius: 18,
