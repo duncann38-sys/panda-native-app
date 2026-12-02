@@ -25,7 +25,15 @@ function pause(milliseconds: number) {
   return new Promise<void>(resolve => setTimeout(resolve, milliseconds));
 }
 
-async function fetchVenuePhotoList(id: string, allowDetails: boolean): Promise<VenuePhotoItem[]> {
+function withPhotoSize(uri: string, maxDimension: number) {
+  return `${uri}${uri.includes('?') ? '&' : '?'}max=${maxDimension}`;
+}
+
+async function fetchVenuePhotoList(
+  id: string,
+  allowDetails: boolean,
+  maxDimension: number,
+): Promise<VenuePhotoItem[]> {
   const query = allowDetails ? '?limit=10&refresh=1' : '?limit=1';
   const url = PANDA_PRODUCTION_API + '/api/partner/venues/' + encodeURIComponent(id) + '/photos' + query;
   let lastError: unknown;
@@ -43,11 +51,14 @@ async function fetchVenuePhotoList(id: string, allowDetails: boolean): Promise<V
       const body = await response.json() as { photos?: Array<{ path: string; attribution: string | Array<{ displayName?: string }> }> };
       return (body.photos ?? []).filter(item =>
         item.path.startsWith('/api/partner/venues/' + encodeURIComponent(id) + '/photos/'),
-      ).map(item => ({
-        uri: PANDA_PRODUCTION_API + item.path,
-        attribution: typeof item.attribution === 'string' ? item.attribution
-          : (Array.isArray(item.attribution) ? item.attribution : []).map(author => author.displayName).filter(Boolean).join(' · '),
-      }));
+      ).map(item => {
+        const uri = PANDA_PRODUCTION_API + item.path;
+        return {
+          uri: withPhotoSize(uri, maxDimension),
+          attribution: typeof item.attribution === 'string' ? item.attribution
+            : (Array.isArray(item.attribution) ? item.attribution : []).map(author => author.displayName).filter(Boolean).join(' · '),
+        };
+      });
     } catch (error) {
       lastError = error;
       if (attempt === 0 && isTransientPhotoError(error)) {
@@ -60,57 +71,76 @@ async function fetchVenuePhotoList(id: string, allowDetails: boolean): Promise<V
   throw lastError instanceof Error ? lastError : new Error('Venue photo request failed');
 }
 
-export function useVenuePhotos(venue?: Venue | null, allowDetails = false) {
+export function useVenuePhotos(
+  venue?: Venue | null,
+  allowDetails = false,
+  preferDirectPhotoNames = false,
+  maxDimension = allowDetails ? 1600 : 900,
+) {
   const limit = allowDetails ? 10 : 1;
   const [loaded, setLoaded] = useState<{ id: string; photos: VenuePhotoItem[] } | null>(null);
   useEffect(() => {
     if (!venue?.id) return;
     if (venue.id.startsWith('osm:') || (venue.detailsDeferred && !allowDetails)) return;
+    if (preferDirectPhotoNames && !allowDetails && (venue.photoNames?.length || venue.photoName)) {
+      setLoaded(null);
+      return;
+    }
     if (!allowDetails && venue.photoNames?.length && venue.photoNames.length >= Math.min(limit, venue.photoCount || limit)) {
       setLoaded(null);
       return;
     }
     let active = true;
     const id = venue.id;
-    const requestKey = id + ':' + (allowDetails ? 'gallery' : 'cover');
+    const requestKey = id + ':' + (allowDetails ? 'gallery' : 'cover') + ':' + maxDimension;
     let request = pendingPhotos.get(requestKey);
     if (!request) {
-      request = fetchVenuePhotoList(id, allowDetails).finally(() => pendingPhotos.delete(requestKey));
+      request = fetchVenuePhotoList(id, allowDetails, maxDimension).finally(() => pendingPhotos.delete(requestKey));
       pendingPhotos.set(requestKey, request);
     }
     request.then(photos => { if (active) setLoaded({ id, photos }); }).catch(() => {});
     return () => { active = false; };
-  }, [venue?.id, venue?.photoNames, venue?.photoCount, venue?.detailsDeferred, allowDetails, limit]);
-  const initial = venue ? venuePhotosFor(venue) : [];
+  }, [venue?.id, venue?.photoNames, venue?.photoName, venue?.photoCount, venue?.detailsDeferred, allowDetails, limit,
+    preferDirectPhotoNames, maxDimension]);
+  const initial = venue ? venuePhotosFor(venue, preferDirectPhotoNames && !allowDetails, maxDimension) : [];
   const candidates = loaded && loaded.id === venue?.id && loaded.photos.length ? loaded.photos : initial;
   return [...new Map(candidates.map(photo => [photo.uri, photo])).values()].slice(0, limit);
 }
 
-export function venuePhotosFor(value: string | Venue): VenuePhotoItem[] {
-  const id = typeof value === 'string' ? value : value.id;
+export function venuePhotosFor(
+  value: string | Venue,
+  useDirectPhotoName = false,
+  maxDimension = 900,
+) {
   const venue = typeof value === 'string' ? getVenue(value) : value;
   if (!venue) return [];
+  if (useDirectPhotoName) {
+    const freshNames = (venue.photoNames ?? []).filter(photo => /^places\/[^/]+\/photos\/[^/]+$/.test(photo.name));
+    if (freshNames.length) {
+      return freshNames.map(photo => ({
+        uri: withPhotoSize(`${PANDA_PRODUCTION_API}/api/place-photo?name=${encodeURIComponent(photo.name)}`, maxDimension),
+        attribution: photo.attribution,
+      }));
+    }
+  }
   if (venue.photoNames?.length) {
     return venue.photoNames.map((photo, index) => ({
-      uri: `${PANDA_PRODUCTION_API}/api/partner/venues/${encodeURIComponent(venue.id)}/photos/${index}/image`,
+      uri: withPhotoSize(`${PANDA_PRODUCTION_API}/api/partner/venues/${encodeURIComponent(venue.id)}/photos/${index}/image`, maxDimension),
       attribution: photo.attribution,
     }));
   }
   if (venue.photoName) {
     return [{
-      uri: `${PANDA_PRODUCTION_API}/api/place-photo?name=${encodeURIComponent(venue.photoName)}&max=900`,
+      uri: withPhotoSize(`${PANDA_PRODUCTION_API}/api/place-photo?name=${encodeURIComponent(venue.photoName)}`, maxDimension),
       attribution: venue.photoAttributions.join(' · '),
     }];
   }
   const expectedPhotoPath = `/api/partner/venues/${encodeURIComponent(venue.id)}/photos/0/image`;
   if (venue.primaryPhotoPath === expectedPhotoPath) {
-    return [{
-      uri: `${PANDA_PRODUCTION_API}${venue.primaryPhotoPath}`,
-      attribution: venue.photoAttributions[0] || '',
-    }];
+    return [{ uri: withPhotoSize(`${PANDA_PRODUCTION_API}${venue.primaryPhotoPath}`, maxDimension), attribution: venue.photoAttributions[0] || '' }];
   }
   return venue.photoAttributions.length ? [{
-    uri: `${PANDA_PRODUCTION_API}/api/partner/venues/${encodeURIComponent(venue.id)}/photos/0/image`,
+    uri: withPhotoSize(`${PANDA_PRODUCTION_API}/api/partner/venues/${encodeURIComponent(venue.id)}/photos/0/image`, maxDimension),
     attribution: venue.photoAttributions[0],
   }] : [];
 }
@@ -120,17 +150,27 @@ export function VenuePhoto({
   venueId,
   venueName,
   height,
+  maxDimension = 900,
+  transition = 180,
+  preferDirectPhotoNames = false,
+  photoBackgroundColor,
 }: {
   venue?: Venue;
   venueId: string;
   venueName: string;
   height: number;
+  maxDimension?: number;
+  transition?: number;
+  preferDirectPhotoNames?: boolean;
+  photoBackgroundColor?: string;
 }) {
   const colors = useColors();
   const { liveVenues } = useLiveVenues();
   const record = venue ?? liveVenues.find((item) => item.id === venueId) ?? getVenue(venueId);
   const [galleryIndex, setGalleryIndex] = useState<number | null>(null);
-  const photos = useVenuePhotos(record, galleryIndex !== null);
+  const useDirectPhotoNamesNow = preferDirectPhotoNames && galleryIndex === null;
+  const photos = useVenuePhotos(record, galleryIndex !== null, useDirectPhotoNamesNow,
+    galleryIndex !== null ? 1600 : maxDimension);
   const [width, setWidth] = useState(0);
   const [page, setPage] = useState(0);
   const [coverFallbackIndex, setCoverFallbackIndex] = useState(0);
@@ -152,9 +192,14 @@ export function VenuePhoto({
   const photo = photos[Math.min(page, photos.length - 1)] ?? photos[0];
   const coverFallbackUris = [
     record?.photoName
-      ? `${PANDA_PRODUCTION_API}/api/place-photo?name=${encodeURIComponent(record.photoName)}&max=900`
+      ? withPhotoSize(`${PANDA_PRODUCTION_API}/api/place-photo?name=${encodeURIComponent(record.photoName)}`, maxDimension)
       : undefined,
-    record?.primaryPhotoPath ? `${PANDA_PRODUCTION_API}${record.primaryPhotoPath}` : undefined,
+    record?.primaryPhotoPath
+      ? withPhotoSize(`${PANDA_PRODUCTION_API}${record.primaryPhotoPath}`, maxDimension)
+      : undefined,
+    record
+      ? withPhotoSize(`${PANDA_PRODUCTION_API}/api/partner/venues/${encodeURIComponent(record.id)}/photos/0/image`, maxDimension)
+      : undefined,
   ].filter((uri): uri is string => Boolean(uri && uri !== photos[0]?.uri));
 
   if (photo) {
@@ -174,7 +219,7 @@ export function VenuePhoto({
                 }}
                 contentFit="cover"
                 cachePolicy="none"
-                transition={180}
+                transition={transition}
                 onLoad={() => {
                   if (retryTimer.current) clearTimeout(retryTimer.current);
                   retryTimer.current = null;
@@ -195,7 +240,7 @@ export function VenuePhoto({
                   }
                 }}
                 accessibilityLabel={`${venueName} photo ${index + 1} of ${photos.length}`}
-                style={{ height, width: '100%', backgroundColor: colors.secondary }}
+                style={{ height, width: '100%', backgroundColor: photoBackgroundColor ?? colors.secondary }}
               /> : null}
             </Pressable>
           ))}

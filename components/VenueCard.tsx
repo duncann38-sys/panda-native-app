@@ -54,6 +54,10 @@ export function VenueCard({
           venueId={venue.id}
           venueName={venue.name}
           height={editorial ? 108 : compact ? 100 : premiumFeatured ? 148 : 136}
+          maxDimension={compact ? 400 : 900}
+          transition={editorial ? 0 : 180}
+          preferDirectPhotoNames={editorial && venue.banging && !venue.promoted && !venue.premium}
+          photoBackgroundColor={editorial ? colors.ivory : colors.secondary}
         />
         {editorial ? (
           <LinearGradient

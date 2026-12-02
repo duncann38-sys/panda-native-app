@@ -267,6 +267,15 @@ type CategoryFeedCacheEntry = {
 };
 const categoryFeedCache = new Map<string, CategoryFeedCacheEntry>();
 
+function withoutStoredPhotoReferences(venue: Venue): Venue {
+  const safe = { ...venue };
+  delete safe.photoName;
+  delete safe.photoNames;
+  delete safe.primaryPhotoPath;
+  safe.photoAttributions = [];
+  return safe;
+}
+
 function categoryFeedCacheKey(
   coordinates: { latitude: number; longitude: number },
   category: TopCategory,
@@ -281,9 +290,10 @@ function readCategoryFeedCache(
   const key = categoryFeedCacheKey(coordinates, category);
   const cached = categoryFeedCache.get(key);
   if (!cached) return null;
+  const safe = { ...cached, venues: cached.venues.map(withoutStoredPhotoReferences) };
   categoryFeedCache.delete(key);
-  categoryFeedCache.set(key, cached);
-  return cached;
+  categoryFeedCache.set(key, safe);
+  return safe;
 }
 
 function writeCategoryFeedCache(
@@ -296,8 +306,11 @@ function writeCategoryFeedCache(
 ) {
   const key = categoryFeedCacheKey(coordinates, category);
   const previous = categoryFeedCache.get(key);
-  const merged = new Map((previous?.venues ?? []).map(venue => [venue.id, venue]));
-  venues.forEach(venue => merged.set(venue.id, { ...merged.get(venue.id), ...venue }));
+  const merged = new Map((previous?.venues ?? []).map(venue => [venue.id, withoutStoredPhotoReferences(venue)]));
+  venues.forEach(venue => merged.set(venue.id, {
+    ...merged.get(venue.id),
+    ...withoutStoredPhotoReferences(venue),
+  }));
   categoryFeedCache.delete(key);
   categoryFeedCache.set(key, {
     venues: [...merged.values()],
@@ -327,7 +340,14 @@ async function readNearbyCache(): Promise<NearbyCacheEntry | null> {
     if (!Array.isArray(value.venues) || !value.venues.length || !value.area
       || !Number.isFinite(value.origin?.latitude) || !Number.isFinite(value.origin?.longitude)
       || !Number.isFinite(value.savedAt) || Date.now() - value.savedAt > DISCOVERY_CACHE_TTL_MS) return null;
-    value.venues = value.venues.filter(venue => !venue.id.startsWith('osm:'));
+    const hadPhotoReferences = value.venues.some(venue => Boolean(
+      venue.photoName || venue.photoNames?.length || venue.primaryPhotoPath || venue.photoAttributions?.length,
+    ));
+    value.venues = value.venues.filter(venue => !venue.id.startsWith('osm:'))
+      .map(withoutStoredPhotoReferences);
+    if (hadPhotoReferences) {
+      await AsyncStorage.setItem(NEARBY_CACHE_KEY, JSON.stringify(value));
+    }
     return value.venues.length ? value : null;
   } catch {
     return null;
@@ -336,7 +356,10 @@ async function readNearbyCache(): Promise<NearbyCacheEntry | null> {
 
 async function writeNearbyCache(value: NearbyCacheEntry) {
   try {
-    await AsyncStorage.setItem(NEARBY_CACHE_KEY, JSON.stringify(value));
+    await AsyncStorage.setItem(NEARBY_CACHE_KEY, JSON.stringify({
+      ...value,
+      venues: value.venues.map(withoutStoredPhotoReferences),
+    }));
   } catch {
     // An unavailable device cache must never prevent live results.
   }
