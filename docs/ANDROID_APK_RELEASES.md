@@ -13,6 +13,7 @@
     | 118 | Finished; venue photo loading improvements | `panda-build-118` · `d9b7e4073c64f85336d3448435c183f0c072c233` | Wed 2 Dec 2026, 07:49:27 | `aecb609d-f376-42fb-bd80-be274341d55d` · 07:49:55–08:10:07 Wed 2 Dec | [Panda Android APK 118](https://expo.dev/artifacts/eas/RPRJaFxc4QC1xhE7aia6TrzGOL3BVG2rKMAhbrP6hmA.apk) |
      | 119 | Finished; superseded by APK 120 | `panda-build-119` · `108856b917624199a42f299565e0321d9e099314` | Wed 2 Dec 2026, 12:14:31 | `a10289ff-c693-403a-8b24-3eb3ac2e138b` · 12:15:20–12:36:02 Wed 2 Dec | [Panda Android APK 119](https://expo.dev/artifacts/eas/q_H9qmP8xpWi91v3Q1XOTVfbyGAXiIOpcZ2BiO8mcck.apk) |
      | 120 | Finished; continuous hero-to-gallery photos and discovery fixes | `panda-build-119` · `596c602c246294473fa4bf7ab9395150863d8835` | Wed 2 Dec 2026, 14:09:07 | `87e53cf9-5de9-4cd2-8704-d97010adc167` · 14:09:36–14:31:22 Wed 2 Dec | [Panda Android APK 120](https://expo.dev/artifacts/eas/q_AQ7qMauI1wiWbvRWUiJVIoKCX9Oyo690PqREAjg5Q.apk) |
+      | 121 | Finished; venue photo continuity fix | `panda-build-119` · `0e1587b015720d6c0b27a24786584ae25f760d04` | Wed 2 Dec 2026, 15:07:37 | `3155782e-92a5-42c5-8cef-7c15b94e96f8` · 15:07:53–15:29:15 Wed 2 Dec | [Panda Android APK 121](https://expo.dev/artifacts/eas/0wEUyyK9yt9cxvBHkESsbw-S2gG1y3VRZqTsLUtW77Q.apk) |
 
     APK 114 was downloaded and verified: HTTP 200, 100,604,948 bytes. SHA-256: `6ef2695dae19d2e6c86d7cd1c440b7164368ddae9b854725c513624ede1b223c`.
 
@@ -26,3 +27,4 @@
 APK 118 artifact verification: 100,606,848 bytes; SHA-256 `a587c44fe70cc7621f594a187eaaae2ca1bf241634fad6969f908b2ac8a8a1f7`.
 
 APK 120's artifact URL returned HTTP 200 with a reported size of 100,619,988 bytes. It has not been installed on a device in this task.
+APK 121 artifact verified: HTTP 200, 100,620,040 bytes; SHA-256 `85eeb0045efe98a9966eb219e5fb7d9b18baab87a01d306dc859914986aaf3d2`. It has not been installed on a device in this task.
