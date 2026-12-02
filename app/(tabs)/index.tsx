@@ -127,6 +127,7 @@ type LiveVenueResult = {
   directionsLink?: string;
   photoAttribution?: string;
   photoName?: string;
+  photoNames?: Array<{ name: string; attribution: string }>;
   photoCount?: number;
   primaryPhotoPath?: string;
   detailsDeferred?: boolean;
@@ -159,6 +160,15 @@ function normalizeLiveVenueResult(raw: unknown, query: string): LiveVenueResult 
   const rating = finiteNumber(record.rating);
   const ratingCount = finiteNumber(record.ratingCount);
   const photoCount = finiteNumber(record.photoCount);
+  const photoNames = Array.isArray(record.photoNames)
+    ? record.photoNames.flatMap((value) => {
+      if (!value || typeof value !== 'object' || Array.isArray(value)) return [];
+      const photo = value as Record<string, unknown>;
+      const name = stringValue(photo.name);
+      if (!/^places\/[^/]+\/photos\/[^/]+$/.test(name)) return [];
+      return [{ name, attribution: stringValue(photo.attribution) }];
+    }).slice(0, 10)
+    : [];
   const openingHours = Array.isArray(record.openingHours)
     ? record.openingHours.map((value) => stringValue(value))
     : undefined;
@@ -183,7 +193,8 @@ function normalizeLiveVenueResult(raw: unknown, query: string): LiveVenueResult 
     mapsUri: stringValue(record.mapsUri) || undefined,
     directionsLink: stringValue(record.directionsLink) || undefined,
     photoAttribution: stringValue(record.photoAttribution) || undefined,
-    photoName: stringValue(record.photoName) || undefined,
+    photoName: stringValue(record.photoName) || photoNames[0]?.name || undefined,
+    photoNames,
     photoCount,
     primaryPhotoPath: stringValue(record.primaryPhotoPath) || undefined,
     detailsDeferred: record.detailsDeferred === true,
@@ -441,7 +452,8 @@ function liveVenueFromResult(
     promoted: false,
     photoAttributions: result.photoAttribution ? [result.photoAttribution] : [],
     photoName: result.photoName,
-    photoCount: Number.isFinite(result.photoCount) ? result.photoCount! : 0,
+    photoNames: result.photoNames,
+    photoCount: Math.max(Number.isFinite(result.photoCount) ? result.photoCount! : 0, result.photoNames?.length ?? 0),
     detailsDeferred: result.detailsDeferred,
     discoveryCategories: [...new Set([
       ...classification.categories,
@@ -461,8 +473,8 @@ function eligibleSearchPageVenues(
       !result.id
       || result.id.startsWith('osm:')
       || !result.name
-      || !result.photoName
-      || Math.max(result.photoCount ?? 0, result.photoName ? 1 : 0) < 1
+      || (!result.photoName && !result.photoNames?.length)
+      || Math.max(result.photoCount ?? 0, result.photoNames?.length ?? 0, result.photoName ? 1 : 0) < 1
       || !normalizeMapCoordinate({ latitude: result.lat, longitude: result.lng })
     ) {
       return [];

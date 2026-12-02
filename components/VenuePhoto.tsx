@@ -79,6 +79,7 @@ export function VenuePhoto({
   placeholderMode = 'initial',
   preferDirectPhotoNames = false,
   maxDimension = 900,
+  photoBackgroundColor,
   photoVisibilitySurface,
 }: {
   venueId: string;
@@ -89,6 +90,7 @@ export function VenuePhoto({
   placeholderMode?: 'initial' | 'clean';
   preferDirectPhotoNames?: boolean;
   maxDimension?: number;
+  photoBackgroundColor?: string;
   photoVisibilitySurface?: VenuePhotoVisibilitySurface;
 }) {
   const colors = useColors();
@@ -124,7 +126,7 @@ export function VenuePhoto({
   const displayUri = fallbackIndex > 0
     ? directFallbackUris[fallbackIndex - 1] ?? photo?.uri
     : photo?.uri;
-  const photoBackground = colors.card;
+  const photoBackground = photoBackgroundColor ?? colors.card;
   useEffect(() => {
     photoRetryCount.current = 0;
     if (photoRetryTimer.current) {
