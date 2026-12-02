@@ -7,6 +7,7 @@
     | 112 | Finished; last known complete app source | `panda-build-112` · `36280ca55dd4cae17536ab2d32bacfe2e339ab6a` | Tue 1 Dec 2026, 22:57:46 | `7d8f7387-30ed-439e-85fd-85dac1f7f319` · 23:03:20–23:24:08 Tue 1 Dec | [APK 112](https://expo.dev/artifacts/eas/bNH0oRCTPPAnw-Sjcf-iwjkoUYeLxX5TU5EvS5ayRpE.apk) |
     | 113 | Superseded; built from stale October `main`; do not distribute | `main` · `932bbf9a99e4f791baf14dda42fd3d0fdef9d29b` | Wed 2 Dec 2026, 00:53:28 | `f6a069c1-5859-4aa9-bbee-b2046fc98a6b` · 00:54:35–01:14:28 Wed 2 Dec | [Superseded APK 113](https://expo.dev/artifacts/eas/sPrl0KOhfULlL9aw1yOiP0R50chae-SGo5DTkwGanq0.apk) |
     | 114 | Finished; corrected current source | `panda-build-114` · `3a3f48c6bf8093449cf37c6c6387b12bd3b8fb40` | Wed 2 Dec 2026, 01:40:08 | `bae0274a-ae58-4d97-8609-34089f5fc846` · 01:42:57–02:04:16 Wed 2 Dec | [Download APK 114](https://expo.dev/artifacts/eas/R6jQrXkeUnCP-VDpZr89y0-D7l7sDJwOivGWPWNeG1I.apk) |
+    | 115 | Finished; prior release build | `panda-build-115` · `534d28884701be29a11d7c0c0483dc930fbef562` | Wed 2 Dec 2026, 03:43:33 | `ac9b55d0-ee9b-4b81-8971-2b37acdb2c29` · 03:46:11–04:06:24 Wed 2 Dec | [APK 115](https://expo.dev/artifacts/eas/CRYuzXOyy01-YK4uh1BBRE1VRRo2HKyQi-gIk_I7XxY.apk) |
 
     APK 114 was downloaded and verified: HTTP 200, 100,604,948 bytes. SHA-256: `6ef2695dae19d2e6c86d7cd1c440b7164368ddae9b854725c513624ede1b223c`.
 
