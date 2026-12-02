@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { LatestDiscoverySelection, shouldFillDiscovery } from '../utils/discovery-continuity.ts';
+import { bangingDrawerLayout } from '../utils/banging-drawer-layout.ts';
 
 test('a busy request does not consume or lose the latest category selection', () => {
   const queue = new LatestDiscoverySelection();
@@ -24,14 +25,22 @@ test('short lists continue automatically without waiting for another scroll even
   for (const change of [{ busy: true }, { hasCursor: false }, { exhausted: true }, { count: 8 }, { attempts: 3 }, { retryAt: 101 }])
     assert.equal(shouldFillDiscovery({ ...short, ...change }), false);
 });
-test('Banging is compact, defers its carousel and isolates photo swipes from venue scrolling', () => {
+test('Banging uses measured drawer geometry and a bounded horizontal venue list', () => {
   const drawer = readFileSync(new URL('../components/BangingDrawer.tsx', import.meta.url), 'utf8');
-  assert.match(drawer, /DRAWER_OPEN_HEIGHT = 272/);
-  assert.match(drawer, /DRAWER_CLOSED_HEIGHT = 44/);
-  assert.match(drawer, /carouselVisible \? <FlatList/);
-  assert.match(drawer, /scrollEnabled=\{!photoInteracting\}/);
+  const geometry = bangingDrawerLayout(64, 300, 48);
+  assert.equal(geometry.height, 368);
+  assert.equal(geometry.closedOffset, 320);
+  assert.match(drawer, /bangingDrawerLayout\(measuredHeader, VENUE_PREVIEW_CARD_HEIGHT, 48\)/);
+  assert.match(drawer, /const closedOffset = geometry\.closedOffset/);
+  assert.match(drawer, /viewabilityConfigCallbackPairs=\{bangingViewabilityPairs\}/);
+  assert.match(drawer, /initialNumToRender=\{4\}/);
+  assert.match(drawer, /maxToRenderPerBatch=\{5\}/);
+  assert.match(drawer, /windowSize=\{5\}/);
+  assert.match(drawer, /snapToInterval=/);
   const photo = readFileSync(new URL('../components/VenuePhoto.tsx', import.meta.url), 'utf8');
-  assert.match(photo, /photo-next|photo-\$\{direction/);
-  assert.match(photo, /onTouchCancel/);
+  assert.match(photo, /useVenuePhotoVisibility/);
+  assert.match(photo, /cachePolicy="none"/);
+  assert.match(photo, /transition=\{preferDirectPhotoNames \? 0 : transition\}/);
+  assert.doesNotMatch(photo, /requestedPhotoUris/);
   assert.doesNotMatch(photo, /firstPartyGallery = Boolean\(venue.promoted \|\| venue.banging/);
 });

@@ -1,48 +1,55 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import {
   advanceLiveSearchCursor,
   hasMoreLiveSearch,
-  liveDiscoveryNearbyTypes,
+  liveDiscoverySearchQuery,
   liveSearchRequest,
   LIVE_DISCOVERY_EXPANSION_RINGS_KM,
 } from '../utils/live-discovery-search.ts';
 import { classifyGooglePlace } from '../data/venue-categories.ts';
 
-test('typed category fallbacks cover requested Google types without reviving removed tabs', () => {
-  assert.deepEqual(liveDiscoveryNearbyTypes('Pubs'), ['pub', 'bar', 'beer_garden']);
-  assert.ok(liveDiscoveryNearbyTypes('Sports').includes('sports_complex'));
-  assert.ok(liveDiscoveryNearbyTypes('Live Music').includes('concert_hall'));
-  assert.ok(liveDiscoveryNearbyTypes('Places of Interest').includes('art_gallery'));
-  assert.deepEqual(liveDiscoveryNearbyTypes('Dessert'), []);
-  assert.deepEqual(liveDiscoveryNearbyTypes('Brunch'), []);
-  assert.deepEqual(liveDiscoveryNearbyTypes('Clubs'), []);
+test('category searches use their WAP-style names and specific discovery queries', () => {
+  assert.equal(liveDiscoverySearchQuery('Pubs'), 'pubs gastropubs beer gardens');
+  assert.equal(liveDiscoverySearchQuery('Burgers'), 'burger restaurants');
+  assert.equal(liveDiscoverySearchQuery('Lebanese'), 'lebanese middle eastern');
+  assert.equal(liveDiscoverySearchQuery('Live Music'), 'live music venues concert halls karaoke music bars');
+  assert.equal(liveDiscoverySearchQuery('Unknown category'), 'restaurants bars cafes');
 });
 
-test('live search rings grow outward and page tokens retain their original radius', () => {
+test('live search rings expand after provider pages and stop at twenty kilometres', () => {
   assert.deepEqual(LIVE_DISCOVERY_EXPANSION_RINGS_KM, [1.2, 2.4, 3.6, 4, 6, 8, 10, 12, 16, 20]);
   assert.deepEqual(liveSearchRequest({ ringIndex: -1 }), {});
-  assert.deepEqual(advanceLiveSearchCursor({ ringIndex: -1 }), { ringIndex: 0 });
+  assert.deepEqual(advanceLiveSearchCursor({ ringIndex: -1 }), { ringIndex: -1 });
   assert.deepEqual(liveSearchRequest({ ringIndex: 0 }), { expansionRingKm: 1.2 });
-  const nextPage = advanceLiveSearchCursor({ ringIndex: 0 }, 'next-page-token', true);
+  const nextPage = advanceLiveSearchCursor({ ringIndex: 0 }, 'next-page-token');
   assert.deepEqual(nextPage, { pageToken: 'next-page-token', ringIndex: 0 });
-  assert.deepEqual(liveSearchRequest(nextPage), { pageToken: 'next-page-token', expansionRingKm: 1.2 });
-  assert.deepEqual(advanceLiveSearchCursor(nextPage, undefined, true), { ringIndex: 1 });
+  assert.deepEqual(liveSearchRequest(nextPage), { pageToken: 'next-page-token' });
+  const exhaustedProviderPage = advanceLiveSearchCursor(nextPage, undefined);
+  assert.deepEqual(exhaustedProviderPage, { ringIndex: 0 });
+  assert.deepEqual(liveSearchRequest(exhaustedProviderPage), { expansionRingKm: 1.2 });
+  assert.deepEqual(advanceLiveSearchCursor(exhaustedProviderPage, undefined, true), { ringIndex: 1 });
   assert.equal(liveSearchRequest({ ringIndex: 9 }).expansionRingKm, 20);
   assert.equal(advanceLiveSearchCursor({ ringIndex: 9 }, undefined, true), undefined);
   assert.equal(hasMoreLiveSearch({ ringIndex: -1 }), true);
   assert.equal(hasMoreLiveSearch(undefined), false);
 });
 
-test('Native classification keeps Google type matches and WAP-style search context', () => {
-  const classify = (primaryType, types, sourceQueries = []) => classifyGooglePlace({
-    name: 'Example venue', type: primaryType, primaryType, types, sourceQueries,
+test('category tags use both Google types and live query context without over-tagging All', () => {
+  const classify = (primaryType, types, sourceQueries = [], name = 'Example venue') => classifyGooglePlace({
+    name, type: primaryType, primaryType, types, sourceQueries,
   }).categories;
   assert.ok(classify('beer_garden', ['beer_garden']).includes('Pubs'));
   assert.ok(classify('sports_complex', ['sports_complex']).includes('Sports'));
   assert.ok(classify('concert_hall', ['concert_hall']).includes('Live Music'));
   assert.ok(classify('restaurant', ['restaurant'], ['American diner']).includes('American'));
   assert.ok(classify('restaurant', ['restaurant'], ['Lebanese Middle Eastern']).includes('Lebanese'));
+  assert.ok(classify('restaurant', ['restaurant'], ['burger restaurants']).includes('Burgers'));
+  assert.ok(classify('meal_takeaway', ['meal_takeaway'], [], "Bronson's burgers").includes('Burgers'));
+  assert.ok(classify('restaurant', ['restaurant'], ['steakhouses barbecue restaurants']).includes('Meat'));
+  assert.equal(classify('cafe', ['cafe'], ['burger restaurants']).includes('Burgers'), false);
+  assert.equal(classify('cafe', ['cafe'], ['american diner']).includes('American'), false);
   assert.ok(classify('bar', ['bar'], ['live music venues concert halls karaoke music bars']).includes('Live Music'));
   assert.ok(classify('bar', ['bar'], ['pubs gastropubs beer gardens']).includes('Pubs'));
   assert.ok(classify('bar', ['bar'], ['nightlife bars clubs dance halls karaoke']).includes('Nightlife'));
@@ -50,4 +57,14 @@ test('Native classification keeps Google type matches and WAP-style search conte
   assert.equal(genericBar.includes('Pubs'), false);
   assert.equal(genericBar.includes('Sports'), false);
   assert.equal(genericBar.includes('Live Music'), false);
+  const allRestaurant = classify('restaurant', ['restaurant'], [liveDiscoverySearchQuery('All')]);
+  assert.equal(allRestaurant.includes('Pubs'), false);
+  assert.equal(allRestaurant.includes('Burgers'), false);
+  assert.equal(allRestaurant.includes('Coffee'), false);
+});
+
+test('native discovery uses its guarded category classification instead of stale provider tags', () => {
+  const screen = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
+  assert.match(screen, /discoveryCategories: classification\.categories/);
+  assert.doesNotMatch(screen, /stringArray\(result\.categories\).*DiscoveryCategory/);
 });

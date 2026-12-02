@@ -120,6 +120,23 @@ const CUISINE_TYPES: Array<[DiscoveryCategory, string[]]> = [
   ['Burgers', ['hamburger_restaurant']],
 ];
 
+const CUISINE_QUERY_SIGNALS: Partial<Record<DiscoveryCategory, RegExp>> = {
+  Indian: /\bindian\b/,
+  Italian: /\bitalian\b/,
+  Chinese: /\bchinese\b/,
+  Spanish: /\bspanish\b|\btapas\b/,
+  French: /\bfrench\b/,
+  British: /\bbritish\b/,
+  Japanese: /\bjapanese\b|\bsushi\b/,
+  Mexican: /\bmexican\b/,
+  Turkish: /\bturkish\b/,
+  American: /\bamerican\b|\bdiner\b/,
+  Lebanese: /\blebanese\b|\bmiddle eastern\b/,
+  Thai: /\bthai\b/,
+  Pizza: /\bpizza\b/,
+  Burgers: /\bburgers?\b/,
+};
+
 const SPORTS_TYPES = new Set(['sports_complex', 'bowling_alley', 'amusement_center', 'sports_bar']);
 const LIVE_MUSIC_TYPES = new Set([
   'live_music_venue', 'concert_hall', 'karaoke', 'performing_arts_theater', 'amphitheatre',
@@ -141,6 +158,11 @@ export function classifyGooglePlace(input: GooglePlaceCategoryInput): {
   const sourceText = (input.sourceQueries ?? []).join(' ').toLowerCase();
   const hasFoodServiceType = hasAny(placeTypes, FOOD_SERVICE_TYPES)
     || /(?:restaurant|cafe|coffee|bar|pub|night club|food court|takeaway)/.test(input.type.toLowerCase());
+  const isGenericRestaurantResult = primaryType === 'restaurant'
+    || (!primaryType && placeTypes.has('restaurant'));
+  const isBarOrRestaurantResult = isGenericRestaurantResult
+    || primaryType === 'bar'
+    || placeTypes.has('bar');
   const primaryIsHospitality = FOOD_SERVICE_TYPES.has(primaryType)
     || (!INTEREST_TYPES.has(primaryType) && !SHOP_TYPES.has(primaryType)
       && /(?:^|[\s_])(?:restaurant|cafe|coffee|bar|pub|night club|food court|takeaway)(?:$|[\s_])/.test(input.type.toLowerCase()));
@@ -175,10 +197,19 @@ export function classifyGooglePlace(input: GooglePlaceCategoryInput): {
   }
 
   for (const [category, matchingTypes] of CUISINE_TYPES) {
-    if (matchingTypes.some((type) => placeTypes.has(type))) categories.add(category);
+    if (
+      matchingTypes.some((type) => placeTypes.has(type))
+      || (isGenericRestaurantResult && CUISINE_QUERY_SIGNALS[category]?.test(sourceText))
+    ) {
+      categories.add(category);
+    }
   }
 
-  if (placeTypes.has('steak_house') || /\b(?:steak|grill|barbecue|bbq|churrasco|roast)\b/.test(normalized)) {
+  if (
+    placeTypes.has('steak_house')
+    || /\b(?:steak|grill|barbecue|bbq|churrasco|roast)\b/.test(normalized)
+    || (isGenericRestaurantResult && /\b(?:steakhouses?|barbecue|bbq|churrasco)\b/.test(sourceText))
+  ) {
     categories.add('Meat');
   }
   if (
@@ -188,13 +219,30 @@ export function classifyGooglePlace(input: GooglePlaceCategoryInput): {
   ) {
     categories.add('Chicken');
   }
-  if (placeTypes.has('pizza_restaurant') || /\bpizza\b/.test(normalized)) categories.add('Pizza');
-  if (placeTypes.has('hamburger_restaurant') || /\bburger\b/.test(normalized)) categories.add('Burgers');
+  if (
+    placeTypes.has('pizza_restaurant')
+    || /\bpizza\b/.test(normalized)
+    || (isGenericRestaurantResult && /\bpizza\b/.test(sourceText))
+  ) {
+    categories.add('Pizza');
+  }
+  if (
+    placeTypes.has('hamburger_restaurant')
+    || /\bburgers?\b/.test(normalized)
+    || (isGenericRestaurantResult && /\bburgers?\b/.test(sourceText))
+  ) {
+    categories.add('Burgers');
+  }
 
-  const isCoffee = placeTypes.has('cafe') || placeTypes.has('coffee_shop') || /\b(?:cafe|coffee)\b/.test(input.type.toLowerCase());
-  const isPub = placeTypes.has('pub') || placeTypes.has('beer_garden') || /\b(?:pub|gastropub|beer garden)\b/.test(input.type.toLowerCase());
+  const isCoffee = placeTypes.has('cafe') || placeTypes.has('coffee_shop')
+    || /\b(?:cafe|coffee)\b/.test(input.type.toLowerCase())
+    || (isGenericRestaurantResult && /\bcoffee\b/.test(sourceText));
+  const isPub = placeTypes.has('pub') || placeTypes.has('beer_garden')
+    || /\b(?:pub|gastropub|beer garden)\b/.test(input.type.toLowerCase())
+    || (isBarOrRestaurantResult && /\b(?:pubs?|gastropubs?|beer gardens?)\b/.test(sourceText));
   const isBar = placeTypes.has('bar') || placeTypes.has('wine_bar') || placeTypes.has('bar_and_grill')
-    || /\b(?:bar|cocktail)\b/.test(input.type.toLowerCase());
+    || /\b(?:bar|cocktail)\b/.test(input.type.toLowerCase())
+    || (isBarOrRestaurantResult && /\b(?:cocktail|wine bars?)\b/.test(sourceText));
   const isNightlife =
     hasAny(placeTypes, NIGHTLIFE_TYPES)
     || placeTypes.has('event_venue')
@@ -212,10 +260,21 @@ export function classifyGooglePlace(input: GooglePlaceCategoryInput): {
     categories.add('Nightlife');
     categories.add('Drinks');
   }
-  if (hasAny(placeTypes, LIVE_MUSIC_TYPES) || input.hasMusic || /\b(?:live music|music venue|concert|karaoke)\b/.test(normalized)) {
+  if (
+    hasAny(placeTypes, LIVE_MUSIC_TYPES)
+    || input.hasMusic
+    || /\b(?:live music|music venue|concert|karaoke)\b/.test(normalized)
+    || (isBarOrRestaurantResult && /\b(?:live music|music venues?|concert halls?|karaoke)\b/.test(sourceText))
+  ) {
     categories.add('Live Music');
   }
-  if (hasAny(placeTypes, SPORTS_TYPES) || /\b(?:sports bar|football bar)\b/.test(normalized)) categories.add('Sports');
+  if (
+    hasAny(placeTypes, SPORTS_TYPES)
+    || /\b(?:sports bar|football bar)\b/.test(normalized)
+    || (isBarOrRestaurantResult && /\b(?:sports|football|cricket|darts|bowling)\b/.test(sourceText))
+  ) {
+    categories.add('Sports');
+  }
   if (
     placeTypes.has('breakfast_restaurant')
     || ((hasFoodServiceType || isCoffee) && /\b(?:breakfast|morning food)\b/.test(sourceText))
@@ -223,7 +282,12 @@ export function classifyGooglePlace(input: GooglePlaceCategoryInput): {
     categories.add('Breakfast');
   }
   if (placeTypes.has('brunch_restaurant') || (hasFoodServiceType && /\bbrunch\b/.test(sourceText))) categories.add('Brunch');
-  if (hasFoodServiceType && /\bbottomless\b/.test(normalized)) categories.add('Bottomless');
+  if (
+    hasFoodServiceType
+    && (/\bbottomless\b/.test(normalized) || /\bbottomless\b/.test(sourceText))
+  ) {
+    categories.add('Bottomless');
+  }
   if (isRestaurant || isCoffee || isPub) categories.add('Lunch');
   if (isRestaurant || isPub || isBar) categories.add('Dinner');
 

@@ -1,7 +1,6 @@
 import { BlurView } from 'expo-blur';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
-import { StatusBar } from 'expo-status-bar';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useMemo, useRef, useState, useEffect } from 'react';
 import {
@@ -23,6 +22,7 @@ import type { DimensionValue, StyleProp, ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PandaIcon, type PandaIconName } from '@/components/PandaIcon';
 import { VenueWeatherCard } from '@/components/VenueWeatherCard';
+import { VenueGallery } from '@/components/VenueGallery';
 import { VenuePhoto, venuePhotosFor, type VenuePhotoItem } from '@/components/VenuePhoto';
 import { PANDA_RUNTIME_API } from '@/constants/services';
 import { NonHospitalityActions } from '@/components/NonHospitalityActions';
@@ -215,6 +215,7 @@ export default function VenueDetailScreen() {
   }, [venue]);
   
   const photos = venue ? venuePhotosFor(venue, true, 1200) : [];
+  const galleryPhotos = venue ? venuePhotosFor(venue, true, 1600) : [];
 
   const [heroActive, setHeroActive] = useState(0);
   const [galleryOpen, setGalleryOpen] = useState(false);
@@ -864,14 +865,12 @@ export default function VenueDetailScreen() {
       />
 
       {/* Full Screen Gallery */}
-      <PhotoGallery
-        venue={venue}
-        photos={photos}
+      <VenueGallery
+        photos={galleryPhotos}
+        venueName={venue.name}
+        initialIndex={galleryActive}
         visible={galleryOpen}
-        active={galleryActive}
-        width={width}
-        insets={insets}
-        onActiveChange={setGalleryActive}
+        onIndexChange={setGalleryActive}
         onClose={closeGallery}
       />
     </View>
@@ -1325,94 +1324,6 @@ function ConciergeTransitCard({
 }
 
 // -----------------------------------------------------------------------------
-// Photo Gallery Modal
-// -----------------------------------------------------------------------------
-function PhotoGallery({
-  venue,
-  photos,
-  visible,
-  active,
-  width,
-  insets,
-  onActiveChange,
-  onClose,
-}: {
-  venue: Venue;
-  photos: VenuePhotoItem[];
-  visible: boolean;
-  active: number;
-  width: number;
-  insets: ReturnType<typeof useSafeAreaInsets>;
-  onActiveChange: (index: number) => void;
-  onClose: () => void;
-}) {
-  const { height } = useWindowDimensions();
-  const colors = useColors();
-
-  if (!visible) return null;
-
-  return (
-    <Modal visible={visible} animationType="fade" transparent={false} onRequestClose={onClose}>
-      <StatusBar style="dark" backgroundColor={colors.ivory} translucent={false} />
-      <View style={[styles.gallery, { backgroundColor: colors.ivory }]}>
-        <UniversalSwiper
-          photos={photos}
-          activeIndex={active}
-          width={width}
-          height={height}
-          contentFit="contain"
-          backdropColor={colors.ivory}
-          centerForeground
-          onIndexChange={onActiveChange}
-        />
-
-        {/* Top Controls */}
-        <View
-          style={[
-            styles.galleryTop,
-            { paddingTop: Platform.OS === 'web' ? 24 : Math.max(20, insets.top) },
-          ]}
-        >
-          <BoutiqueCloseButton
-            accessibilityLabel="Close gallery"
-            onPress={onClose}
-            colors={colors}
-            testID="gallery-close"
-            containerStyle={styles.galleryCloseBtn}
-          />
-        </View>
-
-        {/* Bottom Attribution */}
-        <View
-          style={[
-            styles.galleryBottom,
-            { paddingBottom: Platform.OS === 'web' ? 32 : Math.max(32, insets.bottom + 10) },
-          ]}
-        >
-          <View style={styles.galleryBottomWrapper}>
-            <BlurView intensity={40} tint="dark" style={StyleSheet.absoluteFill} />
-            <View style={styles.galleryBottomInner}>
-              <Text
-                style={[
-                  styles.galleryVenueName,
-                  { color: venue.premium ? colors.goldLine : colors.primaryForeground },
-                ]}
-                numberOfLines={1}
-              >
-                {venue.name}
-              </Text>
-              <Text style={styles.galleryAttribution} numberOfLines={2}>
-                Photo by {photos[active]?.attribution || 'Unknown'}
-              </Text>
-            </View>
-          </View>
-        </View>
-      </View>
-    </Modal>
-  );
-}
-
-// -----------------------------------------------------------------------------
 // Universal Swiper (Web PanResponder + Native ScrollView)
 // -----------------------------------------------------------------------------
 function photoUriAtSize(uri: string, dimension: number) {
@@ -1431,7 +1342,6 @@ function UniversalSwiper({
   onPhotoTap,
   contentFit = 'cover',
   backdropColor,
-  centerForeground = false,
 }: {
   photos: VenuePhotoItem[];
   activeIndex: number;
@@ -1441,24 +1351,11 @@ function UniversalSwiper({
   onPhotoTap?: () => void;
   contentFit?: 'cover' | 'contain';
   backdropColor?: string;
-  centerForeground?: boolean;
 }) {
   const isWeb = Platform.OS === 'web';
   const colors = useColors();
   const scrollRef = useRef<ScrollView>(null);
   const lastIndex = useRef(activeIndex);
-  const [requestedPhotoUris, setRequestedPhotoUris] = useState<ReadonlySet<string>>(() => new Set());
-  const [fallbackPhotoUris, setFallbackPhotoUris] = useState<ReadonlyMap<string, string>>(() => new Map());
-
-  useEffect(() => {
-    setRequestedPhotoUris(previous => {
-      const next = new Set(previous);
-      photos.forEach((photo, index) => {
-        if (shouldLoadGalleryPhoto(index, activeIndex)) next.add(photo.uri);
-      });
-      return next.size === previous.size ? previous : next;
-    });
-  }, [activeIndex, photos]);
 
   // Sync index externally on native
   useEffect(() => {
@@ -1469,57 +1366,24 @@ function UniversalSwiper({
   }, [activeIndex, width, isWeb]);
 
   const renderPhoto = (photo: VenuePhotoItem, index: number) => {
-    const loadPhoto = shouldLoadGalleryPhoto(index, activeIndex) || requestedPhotoUris.has(photo.uri);
+    const loadPhoto = shouldLoadGalleryPhoto(index, activeIndex);
     const dimension = contentFit === 'contain' ? 1600 : 1200;
-    const imageUri = photoUriAtSize(photo.uri, dimension);
-    const fallbackUri = photo.fallbackUri ? photoUriAtSize(photo.fallbackUri, dimension) : undefined;
-    const currentImageUri = fallbackPhotoUris.get(photo.uri) ?? imageUri;
-    const handleImageError = () => {
-      if (!fallbackUri || currentImageUri === fallbackUri) return;
-      setFallbackPhotoUris(previous => {
-        if (previous.get(photo.uri) === fallbackUri) return previous;
-        const next = new Map(previous);
-        next.set(photo.uri, fallbackUri);
-        return next;
-      });
-    };
     return (
-    <Pressable
-      accessibilityLabel={`Photo ${index + 1}`}
-      key={`${photo.uri}-${index}`}
-      style={{ width, height, backgroundColor: backdropColor ?? colors.ivory }}
-      onPress={onPhotoTap}
-    >
-      {loadPhoto ? centerForeground ? (
-        <View pointerEvents="none" style={styles.galleryForegroundFrame}>
-          <Image
-            key={currentImageUri}
-            source={{ uri: currentImageUri }}
-            onError={handleImageError}
-            cachePolicy="none"
-            priority="high"
+      <Pressable
+        accessibilityLabel={`Photo ${index + 1}`}
+        key={`${photo.uri}-${index}`}
+        style={{ width, height, backgroundColor: backdropColor ?? colors.ivory }}
+        onPress={onPhotoTap}
+      >
+        {loadPhoto ? (
+          <SwiperImage
+            photo={photo}
+            dimension={dimension}
             contentFit={contentFit}
-            contentPosition="center"
-            transition={0}
-            pointerEvents="none"
-            style={StyleSheet.absoluteFill}
+            backdropColor={backdropColor ?? colors.ivory}
           />
-        </View>
-      ) : (
-        <Image
-          key={currentImageUri}
-          source={{ uri: currentImageUri }}
-          onError={handleImageError}
-          cachePolicy="none"
-          priority="high"
-          contentFit={contentFit}
-          contentPosition={contentFit === 'contain' ? 'center' : 'center'}
-          transition={0}
-          pointerEvents="none"
-          style={StyleSheet.absoluteFill}
-        />
-      ) : null}
-    </Pressable>
+        ) : null}
+      </Pressable>
     );
   };
 
@@ -1610,6 +1474,49 @@ function UniversalSwiper({
     >
       {photos.map(renderPhoto)}
     </ScrollView>
+  );
+}
+
+function SwiperImage({
+  photo,
+  dimension,
+  contentFit,
+  backdropColor,
+}: {
+  photo: VenuePhotoItem;
+  dimension: number;
+  contentFit: 'cover' | 'contain';
+  backdropColor: string;
+}) {
+  const [usingFallback, setUsingFallback] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const sourceUri = usingFallback && photo.fallbackUri ? photo.fallbackUri : photo.uri;
+  const imageUri = photoUriAtSize(sourceUri, dimension);
+  const fallbackAvailable = Boolean(
+    photo.fallbackUri && photo.fallbackUri !== photo.uri && !usingFallback,
+  );
+
+  if (failed) return <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: backdropColor }]} />;
+
+  return (
+    <Image
+      key={imageUri}
+      source={{ uri: imageUri }}
+      onError={() => {
+        if (fallbackAvailable) {
+          setUsingFallback(true);
+          return;
+        }
+        setFailed(true);
+      }}
+      cachePolicy="none"
+      priority="high"
+      contentFit={contentFit}
+      contentPosition="center"
+      transition={0}
+      pointerEvents="none"
+      style={StyleSheet.absoluteFill}
+    />
   );
 }
 
@@ -2458,73 +2365,5 @@ const styles = StyleSheet.create({
   primaryActionText: {
     fontFamily: 'Inter_600SemiBold',
     fontSize: 14,
-  },
-  gallery: {
-    flex: 1,
-  },
-  galleryTop: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    alignItems: 'center',
-    paddingHorizontal: 20,
-    zIndex: 10,
-  },
-  galleryCloseBtn: {
-    marginRight: -3,
-  },
-  galleryBottom: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    alignItems: 'flex-start',
-    paddingHorizontal: 18,
-    zIndex: 10,
-  },
-  galleryBottomWrapper: {
-    alignSelf: 'flex-start',
-    borderRadius: 16,
-    maxWidth: '84%',
-    overflow: 'hidden',
-    backgroundColor: 'rgba(0,0,0,0.65)',
-  },
-  galleryBottomInner: {
-    paddingHorizontal: 16,
-    paddingVertical: 13,
-  },
-  galleryForegroundFrame: {
-    position: 'absolute',
-    top: '11%',
-    right: '7%',
-    bottom: '23%',
-    left: '7%',
-    overflow: 'hidden',
-    borderRadius: 5,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255,253,248,0.28)',
-    backgroundColor: 'transparent',
-    shadowColor: '#000',
-    shadowOpacity: 0.3,
-    shadowRadius: 18,
-    shadowOffset: { width: 0, height: 12 },
-    elevation: 5,
-  },
-  galleryVenueName: {
-    fontFamily: 'serif',
-    fontSize: 17,
-    fontWeight: '400',
-    letterSpacing: -0.3,
-    lineHeight: 21,
-    marginBottom: 2,
-  },
-  galleryAttribution: {
-    color: '#A0AAB2',
-    fontFamily: 'Inter_500Medium',
-    fontSize: 11,
-    lineHeight: 15,
   },
 });

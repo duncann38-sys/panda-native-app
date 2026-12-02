@@ -40,7 +40,7 @@ test('every card uses the current photo service and avoids stale image caching',
   assert.match(photo, /safeVenuePhotoRequestLimit\(venue\)/);
   assert.match(photo, /getBangingPhotoFallbackUris\(PANDA_PRODUCTION_API, venue\.id/);
   assert.match(photo, /cachePolicy=\"none\"/);
-  assert.match(photo, /const photoBackground = colors\.card/);
+  assert.match(photo, /const photoBackground = photoBackgroundColor \?\? colors\.card/);
   assert.doesNotMatch(photo, /PANDA_PARTNER_ACTIVITY_API/);
 });
 
@@ -88,7 +88,9 @@ test('detail photo errors fall back to a fresh Place-ID image route', () => {
   assert.ok(photo.includes('fallbackUri?: string'));
   assert.ok(photo.includes('/photos/${index}/image?max=${maxDimension}'));
   assert.ok(detail.includes('photo.fallbackUri'));
-  assert.ok(detail.includes('onError={handleImageError}'));
+  assert.ok(detail.includes('function SwiperImage('));
+  assert.ok(detail.includes('setUsingFallback(true)'));
+  assert.ok(detail.includes('photoUriAtSize(sourceUri, dimension)'));
   assert.ok(detail.includes('cachePolicy="none"'));
 });
 
@@ -107,14 +109,16 @@ test('AI and detail photos use fresh high-resolution requests without disk cachi
   const ai = readFileSync(new URL('../app/ai.tsx', import.meta.url), 'utf8');
   const detail = readFileSync(new URL('../app/venue/[id].tsx', import.meta.url), 'utf8');
   const gallery = readFileSync(new URL('../components/VenueGallery.tsx', import.meta.url), 'utf8');
-  assert.match(ai, /api\/place-photo\?name=\$\{encodeURIComponent\(venue\.photoName\)\}&max=900/);
+  assert.match(ai, /api\/place-photo\?name=\$\{encodeURIComponent\(venue\.photoName\)\}&max=600/);
   assert.match(ai, /cachePolicy="none"[\s\S]*?priority="high"/);
   assert.match(detail, /const dimension = contentFit === 'contain' \? 1600 : 1200/);
-  assert.match(detail, /photoUriAtSize\(photo\.uri, dimension\)/);
+  assert.match(detail, /photoUriAtSize\(sourceUri, dimension\)/);
   assert.match(detail, /cachePolicy="none"/);
   assert.match(detail, /backgroundColor: colors\.ivory/);
   assert.match(gallery, /cachePolicy="none"/);
-  assert.match(gallery, /backgroundColor: colors\.ivory/);
-  assert.match(gallery, /\{i === index \?/);
+  assert.match(gallery, /backgroundColor: colors\.green950/);
+  assert.match(gallery, /\{visible && photoIndex === activeIndex/);
+  assert.match(gallery, /Photo by \$\{credit\}/);
+  assert.doesNotMatch(gallery, /requestedPhotoUris|prefetch/);
   assert.doesNotMatch(gallery, /blurRadius/);
 });

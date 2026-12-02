@@ -455,10 +455,7 @@ function liveVenueFromResult(
     photoNames: result.photoNames,
     photoCount: Math.max(Number.isFinite(result.photoCount) ? result.photoCount! : 0, result.photoNames?.length ?? 0),
     detailsDeferred: result.detailsDeferred,
-    discoveryCategories: [...new Set([
-      ...classification.categories,
-      ...stringArray(result.categories) as DiscoveryCategory[],
-    ])],
+    discoveryCategories: classification.categories,
   };
 }
 
