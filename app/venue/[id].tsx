@@ -833,7 +833,8 @@ function PlannerVenuePreview({
               width={previewWidth}
             />
           ) : (
-            <VenuePhoto venue={venue} venueId={venue.id} venueName={venue.name} height={300} />
+            <VenuePhoto venue={venue} venueId={venue.id} venueName={venue.name} height={300}
+              preferDirectPhotoNames={Boolean(venue.photoNames?.length)} transition={0} />
           )}
           <LinearGradient
             colors={['rgba(5,26,20,0.02)', 'rgba(5,26,20,0.62)']}
