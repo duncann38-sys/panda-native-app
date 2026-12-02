@@ -100,7 +100,8 @@ test('AI and detail photos use fresh high-resolution requests without disk cachi
   const gallery = readFileSync(new URL('../components/VenueGallery.tsx', import.meta.url), 'utf8');
   assert.match(ai, /api\/place-photo\?name=\$\{encodeURIComponent\(venue\.photoName\)\}&max=900/);
   assert.match(ai, /cachePolicy="none"[\s\S]*?priority="high"/);
-  assert.match(detail, /photoUriAtSize\(photo\.uri, contentFit === 'contain' \? 1600 : 900\)/);
+  assert.match(detail, /const dimension = contentFit === 'contain' \? 1600 : 900/);
+  assert.match(detail, /photoUriAtSize\(photo\.uri, dimension\)/);
   assert.match(detail, /cachePolicy="none"/);
   assert.match(detail, /backgroundColor: colors\.ivory/);
   assert.match(gallery, /cachePolicy="none"/);
