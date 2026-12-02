@@ -83,7 +83,7 @@ export function VenueGallery({
   const [fallbackSlots, setFallbackSlots] = useState<[boolean, boolean]>([false, false]);
   const [loadedIndex, setLoadedIndex] = useState<number | null>(null);
   const [failedIndex, setFailedIndex] = useState<number | null>(null);
-  const [retryKey, setRetryKey] = useState(0);
+  const [retryKeys, setRetryKeys] = useState<[number, number]>([0, 0]);
   const [expanded, setExpanded] = useState(visible);
   const expandProgress = useSharedValue(visible ? 1 : 0);
   const android = Platform.OS === 'android';
@@ -140,7 +140,6 @@ export function VenueGallery({
         nextFallbacks[slot] = false;
         return nextFallbacks;
       });
-      setRetryKey((value) => value + 1);
     }
   }, [photos.length, updateTransition]);
 
@@ -155,7 +154,11 @@ export function VenueGallery({
         nextFallbacks[transitionRef.current.visibleSlot] = false;
         return nextFallbacks;
       });
-      setRetryKey((value) => value + 1);
+      setRetryKeys((currentKeys) => {
+        const nextKeys: [number, number] = [...currentKeys];
+        nextKeys[transitionRef.current.visibleSlot] += 1;
+        return nextKeys;
+      });
       return;
     }
     movePhoto(failedIndex);
@@ -246,18 +249,21 @@ export function VenueGallery({
           {...panResponder.panHandlers}
         >
           {transitionState.photoIndexes.map((photoIndex, slot) => {
-            if (!visible || photoIndex === null) return null;
+            if (photoIndex === null) return null;
+            // Keep the current hero image mounted while collapsed. Only render
+            // the second slot while the full-screen viewer is open.
+            if (!visible && slot !== transitionState.visibleSlot) return null;
             const photo = photos[photoIndex];
             if (!photo) return null;
+            const slotIndex = slot as 0 | 1;
             const sourceUri = fallbackSlots[slot] && photo.fallbackUri ? photo.fallbackUri : photo.uri;
             // Keep both the view and its request URI stable while it expands.
             const imageUri = photoUriAtSize(sourceUri, 1200);
-            const requestId = transitionState.requestIds[slot];
-            const slotIndex = slot as 0 | 1;
+            const requestId = transitionState.requestIds[slotIndex];
             return (
               <Image
                 testID={`gallery-photo-${photoIndex}`}
-                key={`gallery-slot-${slot}-${requestId}-${retryKey}`}
+                key={`gallery-slot-${slotIndex}-${requestId}-${retryKeys[slotIndex]}`}
                 source={{ uri: imageUri }}
                 contentFit={expanded ? 'contain' : 'cover'}
                 cachePolicy="none"
