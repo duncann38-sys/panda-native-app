@@ -75,6 +75,7 @@ export function VenueCard({
           maxDimension={compact ? 400 : 900}
           transition={compactPreview ? 0 : undefined}
           placeholderMode={compactPreview ? 'clean' : 'initial'}
+          photoVisibilitySurface={presentation === 'banging' ? 'banging' : undefined}
           preferDirectPhotoNames={editorial && venue.banging && !venue.promoted && !venue.premium}
         />
         {editorial && !compactPreview ? (

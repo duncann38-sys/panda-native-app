@@ -5,6 +5,7 @@ import { PANDA_PRODUCTION_API } from '@/constants/services';
 import { getVenue } from '@/data/venues';
 import type { Venue } from '@/data/venues';
 import { useColors } from '@/hooks/useColors';
+import { useVenuePhotoVisibility, type VenuePhotoVisibilitySurface } from '@/hooks/useVenuePhotoVisibility';
 import { getBangingPhotoFallbackUris, getBangingPhotoUri } from '@/utils/banging-photo-urls';
 import { safeVenuePhotoData, safeVenuePhotoLimit, safeVenuePhotoRequestLimit } from '@/utils/venue-photo-data';
 
@@ -78,6 +79,7 @@ export function VenuePhoto({
   placeholderMode = 'initial',
   preferDirectPhotoNames = false,
   maxDimension = 900,
+  photoVisibilitySurface,
 }: {
   venueId: string;
   venueName: string;
@@ -87,9 +89,28 @@ export function VenuePhoto({
   placeholderMode?: 'initial' | 'clean';
   preferDirectPhotoNames?: boolean;
   maxDimension?: number;
+  photoVisibilitySurface?: VenuePhotoVisibilitySurface;
 }) {
   const colors = useColors();
   const photo = venuePhotosFor(venue ?? venueId, preferDirectPhotoNames, maxDimension)[0];
+  const isPhotoVisible = useVenuePhotoVisibility(photoVisibilitySurface, venueId);
+  const mountedVisibility = useRef({
+    venueId,
+    surface: photoVisibilitySurface,
+    started: !photoVisibilitySurface,
+  });
+  if (mountedVisibility.current.venueId !== venueId
+    || mountedVisibility.current.surface !== photoVisibilitySurface) {
+    mountedVisibility.current = {
+      venueId,
+      surface: photoVisibilitySurface,
+      started: !photoVisibilitySurface,
+    };
+  }
+  if (isPhotoVisible) mountedVisibility.current.started = true;
+  const shouldLoadPhoto = Boolean(photo && (
+    !photoVisibilitySurface || isPhotoVisible || mountedVisibility.current.started
+  ));
   const directFallbackUris = venue
     ? getBangingPhotoFallbackUris(PANDA_PRODUCTION_API, venue.id, venue.primaryPhotoPath, maxDimension)
       .filter((uri) => uri !== photo?.uri)
@@ -124,6 +145,10 @@ export function VenuePhoto({
     const timer = setTimeout(() => setRetryReady(true), 3_000);
     return () => clearTimeout(timer);
   }, [failed]);
+
+  if (photo && !shouldLoadPhoto) {
+    return <View style={[styles.photoShell, { height, backgroundColor: photoBackground }]} />;
+  }
 
   if (photo) {
     return (

@@ -3,6 +3,7 @@ import { AppState, type ViewToken } from 'react-native';
 import { usePathname } from 'expo-router';
 import { recordVenueExposure } from '@/utils/record-venue-activity';
 import type { VenueActivitySurface } from '@/utils/venue-activity';
+import { publishVisibleVenuePhotos } from '@/utils/venue-photo-visibility';
 
 /** A show means >=50% visible for 600ms, not merely downloaded or rendered.
  * Repeat visibility is coalesced per venue/surface for one minute.
@@ -45,6 +46,12 @@ export function useVenueImpressions(surface: VenueActivitySurface, enabled = tru
   }, []);
   const onViewableItemsChanged = useCallback(({ viewableItems }: { viewableItems: ViewToken[] }) => {
     visible.current = viewableItems;
+    publishVisibleVenuePhotos(
+      surfaceRef.current,
+      activeRef.current
+        ? viewableItems.filter(token => token.isViewable && token.item?.id).map(token => token.item.id)
+        : [],
+    );
     reconcile();
   }, [reconcile]);
   useEffect(() => {
@@ -55,10 +62,20 @@ export function useVenueImpressions(surface: VenueActivitySurface, enabled = tru
     presented.current = viewableItems;
     present();
   }, [present]);
-  useEffect(() => { present(); reconcile(); }, [active, present, reconcile]);
+  useEffect(() => {
+    publishVisibleVenuePhotos(
+      surfaceRef.current,
+      activeRef.current
+        ? visible.current.filter(token => token.isViewable && token.item?.id).map(token => token.item.id)
+        : [],
+    );
+    present();
+    reconcile();
+  }, [active, present, reconcile]);
   useEffect(() => () => {
     for (const timer of timers.current.values()) clearTimeout(timer);
     timers.current.clear();
+    publishVisibleVenuePhotos(surfaceRef.current, []);
   }, []);
   return { onViewableItemsChanged, viewabilityConfig,
     presentationPair: { onViewableItemsChanged: onPresentedChanged, viewabilityConfig: presentationConfig } };

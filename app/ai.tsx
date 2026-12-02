@@ -2119,7 +2119,7 @@ function AiVenueCard({
     transform: [{ scale: scale.value }],
   }));
   const photoUri = venue.photoName
-    ? `${PANDA_PRODUCTION_API}/api/place-photo?name=${encodeURIComponent(venue.photoName)}&max=900`
+    ? `${PANDA_PRODUCTION_API}/api/place-photo?name=${encodeURIComponent(venue.photoName)}&max=600`
     : null;
   const distanceMeters =
     typeof venue.distanceMeters === 'number'
