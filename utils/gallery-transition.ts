@@ -10,6 +10,24 @@ export type GalleryTransitionState = {
 
 const otherSlot = (slot: GallerySlot): GallerySlot => slot === 0 ? 1 : 0;
 
+export function gallerySwipeTargetIndex(
+  startIndex: number,
+  deltaX: number,
+  photoCount: number,
+  threshold = 50,
+): number | null {
+  if (
+    !Number.isInteger(startIndex)
+    || !Number.isFinite(deltaX)
+    || !Number.isInteger(photoCount)
+    || photoCount <= 0
+    || Math.abs(deltaX) < threshold
+  ) return null;
+
+  const target = startIndex + (deltaX < 0 ? 1 : -1);
+  return target >= 0 && target < photoCount ? target : null;
+}
+
 export function createGalleryTransition(initialIndex: number | null): GalleryTransitionState {
   return {
     visibleSlot: 0,

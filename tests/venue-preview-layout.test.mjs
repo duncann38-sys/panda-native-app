@@ -33,7 +33,7 @@ test('compact previews reserve one-line names and stable status content', () => 
   assert.match(card, /venue\.walkingTime \|\| venue\.distance/);
   assert.match(card, /compactPreview \? 0 : undefined/);
   assert.match(card, /compactPreview \? 'clean' : 'initial'/);
-  assert.match(photos, /transition = 250/);
+  assert.match(photos, /transition = 0/);
   assert.match(photos, /placeholderMode === 'clean'/);
 });
 

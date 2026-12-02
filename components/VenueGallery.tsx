@@ -30,6 +30,7 @@ import {
   completeGalleryPhotoLoad,
   createGalleryTransition,
   failGalleryPhotoLoad,
+  gallerySwipeTargetIndex,
   requestGalleryPhoto,
   selectedGalleryPhotoIndex,
   visibleGalleryPhotoIndex,
@@ -84,6 +85,8 @@ export function VenueGallery({
   const [loadedIndex, setLoadedIndex] = useState<number | null>(null);
   const [failedIndex, setFailedIndex] = useState<number | null>(null);
   const [retryKeys, setRetryKeys] = useState<[number, number]>([0, 0]);
+  const swipeStartIndex = useRef<number | null>(null);
+  const requestedSwipeTarget = useRef<number | null>(null);
   const [expanded, setExpanded] = useState(visible);
   const expandProgress = useSharedValue(visible ? 1 : 0);
   const android = Platform.OS === 'android';
@@ -219,14 +222,48 @@ export function VenueGallery({
       Math.abs(gesture.dx) > 18 && Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.2,
     onMoveShouldSetPanResponderCapture: (_event, gesture) =>
       Math.abs(gesture.dx) > 18 && Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.2,
+    onPanResponderGrant: () => {
+      const current = transitionRef.current;
+      swipeStartIndex.current = selectedGalleryPhotoIndex(current)
+        ?? visibleGalleryPhotoIndex(current)
+        ?? 0;
+      requestedSwipeTarget.current = null;
+    },
+    onPanResponderMove: (_event, gesture) => {
+      const startIndex = swipeStartIndex.current;
+      if (startIndex === null) return;
+      const target = gallerySwipeTargetIndex(startIndex, gesture.dx, photos.length);
+      if (target === null) {
+        if (requestedSwipeTarget.current !== null) {
+          requestedSwipeTarget.current = null;
+          movePhoto(startIndex);
+        }
+        return;
+      }
+      if (requestedSwipeTarget.current === target) return;
+      requestedSwipeTarget.current = target;
+      movePhoto(target);
+    },
     onPanResponderRelease: (_event, gesture) => {
       const current = transitionRef.current;
-      const selected = selectedGalleryPhotoIndex(current) ?? visibleGalleryPhotoIndex(current) ?? 0;
-      if (gesture.dx < -50) movePhoto(selected + 1);
-      else if (gesture.dx > 50) movePhoto(selected - 1);
+      const startIndex = swipeStartIndex.current
+        ?? selectedGalleryPhotoIndex(current)
+        ?? visibleGalleryPhotoIndex(current)
+        ?? 0;
+      const target = gallerySwipeTargetIndex(startIndex, gesture.dx, photos.length);
+      const requestedTarget = requestedSwipeTarget.current;
+      swipeStartIndex.current = null;
+      requestedSwipeTarget.current = null;
+      if (target !== requestedTarget) movePhoto(target ?? startIndex);
+    },
+    onPanResponderTerminate: () => {
+      const startIndex = swipeStartIndex.current;
+      if (startIndex !== null && requestedSwipeTarget.current !== null) movePhoto(startIndex);
+      swipeStartIndex.current = null;
+      requestedSwipeTarget.current = null;
     },
     onPanResponderTerminationRequest: () => false,
-  }), [movePhoto]);
+  }), [movePhoto, photos.length]);
 
   return (
     <View

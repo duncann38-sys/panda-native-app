@@ -4,11 +4,24 @@ import {
   completeGalleryPhotoLoad,
   createGalleryTransition,
   failGalleryPhotoLoad,
+  gallerySwipeTargetIndex,
   requestGalleryPhoto,
   selectedGalleryPhotoIndex,
   visibleGalleryPhotoIndex,
 } from '../utils/gallery-transition.ts';
 import { readFileSync } from 'node:fs';
+
+test('a deliberate horizontal swipe starts one adjacent photo request', () => {
+  assert.equal(gallerySwipeTargetIndex(1, -24, 4), null);
+  assert.equal(gallerySwipeTargetIndex(1, -50, 4), 2);
+  assert.equal(gallerySwipeTargetIndex(1, 50, 4), 0);
+  assert.equal(gallerySwipeTargetIndex(0, 50, 4), null);
+  assert.equal(gallerySwipeTargetIndex(3, -60, 4), null);
+
+  const gallery = readFileSync(new URL('../components/VenueGallery.tsx', import.meta.url), 'utf8');
+  assert.match(gallery, /onPanResponderMove:[\s\S]{0,500}gallerySwipeTargetIndex/);
+  assert.match(gallery, /requestedSwipeTarget\.current === target/);
+});
 
 test('the currently shown photo stays visible while the selected photo loads', () => {
   const initial = createGalleryTransition(0);

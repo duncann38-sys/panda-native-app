@@ -38,8 +38,10 @@ test('Banging uses measured drawer geometry and a bounded horizontal venue list'
   assert.match(drawer, /windowSize=\{9\}/);
   assert.match(drawer, /snapToInterval=/);
   const photo = readFileSync(new URL('../components/VenuePhoto.tsx', import.meta.url), 'utf8');
+  const carousel = readFileSync(new URL('../components/VenuePhotoCarousel.tsx', import.meta.url), 'utf8');
   assert.match(photo, /useVenuePhotoVisibility/);
-  assert.match(photo, /cachePolicy="none"/);
+  assert.match(photo, /<VenuePhotoCarousel/);
+  assert.match(carousel, /cachePolicy="none"/);
   assert.match(photo, /transition=\{preferDirectPhotoNames \? 0 : transition\}/);
   assert.doesNotMatch(photo, /requestedPhotoUris/);
   assert.doesNotMatch(photo, /firstPartyGallery = Boolean\(venue.promoted \|\| venue.banging/);
@@ -48,7 +50,22 @@ test('Banging uses measured drawer geometry and a bounded horizontal venue list'
 test('discovery keeps recently viewed rows mounted without preloading their photos', () => {
   const screen = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
   const photo = readFileSync(new URL('../components/VenuePhoto.tsx', import.meta.url), 'utf8');
+  const carousel = readFileSync(new URL('../components/VenuePhotoCarousel.tsx', import.meta.url), 'utf8');
   assert.match(screen, /removeClippedSubviews=\{false\}[\s\S]{0,80}windowSize=\{9\}/);
   assert.match(photo, /photoVisibilitySurface/);
-  assert.match(photo, /cachePolicy="none"/);
+  assert.match(carousel, /cachePolicy="none"/);
+});
+
+test('Banging, Discovery and Planner share the same user-driven photo carousel', () => {
+  const card = readFileSync(new URL('../components/VenueCard.tsx', import.meta.url), 'utf8');
+  const discoveryCard = readFileSync(new URL('../components/DiscoverVenueCard.tsx', import.meta.url), 'utf8');
+  const planner = readFileSync(new URL('../components/PandaPlannerSheet.tsx', import.meta.url), 'utf8');
+  const carousel = readFileSync(new URL('../components/VenuePhotoCarousel.tsx', import.meta.url), 'utf8');
+  assert.match(card, /<VenuePhoto/);
+  assert.match(discoveryCard, /<VenuePhoto/);
+  assert.match(planner, /<VenuePhoto/);
+  assert.match(carousel, /onMoveShouldSetPanResponderCapture/);
+  assert.match(carousel, /gallerySwipeTargetIndex/);
+  assert.match(carousel, /Photo \$\{selectedIndex \+ 1\} of \$\{photos\.length\}/);
+  assert.doesNotMatch(carousel, /Image\.prefetch|prefetch\(/);
 });
