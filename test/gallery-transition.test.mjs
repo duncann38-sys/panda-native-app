@@ -65,4 +65,19 @@ test('opening the full-screen viewer expands the mounted no-cache hero image', (
   assert.match(gallery, /contentFit=\{expanded \? 'contain' : 'cover'\}/);
   assert.match(gallery, /cachePolicy="none"/);
   assert.doesNotMatch(gallery, /Image\.prefetch|prefetch\(/);
+  assert.match(gallery, /if \(photoIndex === null\) return null;/);
+  assert.match(gallery, /if \(!visible && slot !== transitionState\.visibleSlot\) return null;/);
+});
+
+test('loading another photo keeps the displayed image mounted', () => {
+  const current = createGalleryTransition(0);
+  const pending = requestGalleryPhoto(current, 1, 4);
+  const displayedSlot = current.visibleSlot;
+
+  assert.equal(pending.visibleSlot, displayedSlot);
+  assert.equal(pending.requestIds[displayedSlot], current.requestIds[displayedSlot]);
+
+  const gallery = readFileSync(new URL('../components/VenueGallery.tsx', import.meta.url), 'utf8');
+  assert.match(gallery, /key=\{`gallery-slot-\$\{slotIndex\}-\$\{requestId\}-\$\{retryKeys\[slotIndex\]\}`\}/);
+  assert.ok(!gallery.includes('key={`gallery-slot-${slot}-${requestId}-${retryKey}`}'));
 });
