@@ -73,6 +73,16 @@ test('nearby and Banging caches retain venue data but omit photo references', ()
   assert.match(banging, /cache: 'no-store'/);
 });
 
+test('detail photo errors fall back to a fresh Place-ID image route', () => {
+  const photo = readFileSync(new URL('../components/VenuePhoto.tsx', import.meta.url), 'utf8');
+  const detail = readFileSync(new URL('../app/venue/[id].tsx', import.meta.url), 'utf8');
+  assert.ok(photo.includes('fallbackUri?: string'));
+  assert.ok(photo.includes('/photos/${index}/image?max=900'));
+  assert.ok(detail.includes('photo.fallbackUri'));
+  assert.ok(detail.includes('onError={handleImageError}'));
+  assert.ok(detail.includes('cachePolicy="none"'));
+});
+
 test('Banging snap keeps card photos attached without applying press scale', () => {
   const drawer = readFileSync(new URL('../components/BangingDrawer.tsx', import.meta.url), 'utf8');
   const card = readFileSync(new URL('../components/VenueCard.tsx', import.meta.url), 'utf8');
