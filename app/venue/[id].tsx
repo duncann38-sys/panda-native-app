@@ -1508,10 +1508,10 @@ function UniversalSwiper({
       ) : (
         <Image
           key={currentImageUri}
-            source={{ uri: currentImageUri }}
-            onError={handleImageError}
-            cachePolicy="none"
-            priority="high"
+          source={{ uri: currentImageUri }}
+          onError={handleImageError}
+          cachePolicy="none"
+          priority="high"
           contentFit={contentFit}
           contentPosition={contentFit === 'contain' ? 'center' : 'center'}
           transition={0}
