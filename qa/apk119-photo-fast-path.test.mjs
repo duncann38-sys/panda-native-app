@@ -14,7 +14,7 @@ test('live search forwards fresh Google photo names to cards and venue hero', ()
   assert.ok(discovery.includes('const photoNames = Array.isArray(record.photoNames)'));
   assert.ok(discovery.includes('photoName: stringValue(record.photoName) || photoNames[0]?.name'));
   assert.ok(discovery.includes('photoNames: result.photoNames'));
-  assert.ok(discovery.includes('(!result.photoName && !result.photoNames?.length)'));
+  assert.ok(discovery.includes('hasUsableSearchPageIdentity(result)'));
   assert.ok(venue.includes('venuePhotosFor(venue, true, 1200)'));
 });
 
@@ -26,7 +26,7 @@ test('photo references are not persisted and image bytes remain uncached', () =>
 
 test('compact Banging cards use a 400px image and matching placeholder', () => {
   assert.ok(card.includes('maxDimension={compact ? 400 : 900}'));
-  assert.ok(card.includes('photoBackgroundColor={editorial ? venueCardPalette.row : colors.secondary}'));
+  assert.ok(card.includes('photoBackgroundColor={editorial ? colors.green900 : colors.secondary}'));
   assert.ok(photo.includes('const photoBackground = photoBackgroundColor ?? colors.card'));
 });
 
@@ -34,13 +34,18 @@ test('client discovery limit matches the server allowance', () => {
   assert.ok(discovery.includes('const DISCOVERY_REQUESTS_PER_WINDOW = 120;'));
 });
 
-test('the live venue route uses the dark full-screen gallery on demand', () => {
+test('the live venue route expands the mounted hero into the full-screen gallery', () => {
   assert.ok(venue.includes('<VenueGallery'));
-  assert.ok(venue.includes('venuePhotosFor(venue, true, 1600)'));
-  assert.ok(venue.includes('onIndexChange={setGalleryActive}'));
+  assert.ok(venue.includes('venuePhotosFor(venue, true, 1200)'));
+  assert.ok(venue.includes('photos={photos}'));
+  assert.ok(venue.includes('onOpen={openGallery}'));
+  assert.ok(venue.includes('key={venue.id}'));
   assert.ok(gallery.includes('backgroundColor: colors.green950'));
   assert.ok(gallery.includes('cachePolicy="none"'));
-  assert.ok(gallery.includes('visible && photoIndex === activeIndex'));
+  assert.ok(gallery.includes('photoUriAtSize(sourceUri, 1200)'));
+  assert.ok(gallery.includes('contentFit={expanded ? \'contain\' : \'cover\'}'));
+  assert.ok(gallery.includes('transitionState.photoIndexes.map'));
+  assert.ok(!gallery.includes('<Modal'));
   assert.ok(gallery.includes('accessibilityLabel="Close gallery"'));
   assert.ok(gallery.includes('Photo by ${credit}'));
   assert.doesNotMatch(venue, /function PhotoGallery/);

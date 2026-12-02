@@ -114,10 +114,10 @@ test('AI and detail photos use fresh high-resolution requests without disk cachi
   assert.match(detail, /const dimension = contentFit === 'contain' \? 1600 : 1200/);
   assert.match(detail, /photoUriAtSize\(sourceUri, dimension\)/);
   assert.match(detail, /cachePolicy="none"/);
-  assert.match(detail, /backgroundColor: colors\.ivory/);
+  assert.match(gallery, /photoUriAtSize\(sourceUri, 1200\)/);
   assert.match(gallery, /cachePolicy="none"/);
   assert.match(gallery, /backgroundColor: colors\.green950/);
-  assert.match(gallery, /\{visible && photoIndex === activeIndex/);
+  assert.match(gallery, /transitionState\.photoIndexes\.map/);
   assert.match(gallery, /Photo by \$\{credit\}/);
   assert.doesNotMatch(gallery, /requestedPhotoUris|prefetch/);
   assert.doesNotMatch(gallery, /blurRadius/);

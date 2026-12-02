@@ -137,6 +137,9 @@ const CUISINE_QUERY_SIGNALS: Partial<Record<DiscoveryCategory, RegExp>> = {
   Burgers: /\bburgers?\b/,
 };
 
+const OTHER_SPECIFIC_CUISINE_TYPES =
+  /\b(?:portuguese|greek|korean|vietnamese|persian|iranian|moroccan|afghan|pakistani|ethiopian|caribbean|brazilian|peruvian|argentinian|indonesian|malaysian|filipino|nigerian|jamaican|sri lankan|nepalese|polish|german|russian|belgian|dutch)\b/;
+
 const SPORTS_TYPES = new Set(['sports_complex', 'bowling_alley', 'amusement_center', 'sports_bar']);
 const LIVE_MUSIC_TYPES = new Set([
   'live_music_venue', 'concert_hall', 'karaoke', 'performing_arts_theater', 'amphitheatre',
@@ -154,18 +157,23 @@ export function classifyGooglePlace(input: GooglePlaceCategoryInput): {
   const placeTypes = new Set((input.types ?? []).map((type) => type.toLowerCase()));
   const primaryType = (input.primaryType ?? input.types?.[0] ?? input.type ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, '_');
   if (primaryType) placeTypes.add(primaryType);
-  const normalized = `${input.name} ${input.type} ${(input.types ?? []).join(' ')}`.toLowerCase();
+  const typeText = input.type.toLowerCase();
+  const normalized = `${input.name} ${typeText} ${(input.types ?? []).join(' ')}`.toLowerCase();
   const sourceText = (input.sourceQueries ?? []).join(' ').toLowerCase();
   const hasFoodServiceType = hasAny(placeTypes, FOOD_SERVICE_TYPES)
-    || /(?:restaurant|cafe|coffee|bar|pub|night club|food court|takeaway)/.test(input.type.toLowerCase());
-  const isGenericRestaurantResult = primaryType === 'restaurant'
+    || /(?:restaurant|cafe|coffee|bar|pub|night club|food court|takeaway)/.test(typeText);
+  const isGenericRestaurantType = primaryType === 'restaurant'
     || (!primaryType && placeTypes.has('restaurant'));
+  const conflictingCuisineType = OTHER_SPECIFIC_CUISINE_TYPES.test(typeText)
+    || Object.entries(CUISINE_QUERY_SIGNALS).some(([category, signal]) =>
+      signal?.test(typeText) && !signal.test(sourceText) && category !== 'Lunch' && category !== 'Dinner');
+  const isGenericRestaurantResult = isGenericRestaurantType && !conflictingCuisineType;
   const isBarOrRestaurantResult = isGenericRestaurantResult
     || primaryType === 'bar'
     || placeTypes.has('bar');
   const primaryIsHospitality = FOOD_SERVICE_TYPES.has(primaryType)
     || (!INTEREST_TYPES.has(primaryType) && !SHOP_TYPES.has(primaryType)
-      && /(?:^|[\s_])(?:restaurant|cafe|coffee|bar|pub|night club|food court|takeaway)(?:$|[\s_])/.test(input.type.toLowerCase()));
+      && /(?:^|[\s_])(?:restaurant|cafe|coffee|bar|pub|night club|food court|takeaway)(?:$|[\s_])/.test(typeText));
   const primaryIsInterest = INTEREST_TYPES.has(primaryType);
   const primaryIsShop = SHOP_TYPES.has(primaryType) || primaryType === 'bakery';
   const isShop = hasAny(placeTypes, SHOP_TYPES)

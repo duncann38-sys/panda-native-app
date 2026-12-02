@@ -7,6 +7,7 @@ import { discoveryDayPart, orderDiscoveryCategories } from '@/utils/discovery-ca
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DiscoveryRequestLane, discoveryDeadline } from '@/utils/discovery-request';
 import { shouldFillDiscovery } from '@/utils/discovery-continuity';
+import { hasUsableSearchPageIdentity, selectLivePageVenues } from '@/utils/discovery-feed';
 import {
   AppState,
   Alert,
@@ -466,16 +467,7 @@ function eligibleSearchPageVenues(
   category: TopCategory,
 ): Venue[] {
   return results.flatMap((result) => {
-    if (
-      !result.id
-      || result.id.startsWith('osm:')
-      || !result.name
-      || (!result.photoName && !result.photoNames?.length)
-      || Math.max(result.photoCount ?? 0, result.photoNames?.length ?? 0, result.photoName ? 1 : 0) < 1
-      || !normalizeMapCoordinate({ latitude: result.lat, longitude: result.lng })
-    ) {
-      return [];
-    }
+    if (!hasUsableSearchPageIdentity(result)) return [];
     const venue = liveVenueFromResult(result, origin, area);
     const categoryMatches = category === 'All'
       ? venue.category !== 'Shop' && venue.category !== 'Place of Interest'
@@ -1114,9 +1106,7 @@ export default function DiscoverScreen() {
   const hasDeferredListings = safeLiveVenues.some(venue => venue.detailsDeferred === true);
   const filteredVenues = useMemo(() => {
     const pageIds = feedVenueIds.current.get(category);
-    const livePageVenues = pageIds
-      ? safeLiveVenues.filter((venue) => pageIds.has(venue.id))
-      : safeLiveVenues;
+    const livePageVenues = selectLivePageVenues(category, pageIds, safeLiveVenues);
     const partnerPageVenues = safePartnerVenues.filter(venue => {
       if (!Number.isFinite(venue.distanceMeters)
         || Number(venue.distanceMeters) > MAX_LOCAL_PARTNER_DISTANCE_METERS) return false;
@@ -1143,6 +1133,29 @@ export default function DiscoverScreen() {
         : Number.parseFloat(b.rating) - Number.parseFloat(a.rating),
     ));
   }, [category, safeLiveVenues, safePartnerVenues, priceFilter, sortBy, hasDeferredListings]);
+
+  const isLiveCategoryLoading = category !== 'All'
+    && (categoryLoading === category || feedPageLoading === category);
+  const isSavedNearbyFallback = category === 'All'
+    && cachedNearbyAt !== null
+    && !loadedCategories.current.has('All');
+  const liveStatusText = liveDiscoveryState === 'loading'
+    ? filteredVenues.length
+      ? `Showing ${isSavedNearbyFallback ? 'saved' : 'recent'} places near ${liveArea} · updating…`
+      : category === 'All' ? 'Connecting to live places near you…' : `Searching live ${category} places…`
+    : liveDiscoveryState === 'ready'
+      ? isLiveCategoryLoading
+        ? `Searching live ${category} places…`
+        : category !== 'All' && feedPageFailure
+          ? `Live ${category} update failed · ${feedPageFailure}`
+          : isSavedNearbyFallback
+            ? `Saved nearby places · ${filteredVenues.length} places · hours may have changed`
+            : `Live ${category === 'All' ? `near ${liveArea}` : category} · ${filteredVenues.length} places`
+      : liveVenues.length
+        ? `Showing last results · live update failed (${liveDiscoveryFailure ?? 'UNKNOWN'})`
+        : liveDiscoveryState === 'permission-denied'
+          ? 'Location is off · no venue catalogue substituted'
+          : 'Live places could not load · no venue catalogue substituted';
 
   const bangingRotationIdentity = `${coordinates?.latitude.toFixed(4) ?? 'unlocated'}:${coordinates?.longitude.toFixed(4) ?? 'unlocated'}:${bangingOpenCycle}`;
   const bangingVenues = useMemo(() => rotateBanging([
@@ -1325,25 +1338,22 @@ export default function DiscoverScreen() {
                 ]}
               />
               <Text style={[styles.liveStatusText, { color: colors.mutedForeground }]}>
-                {liveDiscoveryState === 'loading'
-                  ? liveVenues.length
-                    ? `Showing ${cachedNearbyAt ? 'saved' : 'recent'} places near ${liveArea} · updating…`
-                    : 'Connecting to live places near you…'
-                  : liveDiscoveryState === 'ready'
-                     ? cachedNearbyAt !== null
-                       ? `Saved nearby places · ${filteredVenues.length} places · hours may have changed`
-                       : `Live near ${liveArea} · ${filteredVenues.length} places`
-                    : liveVenues.length
-                      ? `Showing last results · live update failed (${liveDiscoveryFailure ?? 'UNKNOWN'})`
-                    : liveDiscoveryState === 'permission-denied'
-                       ? 'Location is off · no venue catalogue substituted'
-                       : 'Live places could not load · no venue catalogue substituted'}
+                {liveStatusText}
               </Text>
               {liveDiscoveryState === 'permission-denied' || liveDiscoveryState === 'error' ? (
                 <Pressable
                   accessibilityLabel="Retry live nearby places"
                   accessibilityRole="button"
                   onPress={() => void loadLiveVenues(true)}
+                  style={({ pressed }) => pressed && styles.pressed}
+                >
+                  <Text style={[styles.liveRetryText, { color: colors.green700 }]}>Retry</Text>
+                </Pressable>
+              ) : category !== 'All' && feedPageFailure ? (
+                <Pressable
+                  accessibilityLabel={`Retry ${category} places`}
+                  accessibilityRole="button"
+                  onPress={() => void loadExpandedCategory(category)}
                   style={({ pressed }) => pressed && styles.pressed}
                 >
                   <Text style={[styles.liveRetryText, { color: colors.green700 }]}>Retry</Text>
