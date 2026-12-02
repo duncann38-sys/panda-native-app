@@ -11,6 +11,7 @@ import { safeVenuePhotoData, safeVenuePhotoLimit, safeVenuePhotoRequestLimit } f
 export type VenuePhotoItem = {
   uri: string;
   attribution: string;
+  fallbackUri?: string;
 };
 
 const MAX_VENUE_PHOTOS = 10;
@@ -46,12 +47,16 @@ export function venuePhotosFor(venueOrId: Venue | string, useDirectPhotoName = f
         ? storedPath
         : `${PANDA_PRODUCTION_API}${storedPath.startsWith('/') ? '' : '/'}${storedPath}`
       : undefined;
+    const uri = photoName
+      ? getBangingPhotoUri(PANDA_PRODUCTION_API, venueId, index, photoName, true)
+      : useDirectPhotoName
+      ? getBangingPhotoUri(PANDA_PRODUCTION_API, venueId, index, undefined, true)
+      : storedPathUri || getBangingPhotoUri(PANDA_PRODUCTION_API, venueId, index, undefined, false);
     return {
-      uri: photoName
-        ? getBangingPhotoUri(PANDA_PRODUCTION_API, venueId, index, photoName, true)
-        : useDirectPhotoName
-        ? getBangingPhotoUri(PANDA_PRODUCTION_API, venueId, index, undefined, true)
-        : storedPathUri || getBangingPhotoUri(PANDA_PRODUCTION_API, venueId, index, undefined, false),
+      uri,
+      ...(photoName ? {
+        fallbackUri: `${PANDA_PRODUCTION_API}/api/partner/venues/${encodeURIComponent(venueId)}/photos/${index}/image?max=900`,
+      } : {}),
       attribution: photoData.photoNames[index]?.attribution
         || photoData.photoAttributions[index]
         || photoData.photoAttributions[0]
