@@ -1448,6 +1448,7 @@ function UniversalSwiper({
   const scrollRef = useRef<ScrollView>(null);
   const lastIndex = useRef(activeIndex);
   const [requestedPhotoUris, setRequestedPhotoUris] = useState<ReadonlySet<string>>(() => new Set());
+  const [fallbackPhotoUris, setFallbackPhotoUris] = useState<ReadonlyMap<string, string>>(() => new Map());
 
   useEffect(() => {
     setRequestedPhotoUris(previous => {
@@ -1469,7 +1470,19 @@ function UniversalSwiper({
 
   const renderPhoto = (photo: VenuePhotoItem, index: number) => {
     const loadPhoto = shouldLoadGalleryPhoto(index, activeIndex) || requestedPhotoUris.has(photo.uri);
-    const imageUri = photoUriAtSize(photo.uri, contentFit === 'contain' ? 1600 : 900);
+    const dimension = contentFit === 'contain' ? 1600 : 900;
+    const imageUri = photoUriAtSize(photo.uri, dimension);
+    const fallbackUri = photo.fallbackUri ? photoUriAtSize(photo.fallbackUri, dimension) : undefined;
+    const currentImageUri = fallbackPhotoUris.get(photo.uri) ?? imageUri;
+    const handleImageError = () => {
+      if (!fallbackUri || currentImageUri === fallbackUri) return;
+      setFallbackPhotoUris(previous => {
+        if (previous.get(photo.uri) === fallbackUri) return previous;
+        const next = new Map(previous);
+        next.set(photo.uri, fallbackUri);
+        return next;
+      });
+    };
     return (
     <Pressable
       accessibilityLabel={`Photo ${index + 1}`}
@@ -1480,7 +1493,9 @@ function UniversalSwiper({
       {loadPhoto ? centerForeground ? (
         <View pointerEvents="none" style={styles.galleryForegroundFrame}>
           <Image
-            source={{ uri: imageUri }}
+            key={currentImageUri}
+            source={{ uri: currentImageUri }}
+            onError={handleImageError}
             cachePolicy="none"
             priority="high"
             contentFit={contentFit}
@@ -1492,9 +1507,11 @@ function UniversalSwiper({
         </View>
       ) : (
         <Image
-          source={{ uri: imageUri }}
-            cachePolicy="none"
-            priority="high"
+          key={currentImageUri}
+          source={{ uri: currentImageUri }}
+          onError={handleImageError}
+          cachePolicy="none"
+          priority="high"
           contentFit={contentFit}
           contentPosition={contentFit === 'contain' ? 'center' : 'center'}
           transition={0}
