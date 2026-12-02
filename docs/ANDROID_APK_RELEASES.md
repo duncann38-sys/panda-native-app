@@ -10,6 +10,7 @@
     | 115 | Finished; prior release build | `panda-build-115` · `534d28884701be29a11d7c0c0483dc930fbef562` | Wed 2 Dec 2026, 03:43:33 | `ac9b55d0-ee9b-4b81-8971-2b37acdb2c29` · 03:46:11–04:06:24 Wed 2 Dec | [APK 115](https://expo.dev/artifacts/eas/CRYuzXOyy01-YK4uh1BBRE1VRRo2HKyQi-gIk_I7XxY.apk) |
     | 116 | Finished; photo recovery update | `panda-build-116` · `60919a9707894074e3ad505d927a973e9b1763b5` | Wed 2 Dec 2026, 05:08:04 | `c34d590e-4558-446b-a978-782d6f6c0988` · 05:08:47–05:29:26 Wed 2 Dec | [Panda Android APK 116](https://expo.dev/artifacts/eas/ANSxXIu7TZD6qODqaTEB0N-4vWKTp6k5AwezhGD1miU.apk) |
     | 117 | Finished; Google photo loading fix | `panda-build-117` · `f8d4d9302962ce1adfa6dd1fcc07f7f5f328d3d0` | Wed 2 Dec 2026, 06:45:11 | `47102927-141f-41f8-ae4e-63598ed616cf` · 06:47:36–07:08:29 Wed 2 Dec | [Panda Android APK 117](https://expo.dev/artifacts/eas/gCFMQuJG98IsACpE3b1UJgIUYEeFqZH0Nw9LEUE6A2o.apk) |
+    | 118 | In progress; one approved build | `panda-build-118` · `d9b7e4073c64f85336d3448435c183f0c072c233` | Wed 2 Dec 2026, 07:49:27 | `aecb609d-f376-42fb-bd80-be274341d55d` · 07:49:55–in progress | Pending |
 
     APK 114 was downloaded and verified: HTTP 200, 100,604,948 bytes. SHA-256: `6ef2695dae19d2e6c86d7cd1c440b7164368ddae9b854725c513624ede1b223c`.
 
