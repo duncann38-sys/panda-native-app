@@ -39,9 +39,8 @@ import {
   type PlannerLocationSuggestion,
 } from '@/utils/planner-location-search';
 import { buildPlannerUberLink } from '@/utils/planner-uber-link';
-import { buildPlannerWalkingLink } from '@/utils/planner-transit-link';
 import { savePlannerReturnContext, takePlannerReturnContext } from '@/utils/planner-return-context';
-import { loadPlannerRouteMatrix, PLANNER_LEG_MAX_WALK_MINUTES, PLANNER_WALKING_RADIUS_METERS, type PlannerLegOptions, type PlannerRouteOrigin } from '@/utils/planner-route-matrix';
+import { estimatePlannerWalkingMinutes, loadPlannerRouteMatrix, PLANNER_LEG_MAX_WALK_MINUTES, PLANNER_WALKING_RADIUS_METERS, type PlannerLegOptions, type PlannerRouteOrigin } from '@/utils/planner-route-matrix';
 import { plannerSlotTimeLabel, type PlannerOpeningPeriod } from '@/utils/planner-schedule';
 
 const plannerLegRouteCache = new Map<string, { options: PlannerLegOptions; expires: number }>();
@@ -430,6 +429,13 @@ export function PandaPlannerSheet({
   const locationDetailsController = useRef<AbortController | null>(null);
   const [lockedStopIds, setLockedStopIds] = useState<Record<number, string>>(() => parseInitialPlannerLocks(initialLockedStops));
   const [lockedStopVenues, setLockedStopVenues] = useState<Record<number, Venue>>({});
+  const [uberTargetStopIndex, setUberTargetStopIndex] = useState<number | null>(null);
+  const [uberEstimateRefresh, setUberEstimateRefresh] = useState(0);
+  const [uberEstimate, setUberEstimate] = useState<{
+    venueId: string;
+    minutes: number | null;
+    state: 'loading' | 'ready' | 'error' | 'location-unavailable';
+  } | null>(null);
   const [routeCardOpen, setRouteCardOpen] = useState(false);
   const [reservationTarget, setReservationTarget] = useState<{ venue: Venue; url: string } | null>(null);
   const [shuffle, setShuffle] = useState(0);
@@ -439,10 +445,12 @@ export function PandaPlannerSheet({
   const [remoteMorningOption, setRemoteMorningOption] = useState<PlannerMorningOption | null>(null);
   const [remoteCandidateFacts, setRemoteCandidateFacts] = useState<Record<string, PlannerCandidateFacts>>({});
   const [remoteSearchState, setRemoteSearchState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
+  const [remoteSearchPartial, setRemoteSearchPartial] = useState(false);
   const [searchStage, setSearchStage] = useState<'near' | 'wide'>('near');
   const [remoteSearchStage, setRemoteSearchStage] = useState<'near' | 'wide' | null>(null);
   const [routeOptionsByLeg, setRouteOptionsByLeg] = useState<Record<string, PlannerLegOptions | null>>({});
   const [reservationUrls, setReservationUrls] = useState<Record<string, string | null>>({});
+  const initialLocationResolveAttempted = useRef(false);
   const locationOriginCoordinates = useMemo(
     () => selectedLocation
       ? { latitude: selectedLocation.latitude, longitude: selectedLocation.longitude }
@@ -491,7 +499,7 @@ export function PandaPlannerSheet({
   const localPlan = useMemo(
     () => restoredPlan ?? getPlan(
       mode, locationQuery || location, shuffle, locationQuery ? [] : liveVenues, locationOriginCoordinates,
-      morningOption, discoveryCandidateFacts, selectedLocation ? '' : locationQuery, lockedStops, routeOptionsByLeg,
+      morningOption, discoveryCandidateFacts, locationQuery, lockedStops, routeOptionsByLeg,
     ),
     [discoveryCandidateFacts, liveVenues, location, locationOriginCoordinates, locationQuery, lockedStops, mode, morningOption, restoredPlan, routeOptionsByLeg, selectedLocation, shuffle],
   );
@@ -511,7 +519,7 @@ export function PandaPlannerSheet({
       ? getPlan(
         mode, locationQuery || 'Current location', shuffle, supplementalSourceVenues ?? remoteCandidates,
         locationOriginCoordinates, morningOption, supplementalCandidateFacts,
-        selectedLocation ? '' : locationQuery, lockedStops, routeOptionsByLeg,
+        locationQuery, lockedStops, routeOptionsByLeg,
       )
       : null,
     [locationOriginCoordinates, locationQuery, lockedStops, mode, morningOption, remoteCandidateFacts, remoteCandidates, remoteLocation, remoteMode, remoteMorningOption, routeOptionsByLeg, selectedLocation, shuffle, supplementalCandidateFacts, supplementalSourceVenues],
@@ -522,6 +530,17 @@ export function PandaPlannerSheet({
     : localPlan;
   const planSlots = proposedSlots;
   const displayPlanSlots = planSlots;
+  const lockedUberTargets = Object.entries(lockedStops)
+    .map(([indexText, venue]) => ({ stopIndex: Number(indexText), venue }))
+    .filter(({ stopIndex, venue }) => Number.isInteger(stopIndex) && stopIndex >= 0 && Boolean(venue))
+    .sort((first, second) => first.stopIndex - second.stopIndex);
+  const effectiveUberStopIndex = uberTargetStopIndex != null && lockedStops[uberTargetStopIndex]
+    ? uberTargetStopIndex
+    : lockedUberTargets.at(-1)?.stopIndex ?? 0;
+  const uberTargetVenue = lockedStops[effectiveUberStopIndex]
+    ?? displayPlanSlots[effectiveUberStopIndex]
+    ?? displayPlanSlots[0]
+    ?? null;
   useEffect(() => {
     if (!open || restoredPlan || remoteSearchState !== 'ready'
       || remoteSearchStage !== 'near' || searchStage !== 'near') return;
@@ -598,6 +617,49 @@ export function PandaPlannerSheet({
 
   const plan = displayPlanSlots.filter((venue): venue is Venue => Boolean(venue));
 
+  const phoneLocationKey = coordinates
+    ? `${coordinates.latitude.toFixed(5)},${coordinates.longitude.toFixed(5)}`
+    : '';
+  const phoneCoordinates = useMemo(
+    () => coordinates
+      ? { latitude: coordinates.latitude, longitude: coordinates.longitude }
+      : null,
+    [phoneLocationKey],
+  );
+  useEffect(() => {
+    if ((!routeCardOpen && !uberEstimateRefresh) || !uberTargetVenue) return undefined;
+    if (!phoneCoordinates) {
+      setUberEstimate({ venueId: uberTargetVenue.id, minutes: null, state: 'location-unavailable' });
+      return undefined;
+    }
+    const controller = new AbortController();
+    let active = true;
+    setUberEstimate({ venueId: uberTargetVenue.id, minutes: null, state: 'loading' });
+    void loadPlannerRouteMatrix(
+      PANDA_RUNTIME_API,
+      phoneCoordinates,
+      [uberTargetVenue.id],
+      'driving',
+      controller.signal,
+    ).then((results) => {
+      if (!active || controller.signal.aborted) return;
+      const minutes = results[uberTargetVenue.id] ?? null;
+      setUberEstimate({
+        venueId: uberTargetVenue.id,
+        minutes,
+        state: minutes == null ? 'error' : 'ready',
+      });
+    }).catch(() => {
+      if (active && !controller.signal.aborted) {
+        setUberEstimate({ venueId: uberTargetVenue.id, minutes: null, state: 'error' });
+      }
+    });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [phoneCoordinates, phoneLocationKey, routeCardOpen, uberEstimateRefresh, uberTargetVenue?.id]);
+
   useEffect(() => {
     if (!open) return undefined;
     const mealStops = planSlots.flatMap((venue, index) => (
@@ -643,12 +705,11 @@ export function PandaPlannerSheet({
     };
   }, [mode, open, planSlots]);
 
-  const openFirstStopInUber = async () => {
-    const firstStop = displayPlanSlots[0];
-    if (!firstStop) return;
-    const url = buildPlannerUberLink(firstStop, locationOriginCoordinates);
+  const openSelectedStopInUber = async () => {
+    if (!uberTargetVenue) return;
+    const url = buildPlannerUberLink(uberTargetVenue, phoneCoordinates);
     if (!url) {
-      Alert.alert('Uber destination unavailable', 'This first stop does not have a usable address yet.');
+      Alert.alert('Uber destination unavailable', 'This Planner stop does not have a usable address yet.');
       return;
     }
     try {
@@ -656,18 +717,6 @@ export function PandaPlannerSheet({
       setOpen(false);
     } catch {
       Alert.alert('Could not open Uber', 'Check your connection or open Uber and try again.');
-    }
-  };
-  const openStopDirections = async (venue: Venue, origin: { latitude: number; longitude: number } | null) => {
-    const url = origin ? buildPlannerWalkingLink(origin, venue) : venue.mapsUri || null;
-    if (!url) {
-      Alert.alert('Directions unavailable', 'Choose a Google place location or try again when the venue has map coordinates.');
-      return;
-    }
-    try {
-      await Linking.openURL(url);
-    } catch {
-      Alert.alert('Could not open directions', 'Check your connection and try again.');
     }
   };
   const displayedLocation = locationQuery
@@ -684,14 +733,63 @@ export function PandaPlannerSheet({
     setRemoteSearchStage(null);
     setRemoteCandidateFacts({});
     setRemoteSearchState('idle');
+    setRemoteSearchPartial(false);
     setSearchStage('near');
   };
   const clearLockedStops = () => {
     setLockedStopIds({});
     setLockedStopVenues({});
+    setUberTargetStopIndex(null);
+    setUberEstimate(null);
+  };
+  const resolveTypedLocation = async (value: string, afterResolved?: () => void) => {
+    const query = plannerLocationQuery(value);
+    const input = value.trim();
+    if (query.length < 3) return false;
+    locationDetailsController.current?.abort();
+    setLocationFocused(false);
+    Keyboard.dismiss();
+    const controller = new AbortController();
+    locationDetailsController.current = controller;
+    const timeout = setTimeout(() => controller.abort(), 10_000);
+    setLocationSearchState('loading');
+    setLocationSuggestions([]);
+    try {
+      const response = await fetch(plannerLocationRequestUrl(PANDA_RUNTIME_API, {
+        input,
+        geocode: true,
+        sessionToken: locationSessionToken,
+      }), {
+        signal: controller.signal,
+        headers: { Accept: 'application/json' },
+      });
+      if (!response.ok) throw new Error('Planner area could not be resolved');
+      const selection = parsePlannerLocationSelection(await response.json());
+      if (!selection) throw new Error('Google did not return area coordinates');
+      setSelectedLocation(selection);
+      setLocation(input);
+      setLocationSuggestions([]);
+      setLocationSearchState('idle');
+      setLocationFocused(false);
+      setLocationSessionToken(createPlannerLocationSessionToken());
+      clearLockedStops();
+      resetRemoteSearch();
+      Keyboard.dismiss();
+      afterResolved?.();
+      return true;
+    } catch {
+      if (locationDetailsController.current === controller) setLocationSearchState('error');
+      return false;
+    } finally {
+      clearTimeout(timeout);
+      controller.abort();
+      if (locationDetailsController.current === controller) locationDetailsController.current = null;
+    }
   };
   const chooseLocationSuggestion = async (suggestion: PlannerLocationSuggestion) => {
     locationDetailsController.current?.abort();
+    setLocationFocused(false);
+    Keyboard.dismiss();
     setLocationSearchState('loading');
     const controller = new AbortController();
     locationDetailsController.current = controller;
@@ -730,7 +828,7 @@ export function PandaPlannerSheet({
     const input = location.trim();
     if (!open || !locationFocused || input.length < 3 || input === 'Current location') {
       setLocationSuggestions([]);
-      setLocationSearchState('idle');
+      if (!locationDetailsController.current) setLocationSearchState('idle');
       return undefined;
     }
     const controller = new AbortController();
@@ -769,6 +867,13 @@ export function PandaPlannerSheet({
   }, [coordinates, location, locationFocused, locationSessionToken, open]);
 
   useEffect(() => {
+    if (!open || initialLocationResolveAttempted.current || selectedLocation
+      || !initialLocation || initialLocation === 'Current location') return;
+    initialLocationResolveAttempted.current = true;
+    void resolveTypedLocation(initialLocation);
+  }, [initialLocation, open, selectedLocation]);
+
+  useEffect(() => {
     if (!open || restoredPlan || !needsSupplementalSearch) {
       setRemoteSearchState('idle');
       if (!open) {
@@ -780,6 +885,10 @@ export function PandaPlannerSheet({
         setRemoteCandidateFacts({});
         setRemoteSearchState('idle');
       }
+      return undefined;
+    }
+    if (locationQuery && !selectedLocation) {
+      setRemoteSearchState('idle');
       return undefined;
     }
     if (needsSupplementalSearch && !locationQuery && !locationOriginCoordinates) {
@@ -794,6 +903,7 @@ export function PandaPlannerSheet({
     const controller = new AbortController();
     let deadline: ReturnType<typeof setTimeout> | undefined;
     setRemoteSearchState('loading');
+    setRemoteSearchPartial(false);
     const timer = setTimeout(() => {
       deadline = setTimeout(() => {
         controller.abort();
@@ -801,7 +911,7 @@ export function PandaPlannerSheet({
       }, 15_000);
       const url = plannerSearchRequestUrl(PANDA_RUNTIME_API, {
         mode,
-        area: selectedLocation ? '' : plannerLocationQuery(locationQuery),
+        area: locationQuery,
         coordinates: locationOriginCoordinates,
         morningOption,
         stage: searchStage,
@@ -812,7 +922,7 @@ export function PandaPlannerSheet({
       })
         .then(async (response) => {
           if (!response.ok) throw new Error('Planner venue search failed');
-          return response.json() as Promise<{ results?: PlannerSearchResult[] }>;
+          return response.json() as Promise<{ results?: PlannerSearchResult[]; partialResults?: boolean }>;
         })
         .then((payload) => {
           if (!active || controller.signal.aborted) return;
@@ -835,7 +945,7 @@ export function PandaPlannerSheet({
           }
           const areaCandidates = candidates
             .map((candidate) => venueFromSearchResult(candidate, locationQuery))
-            .filter((venue) => !locationQuery || selectedLocation || plannerVenueMatchesArea(venue, locationQuery));
+            .filter((venue) => !locationQuery || plannerVenueMatchesArea(venue, locationQuery));
           const combinedCandidates = matchingPool && searchStage === 'wide'
             ? [...new Map([...(remoteCandidates || []), ...areaCandidates].map((venue) => [venue.id, venue])).values()]
             : areaCandidates;
@@ -845,6 +955,7 @@ export function PandaPlannerSheet({
           setRemoteMorningOption(morningOption);
           setRemoteSearchStage(searchStage);
           setRemoteCandidateFacts(factsById);
+          setRemoteSearchPartial(payload.partialResults === true);
           setRemoteSearchState('ready');
         })
         .catch(() => {
@@ -1021,8 +1132,7 @@ export function PandaPlannerSheet({
                       void chooseLocationSuggestion(locationSuggestions[0]);
                       return;
                     }
-                    Keyboard.dismiss();
-                    setLocationFocused(false);
+                    void resolveTypedLocation(location);
                   }}
                   placeholder="Search an area or landmark"
                   placeholderTextColor={colors.mutedForeground}
@@ -1104,8 +1214,27 @@ export function PandaPlannerSheet({
                       </View>
                     </Pressable>
                   ))}
+                  {location.trim().length >= 3 ? (
+                    <Pressable
+                      accessibilityLabel={`Search ${location.trim()} as a Planner area`}
+                      accessibilityRole="button"
+                      testID="planner-search-typed-area"
+                      onPress={() => void resolveTypedLocation(location)}
+                      style={[styles.locationSuggestion, { backgroundColor: colors.card, borderColor: colors.border }]}
+                    >
+                      <Ionicons name="search-outline" size={13} color={colors.green700} />
+                      <View style={styles.locationSuggestionCopy}>
+                        <Text numberOfLines={1} style={[styles.locationSuggestionText, { color: colors.foreground }]}>
+                          Search “{location.trim()}” as an area
+                        </Text>
+                        <Text numberOfLines={1} style={[styles.locationSuggestionSecondary, { color: colors.mutedForeground }]}>
+                          Google will set the exact search coordinates
+                        </Text>
+                      </View>
+                    </Pressable>
+                  ) : null}
                   {locationSearchState === 'error' ? (
-                    <Text style={[styles.noLocationSuggestion, { color: colors.mutedForeground }]}>Google Places search is unavailable. You can still search the typed area.</Text>
+                    <Text style={[styles.noLocationSuggestion, { color: colors.mutedForeground }]}>Google couldn’t resolve that area. Check the spelling or choose a Google result.</Text>
                   ) : null}
                   {!locationSearchState && !locationSuggestions.length && location.trim().length < 3 ? (
                     <Text style={[styles.noLocationSuggestion, { color: colors.mutedForeground }]}>Type at least 3 characters.</Text>
@@ -1117,8 +1246,14 @@ export function PandaPlannerSheet({
 
             <Text style={[styles.filterStatus, { color: colors.mutedForeground }]}>
               {displayedLocation} · All price levels, including unpriced · 25-minute walk between stops
+              {locationQuery && !selectedLocation
+                ? ' · Select a Google result or search this area to set its coordinates'
+                : ''}
+              {locationSearchState === 'loading' && !locationFocused ? ' · Resolving location…' : ''}
+              {locationSearchState === 'error' && !locationFocused ? ' · Could not resolve this area; try a Google suggestion' : ''}
               {remoteSearchState === 'loading' ? ` · Finding ${searchStage === 'wide' ? 'more ' : ''}Planner venues…` : ''}
               {remoteSearchState === 'ready' ? ' · Live Google Places results' : ''}
+              {remoteSearchPartial ? ' · Some Google venue searches were unavailable; showing available results' : ''}
               {remoteSearchState === 'idle' && !locationQuery && liveVenues.length ? ' · Nearby venues' : ''}
               {remoteSearchState === 'error'
                 ? locationQuery || !liveVenues.length
@@ -1147,12 +1282,25 @@ export function PandaPlannerSheet({
                 const legKey = venue && routeOriginCoordinates
                   ? plannerLegKey(routeOriginCoordinates, venue.id)
                   : null;
-                const walkingMinutes = legKey ? routeOptionsByLeg[legKey]?.walking : null;
+                const verifiedWalkingMinutes = legKey ? routeOptionsByLeg[legKey]?.walking : null;
+                const walkingMinutes = verifiedWalkingMinutes
+                  ?? (venue && routeOriginCoordinates
+                    ? estimatePlannerWalkingMinutes(routeOriginCoordinates, venue)
+                    : null);
+                const walkingIsEstimated = verifiedWalkingMinutes == null && walkingMinutes != null;
                 const nextLegKey = venue && nextVenue
                   && Number.isFinite(venue.latitude) && Number.isFinite(venue.longitude)
                   ? plannerLegKey({ latitude: venue.latitude!, longitude: venue.longitude! }, nextVenue.id)
                   : null;
-                const nextWalkingMinutes = nextLegKey ? routeOptionsByLeg[nextLegKey]?.walking : null;
+                const verifiedNextWalkingMinutes = nextLegKey ? routeOptionsByLeg[nextLegKey]?.walking : null;
+                const nextWalkingMinutes = verifiedNextWalkingMinutes
+                  ?? (venue && nextVenue && Number.isFinite(venue.latitude) && Number.isFinite(venue.longitude)
+                    ? estimatePlannerWalkingMinutes(
+                      { latitude: venue.latitude!, longitude: venue.longitude! },
+                      nextVenue,
+                    )
+                    : null);
+                const nextWalkingIsEstimated = verifiedNextWalkingMinutes == null && nextWalkingMinutes != null;
                 const isMealRestaurant = index === 0 && (mode === 'lunch' || mode === 'night');
                 const reservationUrl = isMealRestaurant ? reservationUrls[venue?.id || ''] : null;
                 const isLocked = Boolean(lockedStops[index]);
@@ -1272,9 +1420,15 @@ export function PandaPlannerSheet({
                                     delete next[index];
                                     return next;
                                   });
+                                  if (uberTargetStopIndex === index) {
+                                    setUberTargetStopIndex(null);
+                                    setUberEstimate(null);
+                                  }
                                 } else {
                                   setLockedStopIds((current) => ({ ...current, [index]: venue.id }));
                                   setLockedStopVenues((current) => ({ ...current, [index]: venue }));
+                                  setUberTargetStopIndex(index);
+                                  setUberEstimateRefresh((value) => value + 1);
                                 }
                               }}
                               style={[
@@ -1296,28 +1450,38 @@ export function PandaPlannerSheet({
                             </Pressable>
                           </View>
                           <Pressable
-                            accessibilityLabel={`Directions to ${venue.name}${typeof walkingMinutes === 'number' ? `, ${Math.round(walkingMinutes)} minute walk` : ''}`}
+                            accessibilityLabel={`View walking and transit estimates to ${venue.name}${typeof walkingMinutes === 'number' ? `, ${walkingIsEstimated ? 'approximately ' : ''}${Math.round(walkingMinutes)} minute walk` : ''}`}
                             accessibilityRole="button"
                             testID={`planner-stop-directions-${index + 1}`}
                             onPress={() => {
-                              if (typeof walkingMinutes === 'number' && walkingMinutes <= PLANNER_LEG_MAX_WALK_MINUTES) {
-                                void openStopDirections(venue, routeOriginCoordinates);
-                              } else {
-                                setOpen(false);
-                                setRouteCardOpen(true);
-                              }
+                              setOpen(false);
+                              setRouteCardOpen(true);
                             }}
                             style={[styles.directionsButton, { backgroundColor: colors.secondary, borderColor: colors.border }]}
                           >
                             <Text style={[styles.directionsText, { color: colors.green800 }]}>
                               {typeof walkingMinutes === 'number' && walkingMinutes > PLANNER_LEG_MAX_WALK_MINUTES
-                                ? 'Walk over 25 min · Options'
+                                ? `${walkingIsEstimated ? '≈' : ''}Walk over 25 min · Options`
                                 : typeof walkingMinutes === 'number'
-                                  ? `${Math.round(walkingMinutes)} min · Directions`
+                                  ? `${walkingIsEstimated ? '≈' : ''}${Math.round(walkingMinutes)} min · Directions`
                                   : 'Directions'}
                             </Text>
                           </Pressable>
                         </View>
+                        {uberEstimate?.venueId === venue.id ? (
+                          <View style={styles.uberEstimateInline}>
+                            <MaterialCommunityIcons name="taxi" size={14} color={colors.green700} />
+                            <Text style={[styles.uberEstimateInlineText, { color: colors.mutedForeground }]}>
+                              {uberEstimate.state === 'loading'
+                                ? 'Checking Uber drive time from your phone…'
+                                : uberEstimate.state === 'location-unavailable'
+                                  ? 'Enable phone location for an Uber estimate'
+                                  : uberEstimate.state === 'ready' && uberEstimate.minutes != null
+                                    ? `Uber to this locked stop · about ${uberEstimate.minutes} min drive`
+                                    : 'Uber drive estimate unavailable; destination remains this locked stop'}
+                            </Text>
+                          </View>
+                        ) : null}
                       </View>
                     ) : (
                       <View style={[styles.emptySlot, { backgroundColor: colors.card, borderColor: colors.border }]}>
@@ -1332,12 +1496,18 @@ export function PandaPlannerSheet({
                               ? `Searching live ${stop.label.toLowerCase()} venues…`
                               : remoteSearchState === 'error'
                                 ? 'Planner search is unavailable'
-                                : `No ${stop.label.toLowerCase()} venue found yet`}
+                                : locationQuery && !selectedLocation
+                                  ? 'Choose an area before searching'
+                                  : `No ${stop.label.toLowerCase()} venue found yet`}
                           </Text>
                           <Text style={[styles.emptySlotBody, { color: colors.mutedForeground }]}>
                             {remoteSearchState === 'error'
                               ? 'Try Shuffle to retry. Planner route checks never block other venue cards.'
-                              : 'Planner includes every price level, places without a listed price, and checks routes after showing cards.'}
+                              : locationQuery && !selectedLocation
+                                ? 'Select a Google suggestion or tap “Search this area” to find venues around the typed location.'
+                                : remoteSearchPartial
+                                  ? 'Some Google venue categories could not load. Shuffle to retry; the results shown are still available.'
+                                : 'Planner includes every price level, places without a listed price, and checks routes after showing cards.'}
                           </Text>
                         </View>
                       </View>
@@ -1348,7 +1518,7 @@ export function PandaPlannerSheet({
                         <View style={[styles.connectorPill, { backgroundColor: colors.secondary, borderColor: colors.border }]}>
                           <Text style={[styles.connectorText, { color: colors.foreground }]}>
                             {typeof nextWalkingMinutes === 'number'
-                              ? `🚶 ${Math.round(nextWalkingMinutes)} min walk`
+                              ? `🚶 ${nextWalkingIsEstimated ? '≈' : ''}${Math.round(nextWalkingMinutes)} min ${nextWalkingIsEstimated ? 'estimate' : 'walk'}`
                               : '🚶 Checking walk'}
                           </Text>
                         </View>
@@ -1367,6 +1537,10 @@ export function PandaPlannerSheet({
                 accessibilityLabel="Panda Shuffle"
                 accessibilityRole="button"
                 onPress={() => {
+                  if (locationQuery && !selectedLocation) {
+                    void resolveTypedLocation(location);
+                    return;
+                  }
                   setShuffle((value) => value + 1);
                   if (searchStage === 'near' && shuffle >= 3) setSearchStage('wide');
                 }}
@@ -1390,12 +1564,12 @@ export function PandaPlannerSheet({
                 <Text style={[styles.mapText, { color: colors.primaryForeground }]}>View route</Text>
               </Pressable>
               <Pressable
-                accessibilityLabel={displayPlanSlots[0] ? `Get an Uber from your location to ${displayPlanSlots[0].name}` : 'Uber to the first Planner stop'}
-                accessibilityHint="Opens Uber with the first venue as your destination."
+                accessibilityLabel={uberTargetVenue ? `Get an Uber from your phone location to ${uberTargetVenue.name}` : 'Uber destination unavailable'}
+                accessibilityHint={`Opens Uber to ${uberTargetVenue?.name || 'the Planner destination'} from your phone location.`}
                 accessibilityRole="button"
-                disabled={!displayPlanSlots[0]}
-                onPress={() => void openFirstStopInUber()}
-                style={[styles.uberButton, { backgroundColor: colors.green800 }, !planSlots[0] && styles.disabledButton]}
+                disabled={!uberTargetVenue}
+                onPress={() => void openSelectedStopInUber()}
+                style={[styles.uberButton, { backgroundColor: colors.green800 }, !uberTargetVenue && styles.disabledButton]}
               >
                 <MaterialCommunityIcons name="taxi" size={19} color={colors.primaryForeground} />
                 <Text style={[styles.uberText, { color: colors.primaryForeground }]}>Uber</Text>
@@ -1408,8 +1582,14 @@ export function PandaPlannerSheet({
         visible={routeCardOpen}
         plan={plan}
         locationOrigin={locationOriginCoordinates}
+        phoneOrigin={phoneCoordinates}
         locationName={displayedLocation}
         initialOptions={routeOptionsByLeg}
+        lockedTargets={lockedUberTargets}
+        selectedUberStopIndex={effectiveUberStopIndex}
+        uberTarget={uberTargetVenue}
+        uberEstimate={uberEstimate}
+        onSelectUberStop={setUberTargetStopIndex}
         onClose={() => {
           setRouteCardOpen(false);
           setOpen(true);
@@ -1539,6 +1719,8 @@ const styles = StyleSheet.create({
   lockText: { fontFamily: 'Inter_700Bold', fontSize: 8 },
   directionsButton: { alignItems: 'center', borderRadius: 999, borderWidth: 1, justifyContent: 'center', minHeight: 32, paddingHorizontal: 9 },
   directionsText: { fontFamily: 'Inter_700Bold', fontSize: 8 },
+  uberEstimateInline: { alignItems: 'center', flexDirection: 'row', gap: 6, paddingHorizontal: 10, paddingVertical: 7 },
+  uberEstimateInlineText: { flex: 1, fontFamily: 'Inter_500Medium', fontSize: 8, lineHeight: 12 },
   connector: { alignItems: 'center', flexDirection: 'row', gap: 7, marginBottom: 11, marginTop: 13, paddingHorizontal: 4 },
   connectorLine: { flex: 1, height: StyleSheet.hairlineWidth },
   connectorPill: { alignItems: 'center', borderRadius: 999, borderWidth: 1, paddingHorizontal: 11, paddingVertical: 6 },

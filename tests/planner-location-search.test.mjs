@@ -36,6 +36,15 @@ test('Planner place details requests include only valid location identifiers', (
   assert.equal(url.searchParams.has('latitude'), false);
 });
 
+test('typed Planner areas have an explicit geocoding request mode', () => {
+  const url = new URL(plannerLocationRequestUrl('https://panda.example', {
+    input: 'Mayfair',
+    geocode: true,
+  }));
+  assert.equal(url.searchParams.get('input'), 'Mayfair');
+  assert.equal(url.searchParams.get('geocode'), '1');
+});
+
 test('Planner location responses are validated before entering search state', () => {
   assert.deepEqual(parsePlannerLocationSuggestions({
     suggestions: [{ placeId: 'ChIJpowerstation', description: 'Battersea Power Station', primaryText: 'Battersea Power Station', secondaryText: 'London' }],

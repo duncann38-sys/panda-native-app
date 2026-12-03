@@ -16,9 +16,9 @@ import type { Venue } from '@/data/venues';
 import { PANDA_RUNTIME_API } from '@/constants/services';
 import { useColors } from '@/hooks/useColors';
 import {
+  estimatePlannerWalkingMinutes,
   loadPlannerRouteMatrix,
   PLANNER_LEG_MAX_TRANSIT_MINUTES,
-  PLANNER_LEG_MAX_UBER_MINUTES,
   PLANNER_LEG_MAX_WALK_MINUTES,
   choosePlannerItineraryLegs,
   type PlannerLegOptions,
@@ -39,8 +39,18 @@ type Props = {
   visible: boolean;
   plan: Venue[];
   locationOrigin: { latitude: number; longitude: number } | null;
+  phoneOrigin: { latitude: number; longitude: number } | null;
   locationName: string;
   initialOptions: Record<string, PlannerLegOptions | null>;
+  lockedTargets: Array<{ stopIndex: number; venue: Venue }>;
+  selectedUberStopIndex: number;
+  uberTarget: Venue | null;
+  uberEstimate: {
+    venueId: string;
+    minutes: number | null;
+    state: 'loading' | 'ready' | 'error' | 'location-unavailable';
+  } | null;
+  onSelectUberStop: (stopIndex: number) => void;
   onClose: () => void;
 };
 
@@ -101,8 +111,14 @@ export default function PlannerRouteCard({
   visible,
   plan,
   locationOrigin,
+  phoneOrigin,
   locationName,
   initialOptions,
+  lockedTargets,
+  selectedUberStopIndex,
+  uberTarget,
+  uberEstimate,
+  onSelectUberStop,
   onClose,
 }: Props) {
   const colors = useColors();
@@ -116,8 +132,16 @@ export default function PlannerRouteCard({
   const optionsRef = useRef(optionsByLeg);
   optionsRef.current = optionsByLeg;
   const requestedModes = useRef(new Set<string>());
+  const failedModes = useRef(new Set<string>());
   const inFlightModes = useRef(new Set<string>());
   const legsKey = legs.map((leg) => leg.key).join('|');
+
+  useEffect(() => {
+    if (!visible) {
+      requestedModes.current.clear();
+      failedModes.current.clear();
+    }
+  }, [visible]);
 
   useEffect(() => {
     setOptionsByLeg((current) => {
@@ -141,8 +165,8 @@ export default function PlannerRouteCard({
     void Promise.all(legs.flatMap((leg) => {
       const walking = optionsRef.current[leg.key]?.walking ?? initialOptions[leg.key]?.walking;
       const modes = walking == null
-        ? ['walking', 'transit', 'driving'] as const
-        : ['transit', 'driving'] as const;
+        ? ['walking', 'transit'] as const
+        : ['transit'] as const;
       return modes.map(async (mode) => {
       const requestKey = `${leg.key}|${mode}`;
       if (requestedModes.current.has(requestKey) || inFlightModes.current.has(requestKey)) return;
@@ -158,16 +182,19 @@ export default function PlannerRouteCard({
         );
         if (!active) return;
         requestedModes.current.add(requestKey);
+        failedModes.current.delete(requestKey);
         setOptionsByLeg((current) => ({
           ...current,
           [leg.key]: {
             walking: mode === 'walking' ? result[leg.destination.id] ?? null : current[leg.key]?.walking ?? initialOptions[leg.key]?.walking ?? null,
             transit: mode === 'transit' ? result[leg.destination.id] ?? null : current[leg.key]?.transit ?? null,
-            driving: mode === 'driving' ? result[leg.destination.id] ?? null : current[leg.key]?.driving ?? null,
+            driving: current[leg.key]?.driving ?? null,
           },
         }));
       } catch {
         if (active) {
+          requestedModes.current.add(requestKey);
+          failedModes.current.add(requestKey);
           setOptionsByLeg((current) => ({
             ...current,
             [leg.key]: { ...(current[leg.key] ?? initialOptions[leg.key] ?? { walking: null, transit: null, driving: null }) },
@@ -191,24 +218,26 @@ export default function PlannerRouteCard({
   }, [visible, legsKey]);
 
   const totalWalk = legs.reduce((sum, leg) => {
-    const value = optionsByLeg[leg.key]?.walking;
+    const value = optionsByLeg[leg.key]?.walking
+      ?? estimatePlannerWalkingMinutes(leg.origin, leg.destination);
     return typeof value === 'number' && Number.isFinite(value) ? sum + value : sum;
   }, 0);
-  const knownWalkCount = legs.filter((leg) => typeof optionsByLeg[leg.key]?.walking === 'number').length;
+  const knownWalkCount = legs.filter((leg) => typeof (optionsByLeg[leg.key]?.walking
+    ?? estimatePlannerWalkingMinutes(leg.origin, leg.destination)) === 'number').length;
+  const estimatedWalkCount = legs.filter((leg) => optionsByLeg[leg.key]?.walking == null
+    && estimatePlannerWalkingMinutes(leg.origin, leg.destination) != null).length;
   const routeChecksPending = legs.some((leg) => (loadingByLeg[leg.key] ?? 0) > 0);
+  const totalWalkValue = knownWalkCount
+    ? `${estimatedWalkCount ? '≈' : ''}${Math.round(totalWalk)} min${estimatedWalkCount ? ` · ${estimatedWalkCount} estimate${estimatedWalkCount === 1 ? '' : 's'}` : ' walk'}`
+    : 'No walking estimate';
   const totalWalkSummary = routeChecksPending
-    ? 'Checking route options…'
+    ? knownWalkCount ? `${totalWalkValue} · checking live routes` : 'Checking route options…'
     : knownWalkCount === legs.length && legs.length
-      ? `${Math.round(totalWalk)} min walk`
+      ? totalWalkValue
       : knownWalkCount
-        ? `${Math.round(totalWalk)} min verified · some walks unavailable`
-        : 'No verified walking route';
-  const primaryOrigin = safeCoordinates(legs[0]?.origin ?? locationOrigin ?? '');
+        ? `${totalWalkValue} · some estimates unavailable`
+        : 'No walking estimate';
 
-  const openUberForLeg = (leg: PlannerRouteLeg) => {
-    const pickup = safeCoordinates(leg.origin);
-    void openExternal(buildPlannerUberLink(leg.destination, pickup), 'Could not open Uber');
-  };
   const openTransitForLeg = (leg: PlannerRouteLeg) => {
     const origin = safeCoordinates(leg.origin);
     void openExternal(origin ? buildPlannerTransitLink(origin, leg.destination) : null, 'Could not open transit directions');
@@ -217,21 +246,14 @@ export default function PlannerRouteCard({
     const origin = safeCoordinates(leg.origin);
     void openExternal(origin ? buildPlannerWalkingLink(origin, leg.destination) : null, 'Could not open walking directions');
   };
-  const openFullTrip = () => {
-    const first = plan[0];
-    if (!first) return;
-    Alert.alert(
-      'Continue the full trip in Uber',
-      'Uber opens with Stop 1. Add the next Planner stops in Uber when you set up the ride.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Open Uber',
-          onPress: () => void openExternal(buildPlannerUberLink(first, primaryOrigin), 'Could not open Uber'),
-        },
-      ],
-    );
+  const openUberForTarget = () => {
+    if (!uberTarget) {
+      Alert.alert('Uber destination unavailable', 'Choose a Planner stop first.');
+      return;
+    }
+    void openExternal(buildPlannerUberLink(uberTarget, phoneOrigin), 'Could not open Uber');
   };
+  const targetEstimate = uberEstimate?.venueId === uberTarget?.id ? uberEstimate : null;
 
   return (
     <Modal animationType="slide" onRequestClose={onClose} transparent visible={visible}>
@@ -306,14 +328,16 @@ export default function PlannerRouteCard({
 
             {legs.map((leg) => {
               const options = optionsByLeg[leg.key];
-              const walk = minutes(options?.walking);
+              const walkingMinutes = options?.walking
+                ?? estimatePlannerWalkingMinutes(leg.origin, leg.destination);
+              const walkingIsEstimated = options?.walking == null && walkingMinutes != null;
+              const walk = minutes(walkingMinutes);
               const transit = typeof options?.transit === 'number'
                 && options.transit <= PLANNER_LEG_MAX_TRANSIT_MINUTES
                 ? minutes(options.transit) : null;
-              const uber = typeof options?.driving === 'number'
-                && options.driving <= PLANNER_LEG_MAX_UBER_MINUTES
-                ? minutes(options.driving) : null;
               const pending = (loadingByLeg[leg.key] ?? 0) > 0;
+              const transitRequested = requestedModes.current.has(`${leg.key}|transit`);
+              const transitFailed = failedModes.current.has(`${leg.key}|transit`);
               const recommendation = choosePlannerItineraryLegs([leg.key], optionsByLeg)[leg.key];
               const recommendedMode = pending || recommendation?.pending
                 ? 'Checking route options…'
@@ -323,6 +347,8 @@ export default function PlannerRouteCard({
                     ? 'Recommended: transit'
                     : recommendation?.mode === 'driving'
                       ? 'Recommended: Uber'
+                    : walkingIsEstimated && walkingMinutes != null && walkingMinutes <= PLANNER_LEG_MAX_WALK_MINUTES
+                      ? 'Approximate walk shown · verify in Maps'
                       : 'No verified route within the limits';
               return (
                 <View key={leg.key} style={[styles.legCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
@@ -339,21 +365,25 @@ export default function PlannerRouteCard({
                     <Ionicons name="arrow-forward" size={17} color={colors.goldDeep} />
                   </View>
                   <View style={styles.routeOptions}>
-                    {typeof options?.walking === 'number' && options.walking <= PLANNER_LEG_MAX_WALK_MINUTES ? (
+                    {typeof walkingMinutes === 'number' && walkingMinutes <= PLANNER_LEG_MAX_WALK_MINUTES ? (
                       <Pressable
                         accessibilityRole="button"
-                        accessibilityLabel={`Open ${walk} walking directions to ${leg.destination.name}`}
+                        accessibilityLabel={`Open ${walkingIsEstimated ? 'approximately ' : ''}${walk} walking directions to ${leg.destination.name}`}
                         onPress={() => openWalkingForLeg(leg)}
                         style={[styles.routeOption, { backgroundColor: colors.secondary }]}
                       >
                         <Ionicons name="walk-outline" size={15} color={colors.green800} />
-                        <Text style={[styles.routeOptionText, { color: colors.green800 }]}>{walk}</Text>
+                        <Text style={[styles.routeOptionText, { color: colors.green800 }]}>
+                          {walkingIsEstimated ? `≈${walk} estimate` : walk}
+                        </Text>
                       </Pressable>
                     ) : (
                       <View style={[styles.routeOption, { backgroundColor: colors.secondary }]}>
                         <Ionicons name="walk-outline" size={15} color={colors.green800} />
                         <Text style={[styles.routeOptionText, { color: colors.green800 }]}>
-                          {walk || (pending ? 'Checking walk' : 'Walk unavailable')}
+                          {walk
+                            ? `${walkingIsEstimated ? '≈' : ''}${walk}${walkingIsEstimated ? ' estimate' : ''}`
+                            : pending ? 'Checking walk' : 'Walk unavailable'}
                         </Text>
                       </View>
                     )}
@@ -368,27 +398,28 @@ export default function PlannerRouteCard({
                         <Ionicons name="train-outline" size={15} color={colors.goldDeep} />
                         <Text style={[styles.routeOptionText, { color: colors.goldDeep }]}>{transit}</Text>
                       </Pressable>
-                    ) : null}
-                    {uber ? (
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={`Uber to stop ${leg.stopNumber}`}
-                        testID={`planner-route-uber-${leg.stopNumber}`}
-                        onPress={() => openUberForLeg(leg)}
-                        style={[styles.routeOption, { backgroundColor: colors.green800 }]}
-                      >
-                        <MaterialCommunityIcons name="taxi" size={15} color={colors.primaryForeground} />
-                        <Text style={[styles.routeOptionText, { color: colors.primaryForeground }]}>{uber}</Text>
-                      </Pressable>
-                    ) : null}
+                    ) : (
+                      <View style={[styles.routeOption, { backgroundColor: colors.goldSoft }]}>
+                        <Ionicons name="train-outline" size={15} color={colors.goldDeep} />
+                        <Text style={[styles.routeOptionText, { color: colors.goldDeep }]}>
+                          {pending ? 'Checking transit' : transitRequested
+                            ? transitFailed
+                              ? 'Transit check unavailable'
+                              : typeof options?.transit === 'number' ? 'Transit over 25 min' : 'No transit under 25 min'
+                            : 'Transit not checked'}
+                        </Text>
+                      </View>
+                    )}
                     {pending ? <ActivityIndicator size="small" color={colors.green700} /> : null}
                   </View>
                   <Text style={[styles.recommendationText, { color: colors.mutedForeground }]}>
                     {recommendedMode}
                   </Text>
-                  {typeof options?.walking === 'number' && options.walking > PLANNER_LEG_MAX_WALK_MINUTES ? (
+                  {typeof walkingMinutes === 'number' && walkingMinutes > PLANNER_LEG_MAX_WALK_MINUTES ? (
                     <Text style={[styles.limitNote, { color: colors.goldDeep }]}>
-                      This walk is over the 25-minute Planner limit.
+                      {walkingIsEstimated
+                        ? 'The straight-line walk estimate is over 25 minutes; confirm the route in Maps.'
+                        : 'This walk is over the 25-minute Planner limit.'}
                     </Text>
                   ) : null}
                 </View>
@@ -398,35 +429,77 @@ export default function PlannerRouteCard({
             <View style={[styles.fullTripCard, { backgroundColor: colors.secondary, borderColor: colors.border }]}>
               <View style={styles.fullTripHeading}>
                 <MaterialCommunityIcons name="taxi" size={18} color={colors.green800} />
-                <Text style={[styles.fullTripTitle, { color: colors.foreground }]}>Uber options</Text>
+                <Text style={[styles.fullTripTitle, { color: colors.foreground }]}>Uber to the selected stop</Text>
               </View>
               <Text style={[styles.fullTripBody, { color: colors.mutedForeground }]}>
-                Choose a stop, or start at Stop 1 and add the remaining stops in Uber.
+                Pickup is your phone location. The drive time is a Google estimate, not an Uber fare.
               </Text>
-              <View style={styles.uberStops}>
-                {legs.map((leg) => (
+              {lockedTargets.length > 1 ? (
+                <View style={styles.uberStops}>
+                  {lockedTargets.map(({ stopIndex, venue }) => (
                   <Pressable
-                    key={leg.key}
+                    key={`${stopIndex}-${venue.id}`}
                     accessibilityRole="button"
-                    accessibilityLabel={`Uber to stop ${leg.stopNumber}`}
-                    onPress={() => openUberForLeg(leg)}
-                    style={[styles.uberStopButton, { backgroundColor: colors.card, borderColor: colors.border }]}
+                    accessibilityState={{ selected: selectedUberStopIndex === stopIndex }}
+                    accessibilityLabel={`Set Uber destination to locked Stop ${stopIndex + 1}, ${venue.name}`}
+                    testID={`planner-route-uber-target-select-${stopIndex + 1}`}
+                    onPress={() => onSelectUberStop(stopIndex)}
+                    style={[
+                      styles.uberStopButton,
+                      {
+                        backgroundColor: selectedUberStopIndex === stopIndex ? colors.honey : colors.card,
+                        borderColor: selectedUberStopIndex === stopIndex ? colors.goldLine : colors.border,
+                      },
+                    ]}
                   >
-                    <Text style={[styles.uberStopText, { color: colors.green800 }]}>Stop {leg.stopNumber}</Text>
+                    <Text style={[styles.uberStopText, { color: selectedUberStopIndex === stopIndex ? colors.honeyInk : colors.green800 }]}>
+                      Stop {stopIndex + 1}
+                    </Text>
                   </Pressable>
-                ))}
-              </View>
-              {plan.length > 1 ? (
+                  ))}
+                </View>
+              ) : null}
+              <Text style={[styles.fullTripTitle, { color: colors.foreground, marginTop: 11 }]}>
+                {uberTarget ? `Stop ${selectedUberStopIndex + 1} · ${uberTarget.name}` : 'No Planner destination'}
+              </Text>
+              <Text style={[styles.fullTripBody, { color: colors.mutedForeground }]}>
+                {targetEstimate
+                  ? targetEstimate.state === 'loading'
+                    ? 'Checking drive time from your phone location…'
+                    : targetEstimate.state === 'location-unavailable'
+                      ? 'Allow phone location to calculate a drive estimate.'
+                      : targetEstimate.state === 'ready' && targetEstimate.minutes != null
+                        ? `About ${targetEstimate.minutes} min drive from your phone location.`
+                        : 'Drive estimate unavailable; Uber will still open at this exact destination.'
+                  : phoneOrigin
+                    ? 'Opening View Route checks the drive estimate from your phone location.'
+                    : 'Phone location is unavailable. Enable it to see the pickup-to-venue estimate.'}
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={uberTarget ? `Open Uber to ${uberTarget.name} from the phone location` : 'Uber destination unavailable'}
+                testID="planner-route-uber-target"
+                disabled={!uberTarget}
+                onPress={openUberForTarget}
+                style={[
+                  styles.fullTripButton,
+                  { backgroundColor: colors.green900 },
+                  !uberTarget && { opacity: 0.5 },
+                ]}
+              >
+                <MaterialCommunityIcons name="taxi" size={17} color={colors.primaryForeground} />
+                <Text style={[styles.fullTripButtonText, { color: colors.primaryForeground }]}>Open Uber to this stop</Text>
+                <Ionicons name="arrow-forward" size={15} color={colors.primaryForeground} />
+              </Pressable>
+              {uberTarget && !phoneOrigin ? (
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="Open Uber for the full multi-stop trip"
-                  testID="planner-route-uber-full-trip"
-                  onPress={openFullTrip}
-                  style={[styles.fullTripButton, { backgroundColor: colors.green900 }]}
+                  accessibilityLabel="Open phone location settings"
+                  onPress={() => void Linking.openSettings().catch(() => {})}
+                  style={[styles.fullTripButton, { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border }]}
                 >
-                  <MaterialCommunityIcons name="taxi" size={17} color={colors.primaryForeground} />
-                  <Text style={[styles.fullTripButtonText, { color: colors.primaryForeground }]}>Full multi-stop trip</Text>
-                  <Ionicons name="arrow-forward" size={15} color={colors.primaryForeground} />
+                  <Ionicons name="location-outline" size={16} color={colors.green800} />
+                  <Text style={[styles.fullTripButtonText, { color: colors.green800 }]}>Enable phone location</Text>
                 </Pressable>
               ) : null}
             </View>

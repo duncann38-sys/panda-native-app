@@ -60,6 +60,7 @@ export function plannerLocationRequestUrl(
   apiBase: string,
   options: {
     input?: string;
+    geocode?: boolean;
     placeId?: string;
     sessionToken?: string;
     coordinates?: PlannerLocationCoordinates | null;
@@ -67,6 +68,7 @@ export function plannerLocationRequestUrl(
 ) {
   const url = new URL(`${apiBase.replace(/\/+$/, '')}/api/partner/planner-location`);
   if (options.input?.trim()) url.searchParams.set('input', options.input.trim());
+  if (options.geocode && options.input?.trim()) url.searchParams.set('geocode', '1');
   if (options.placeId?.trim()) url.searchParams.set('placeId', options.placeId.trim());
   if (options.sessionToken?.trim()) url.searchParams.set('sessionToken', options.sessionToken.trim());
   const coordinates = options.coordinates;

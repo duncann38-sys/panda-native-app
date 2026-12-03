@@ -17,10 +17,14 @@ const plannerComponent = await readFile(
   new URL('../components/PandaPlannerSheet.tsx', import.meta.url),
   'utf8',
 );
+const routeComponent = await readFile(
+  new URL('../components/PlannerRouteCard.tsx', import.meta.url),
+  'utf8',
+);
 
-test('Uber route uses the current location and first Planner venue coordinates', () => {
+test('Uber route uses phone coordinates and the chosen Planner destination coordinates', () => {
   const link = buildPlannerUberLink(
-    { name: 'First stop', fullAddress: '10 Example Street, London', latitude: 51.501, longitude: -0.141 },
+    { name: 'Locked Stop 2', fullAddress: '10 Example Street, London', latitude: 51.501, longitude: -0.141 },
     { latitude: 51.492, longitude: -0.157 },
   );
   const url = new URL(link);
@@ -32,7 +36,7 @@ test('Uber route uses the current location and first Planner venue coordinates',
   assert.equal(url.searchParams.get('pickup[longitude]'), '-0.157');
   assert.equal(url.searchParams.get('dropoff[latitude]'), '51.501');
   assert.equal(url.searchParams.get('dropoff[longitude]'), '-0.141');
-  assert.equal(url.searchParams.get('dropoff[nickname]'), 'First stop');
+  assert.equal(url.searchParams.get('dropoff[nickname]'), 'Locked Stop 2');
 });
 
 test('Uber route falls back to the venue address and leaves pickup to Uber', () => {
@@ -47,10 +51,11 @@ test('Uber route rejects a destination with no usable coordinates or address', (
   assert.equal(buildPlannerUberLink({ name: 'First stop' }), null);
 });
 
-test('Planner taxi action sends the first stop to Uber', () => {
+test('Planner taxi action targets the locked stop or Stop 1 from phone GPS', () => {
   assert.match(plannerComponent, /View route/);
-  assert.match(plannerComponent, /const firstStop = displayPlanSlots\[0\]/);
-  assert.match(plannerComponent, /buildPlannerUberLink\(firstStop, locationOriginCoordinates\)/);
-  assert.match(plannerComponent, /onPress=\{\(\) => void openFirstStopInUber\(\)\}/);
-  assert.match(plannerComponent, /Opens Uber with the first venue as your destination/);
+  assert.match(plannerComponent, /const uberTargetVenue = lockedStops\[effectiveUberStopIndex\]/);
+  assert.match(plannerComponent, /buildPlannerUberLink\(uberTargetVenue, phoneCoordinates\)/);
+  assert.match(plannerComponent, /setUberTargetStopIndex\(index\)/);
+  assert.match(plannerComponent, /phoneOrigin=\{phoneCoordinates\}/);
+  assert.match(routeComponent, /testID="planner-route-uber-target"/);
 });
