@@ -68,7 +68,7 @@ export function plannerLiveSearchQueries(
       : [
           `${pricePrefix}fine dining restaurants`,
           `${pricePrefix}cocktail bars, wine bars and hotel bars`,
-          `${pricePrefix}late-night bars, pubs and members clubs`,
+          `${pricePrefix}nightclubs, swanky bars, exclusive bars and members clubs open until 3am`,
         ];
   const area = plannerLocationQuery(location);
   return queries.map((query) => `${query}${area ? ` in ${area}` : ''}`.slice(0, 160));
@@ -137,7 +137,7 @@ export function plannerVenueMatchesStop(
   const isDining = venue.category === 'Restaurant' || venue.category === 'Pub'
     || /\b(?:restaurant|pub|gastropub)\b/.test(text);
   const venueType = `${venue.type} ${venue.feature}`.toLowerCase();
-  const explicitDrinkType = /\b(?:pub|bar|wine bar|cocktail bar|lounge|tavern|brewery|taproom)\b/.test(venueType);
+  const explicitDrinkType = /\b(?:pub|bar|wine bar|cocktail bar|lounge|night ?club|members'? club|tavern|brewery|taproom)\b/.test(venueType);
   const restaurantType = /\b(?:tapas|restaurant|brasserie|bistro|pizzeria|steakhouse)\b/.test(venueType);
   const isDrinkVenue = explicitDrinkType && !restaurantType;
   const hasSitDownBreakfastType = /\b(?:restaurant|cafe|brunch|bistro)\b/.test(venueType);
@@ -165,7 +165,8 @@ export function plannerVenueMatchesStop(
   if (mode === 'night' && label === 'Dinner') return serviceFacts.servesDinner !== false && isDining;
   if (mode === 'night' && label === 'Drinks') return isDrinkVenue;
   if (mode === 'night' && label === 'Late night') {
-    return isDrinkVenue && (tags.has('Nightlife') || tags.has('Drinks') || tags.has('Bar') || tags.has('Pubs'));
+    const nightlifeType = /\b(?:night ?club|members'? club|late[- ]?night)\b/.test(venueType);
+    return isDrinkVenue && (nightlifeType || tags.has('Nightlife') || tags.has('Drinks') || tags.has('Bar') || tags.has('Pubs'));
   }
   return false;
 }
