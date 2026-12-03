@@ -53,19 +53,18 @@ test('simple list keeps its tap/save controls; full card keeps clock, gallery an
   assert.match(card,/const travelDistanceLabel = \[venue\.distance, venue\.walkingTime\]/);
   assert.doesNotMatch(card,/\$\{venue\.distance\}\s*·\s*\$\{venue\.walkingTime\}/);
 });
-test('Planner reuses Discovery results and supplements only missing stops',async()=>{
+test('Planner reuses local results and progressively supplements them from Planner Places',async()=>{
   const planner = await readFile(new URL('../components/PandaPlannerSheet.tsx',import.meta.url),'utf8');
   assert.match(planner,/plannerCandidateFactsFromDiscovery/);
   assert.match(planner,/const needsSupplementalSearch = !restoredPlan/);
-  assert.match(planner,/plannerLiveSearchQueries\(mode, locationQuery, morningOption, price\)/);
   assert.match(planner,/mergePlannerVenueSources\(locationQuery \? \[\] : liveVenues, remoteCandidates\)/);
-  assert.match(planner,/plannerSearchRequestBody/);
-  assert.match(planner,/fetchPlannerSearchQueries/);
+  assert.match(planner,/plannerSearchRequestUrl\(PANDA_RUNTIME_API/);
+  assert.match(planner,/setRemoteCandidates\(combinedCandidates\)/);
+  assert.match(planner,/Promise\.all\(routeLegs\.map\(async \(leg\)/);
   assert.match(planner,/plannerVenueMatchesArea/);
-  assert.match(planner,/Checking Discovery and nearby places/);
+  assert.match(planner,/Finding \$\{searchStage === 'wide' \? 'more ' : ''\}Planner venues/);
   assert.match(planner,/Live Google Places results/);
-  assert.doesNotMatch(planner,/discoveryMode: 'indexed-feed'/);
-  assert.doesNotMatch(planner,/openByStop|plannerVenueOpenForSlot/);
+  assert.doesNotMatch(planner,/filterPlannerCandidatesByPrice|discoveryMode: 'indexed-feed'/);
   assert.match(planner,/plannerVenueMatchesStop\(venue, mode, label, morningOption, candidateFacts\[venue\.id\]\)/);
   assert.match(planner,/firstDistance - secondDistance \|\| comparePlannerVenues\(first, second\)/);
   assert.doesNotMatch(planner,/Stored lookup unavailable|stored ID index/i);
@@ -80,6 +79,6 @@ test('Planner sheet keeps a polished visible handle and compact actions on sage'
   assert.match(planner,/styles\.plannerReserveButton/);
   assert.match(planner,/height: 44/);
   assert.match(planner,/width: 30/);
-  assert.match(planner,/height: 28, marginTop: 0, minHeight: 28/);
+  assert.match(planner,/pullHandleText: \{[\s\S]*?fontSize: 7,[\s\S]*?marginTop: 0,/);
   assert.doesNotMatch(planner,/Animated\.loop|pullHint/);
 });

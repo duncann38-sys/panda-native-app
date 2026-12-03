@@ -32,43 +32,30 @@ export function plannerLiveSearchQueries(
   mode: PlannerRuleMode,
   location: string,
   morningOption: PlannerMorningOption = 'on-the-go',
-  price = '££',
+  _price = '££',
 ) {
-  const pricePrefix = price === '£££' ? 'luxury ' : price === '£' ? 'affordable ' : '';
   const queries = mode === 'morning'
     ? morningOption === 'on-the-go'
-      ? price === '£££'
-        ? [
-            'luxury hotel coffee lounges and lobby cafes',
-            'five-star hotel cafes, patisseries and bakeries',
-            'upscale independent coffee shops',
-          ]
-        : [
-            `${pricePrefix}coffee shops and cafes`,
-            `${pricePrefix}bakeries and grab-and-go breakfast sandwiches`,
-            `${pricePrefix}Starbucks, Pret and Black Sheep Coffee`,
-          ]
-      : price === '£££'
-        ? [
-            'luxury hotel breakfast restaurants',
-            'five-star hotel breakfast and brunch',
-            'upscale sit-down breakfast cafes',
-          ]
-        : [
-            `${pricePrefix}sit-down breakfast cafes serving breakfast`,
-            `${pricePrefix}breakfast restaurants and brunch restaurants`,
-            `${pricePrefix}independent cafes serving a full breakfast`,
-          ]
-    : mode === 'lunch'
       ? [
-          `${pricePrefix}restaurants serving lunch`,
-          `${pricePrefix}pubs, bars and wine bars for afternoon drinks`,
-          `${pricePrefix}cafes and restaurants serving lunch`,
+          'coffee shops and cafes',
+          'bakeries and grab-and-go breakfast sandwiches',
+          'Starbucks, Pret and Black Sheep Coffee',
         ]
       : [
-          `${pricePrefix}fine dining restaurants`,
-          `${pricePrefix}cocktail bars, wine bars and hotel bars`,
-          `${pricePrefix}nightclubs, swanky bars, exclusive bars and members clubs`,
+          'sit-down breakfast cafes serving breakfast',
+          'breakfast restaurants and brunch restaurants',
+          'independent cafes serving a full breakfast',
+        ]
+    : mode === 'lunch'
+      ? [
+          'restaurants serving lunch',
+          'pubs, bars and wine bars for afternoon drinks',
+          'cafes and restaurants serving lunch',
+        ]
+      : [
+          'restaurants serving dinner',
+          'cocktail bars, wine bars and hotel bars',
+          'nightclubs, late bars, swanky bars, exclusive bars and members clubs',
         ];
   const area = plannerLocationQuery(location);
   return queries.map((query) => `${query}${area ? ` in ${area}` : ''}`.slice(0, 160));
@@ -143,7 +130,8 @@ export function plannerVenueMatchesStop(
   const hasSitDownBreakfastType = /\b(?:restaurant|cafe|brunch|bistro)\b/.test(venueType);
   const quickServiceVenue = /\b(?:sandwich|meal takeaway|takeaway|fast food|fast casual|food truck|food cart|deli|bakery|coffee shop)\b/.test(text)
     || /\b(?:pret|starbucks|black sheep coffee)\b/.test(text);
-  const servesBreakfast = serviceFacts.servesBreakfast === true || serviceFacts.servesBrunch === true;
+  const servesBreakfast = serviceFacts.servesBreakfast === true || serviceFacts.servesBrunch === true
+    || tags.has('Breakfast') || tags.has('Brunch');
   const quickBreakfast = /\b(?:coffee|caf[eé]|bakery|bakeries|breakfast|sandwich|food truck|food cart|meal takeaway|fast food|deli)\b/.test(text);
   const lunchVenue = isDining
     || /\b(?:fast casual|sandwich|meal takeaway|food court|food truck|deli|caf[eé]|restaurant)\b/.test(text);
@@ -165,8 +153,8 @@ export function plannerVenueMatchesStop(
   if (mode === 'night' && label === 'Dinner') return serviceFacts.servesDinner !== false && isDining;
   if (mode === 'night' && label === 'Drinks') return isDrinkVenue;
   if (mode === 'night' && label === 'Late night') {
-    const nightlifeType = /\b(?:night ?club|members'? club|late[- ]?night)\b/.test(venueType);
-    return isDrinkVenue && (nightlifeType || tags.has('Nightlife') || tags.has('Drinks') || tags.has('Bar') || tags.has('Pubs'));
+    const nightlifeType = /\b(?:night ?club|members'? club|late[- ]?night|late bar|disco|dance club)\b/.test(venueType);
+    return isDrinkVenue && (nightlifeType || tags.has('Nightlife'));
   }
   return false;
 }
@@ -180,12 +168,16 @@ export function plannerPriceLevel(value: unknown) {
   return Number.isFinite(numeric) ? Math.max(0, Math.min(4, Math.round(numeric))) : 0;
 }
 
-/** A selected price button means that exact listed Google price tier. */
-export function plannerVenueWithinBudget(venue: Pick<Venue, 'price'>, selectedPrice: string) {
+/** Retained for non-Planner callers; Planner searches never apply this budget filter. */
+export function plannerVenueWithinBudget(venue: Venue, budget: string) {
+  const maximum = budget === '£' ? 1 : budget === '££' ? 2 : budget === '£££' ? 3 : 0;
   const level = plannerPriceLevel(venue.price);
-  const selectedLevel = plannerPriceLevel(selectedPrice);
-  if (selectedLevel < 1 || selectedLevel > 3) return false;
-  return selectedLevel === 3 ? level === 3 || level === 4 : level === selectedLevel;
+  return level > 0 && level <= maximum;
+}
+
+/** Retained for non-Planner callers; Planner uses every returned price level. */
+export function filterPlannerCandidatesByPrice<T extends Venue>(venues: T[], budget: string) {
+  return venues.filter((venue) => plannerVenueWithinBudget(venue, budget));
 }
 
 export function plannerDistanceMeters(
@@ -207,14 +199,6 @@ export function plannerDistanceMeters(
   const haversine = Math.sin(latitudeDelta / 2) ** 2
     + Math.cos(originLatitude) * Math.cos(destinationLatitude) * Math.sin(longitudeDelta / 2) ** 2;
   return 6_371_000 * 2 * Math.atan2(Math.sqrt(haversine), Math.sqrt(1 - haversine));
-}
-
-/** Apply the exact selected tier before Planner trims the candidate pool. */
-export function filterPlannerCandidatesByPrice<T extends Pick<Venue, 'price'>>(
-  venues: T[],
-  selectedPrice: string,
-): T[] {
-  return venues.filter((venue) => plannerVenueWithinBudget(venue, selectedPrice));
 }
 
 export function comparePlannerVenues(first: Venue, second: Venue) {
