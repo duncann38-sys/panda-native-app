@@ -78,6 +78,7 @@ export function VenueGallery({
   const insets = useSafeAreaInsets();
   const colors = useColors();
   const { cardColors, fonts } = useVenueCardDesign('light');
+  const photoSignature = useMemo(() => photos.map(photo => photo.uri).join('|'), [photos]);
   const [transitionState, setTransitionState] = useState(() =>
     createGalleryTransition(photos.length ? clampGalleryIndex(initialIndex, photos.length) : null));
   const transitionRef = useRef(transitionState);
@@ -85,6 +86,7 @@ export function VenueGallery({
   const [loadedIndex, setLoadedIndex] = useState<number | null>(null);
   const [failedIndex, setFailedIndex] = useState<number | null>(null);
   const [retryKeys, setRetryKeys] = useState<[number, number]>([0, 0]);
+  const prefetchedPhotoUris = useRef(new Set<string>());
   const swipeStartIndex = useRef<number | null>(null);
   const requestedSwipeTarget = useRef<number | null>(null);
   const [expanded, setExpanded] = useState(visible);
@@ -109,6 +111,10 @@ export function VenueGallery({
     && loadedIndex !== activeIndex
     && failedIndex !== activeIndex
   ));
+
+  useEffect(() => {
+    prefetchedPhotoUris.current.clear();
+  }, [photoSignature]);
 
   useEffect(() => {
     expandProgress.value = withTiming(visible ? 1 : 0, { duration: visible ? 260 : 220 }, (finished) => {
@@ -151,6 +157,19 @@ export function VenueGallery({
     }
   }, [photos.length, updateTransition]);
 
+  const preloadAdjacentPhotos = (photoIndex: number) => {
+    for (const adjacentIndex of [photoIndex - 1, photoIndex + 1]) {
+      const photo = photos[adjacentIndex];
+      if (!photo) continue;
+      const uri = photoUriAtSize(photo.uri, 1200);
+      if (prefetchedPhotoUris.current.has(uri)) continue;
+      prefetchedPhotoUris.current.add(uri);
+      void Image.prefetch(uri, 'memory').then((loaded) => {
+        if (!loaded) prefetchedPhotoUris.current.delete(uri);
+      }).catch(() => prefetchedPhotoUris.current.delete(uri));
+    }
+  };
+
   const retryPhoto = () => {
     if (failedIndex === null) return;
     const currentlyVisible = visibleGalleryPhotoIndex(transitionRef.current);
@@ -175,6 +194,7 @@ export function VenueGallery({
   const handleImageLoad = (slot: 0 | 1, photoIndex: number, requestId: number) => {
     const current = transitionRef.current;
     if (current.photoIndexes[slot] !== photoIndex || current.requestIds[slot] !== requestId) return;
+    preloadAdjacentPhotos(photoIndex);
     if (current.pendingSlot === slot) {
       const updated = completeGalleryPhotoLoad(current, slot, photoIndex, requestId);
       if (updated === current) return;
@@ -531,7 +551,7 @@ function AnimatedGalleryPhoto({
         testID={testID}
         source={{ uri }}
         contentFit={contentFit}
-        cachePolicy="none"
+        cachePolicy="memory"
         priority="high"
         transition={visible ? 140 : 0}
         accessibilityLabel={accessibilityLabel}

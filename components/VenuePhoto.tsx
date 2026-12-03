@@ -72,6 +72,7 @@ export function VenuePhoto({
   maxDimension = 900,
   photoBackgroundColor,
   photoVisibilitySurface,
+  prefetchAdjacentPhotos = false,
 }: {
   venueId: string;
   venueName: string;
@@ -83,6 +84,7 @@ export function VenuePhoto({
   maxDimension?: number;
   photoBackgroundColor?: string;
   photoVisibilitySurface?: VenuePhotoVisibilitySurface;
+  prefetchAdjacentPhotos?: boolean;
 }) {
   const colors = useColors();
   const photos = venuePhotosFor(venue ?? venueId, preferDirectPhotoNames, maxDimension);
@@ -129,6 +131,7 @@ export function VenuePhoto({
         height={height}
         backgroundColor={photoBackground}
         transition={preferDirectPhotoNames ? 0 : transition}
+        prefetchAdjacentPhotos={prefetchAdjacentPhotos}
       />
     );
   }

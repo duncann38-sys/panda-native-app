@@ -683,7 +683,14 @@ export function PandaPlannerSheet({
                         style={[styles.venueCard, { backgroundColor: colors.card, borderColor: colors.border }]}
                       >
                         <View style={styles.photo}>
-                          <VenuePhoto venue={venue} venueId={venue.id} venueName={venue.name} height={88} />
+                          <VenuePhoto
+                            venue={venue}
+                            venueId={venue.id}
+                            venueName={venue.name}
+                            height={88}
+                            maxDimension={400}
+                            prefetchAdjacentPhotos
+                          />
                         </View>
                         <View style={styles.venueCopy}>
                           <Text numberOfLines={1} style={[styles.venueName, { color: colors.foreground }]}>

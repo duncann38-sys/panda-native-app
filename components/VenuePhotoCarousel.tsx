@@ -31,6 +31,7 @@ function PhotoLayer({
   visible,
   backgroundColor,
   transition,
+  cachePolicy,
   onLoad,
   onError,
 }: {
@@ -41,6 +42,7 @@ function PhotoLayer({
   visible: boolean;
   backgroundColor: string;
   transition: number;
+  cachePolicy: 'none' | 'memory';
   onLoad: () => void;
   onError: (event: unknown) => void;
 }) {
@@ -58,7 +60,7 @@ function PhotoLayer({
     >
       <Image
         source={{ uri }}
-        cachePolicy="none"
+        cachePolicy={cachePolicy}
         priority="high"
         contentFit="cover"
         transition={0}
@@ -79,6 +81,7 @@ export function VenuePhotoCarousel({
   height,
   backgroundColor,
   transition = 180,
+  prefetchAdjacentPhotos = false,
 }: {
   venueId: string;
   venueName: string;
@@ -86,6 +89,7 @@ export function VenuePhotoCarousel({
   height: number;
   backgroundColor: string;
   transition?: number;
+  prefetchAdjacentPhotos?: boolean;
 }) {
   const photoSignature = useMemo(() => photos.map(photo => photo.uri).join('|'), [photos]);
   const colors = useColors();
@@ -97,6 +101,7 @@ export function VenuePhotoCarousel({
   const [failedIndex, setFailedIndex] = useState<number | null>(null);
   const retryCounts = useRef<[number, number]>([0, 0]);
   const retryTimers = useRef<[ReturnType<typeof setTimeout> | null, ReturnType<typeof setTimeout> | null]>([null, null]);
+  const prefetchedPhotoUris = useRef(new Set<string>());
   const swipeStartIndex = useRef<number | null>(null);
   const requestedSwipeTarget = useRef<number | null>(null);
 
@@ -113,6 +118,7 @@ export function VenuePhotoCarousel({
     setRetryKeys([0, 0]);
     setFailedIndex(null);
     retryCounts.current = [0, 0];
+    prefetchedPhotoUris.current.clear();
     return () => {
       retryTimers.current.forEach(timer => timer && clearTimeout(timer));
     };
@@ -143,9 +149,22 @@ export function VenuePhotoCarousel({
     }
   }, [photos.length, updateTransition]);
 
+  const preloadAdjacentPhotos = useCallback((photoIndex: number) => {
+    if (!prefetchAdjacentPhotos) return;
+    for (const adjacentIndex of [photoIndex - 1, photoIndex + 1]) {
+      const uri = photos[adjacentIndex]?.uri;
+      if (!uri || prefetchedPhotoUris.current.has(uri)) continue;
+      prefetchedPhotoUris.current.add(uri);
+      void Image.prefetch(uri, 'memory').then((loaded) => {
+        if (!loaded) prefetchedPhotoUris.current.delete(uri);
+      }).catch(() => prefetchedPhotoUris.current.delete(uri));
+    }
+  }, [photos, prefetchAdjacentPhotos]);
+
   const handleLoad = useCallback((slot: 0 | 1, photoIndex: number, requestId: number) => {
     const current = transitionRef.current;
     if (current.photoIndexes[slot] !== photoIndex || current.requestIds[slot] !== requestId) return;
+    preloadAdjacentPhotos(photoIndex);
     retryCounts.current[slot] = 0;
     const timer = retryTimers.current[slot];
     if (timer) clearTimeout(timer);
@@ -154,7 +173,7 @@ export function VenuePhotoCarousel({
       updateTransition(completeGalleryPhotoLoad(current, slot, photoIndex, requestId));
       setFailedIndex(null);
     }
-  }, [updateTransition]);
+  }, [preloadAdjacentPhotos, updateTransition]);
 
   const handleError = useCallback((slot: 0 | 1, photoIndex: number, requestId: number, event: unknown) => {
     const current = transitionRef.current;
@@ -279,6 +298,7 @@ export function VenuePhotoCarousel({
             visible={slot === transitionState.visibleSlot}
             backgroundColor={backgroundColor}
             transition={transition}
+            cachePolicy={prefetchAdjacentPhotos ? 'memory' : 'none'}
             onLoad={() => handleLoad(slot, photoIndex, requestId)}
             onError={event => handleError(slot, photoIndex, requestId, event)}
           />

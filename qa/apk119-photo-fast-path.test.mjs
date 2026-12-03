@@ -19,12 +19,15 @@ test('live search forwards fresh Google photo names to cards and venue hero', ()
   assert.ok(venue.includes('venuePhotosFor(venue, true, 1200)'));
 });
 
-test('photo references are not persisted and image bytes remain uncached', () => {
+test('card and viewer photo bytes stay in memory while photo references stay transient', () => {
   assert.ok(discovery.includes('.map(withoutCachedGooglePhotoReferences)'));
   assert.ok(photo.includes('<VenuePhotoCarousel'));
-  assert.ok(carousel.includes('cachePolicy="none"'));
-  assert.ok(!carousel.includes('Image.prefetch'));
-  assert.ok(!carousel.includes('prefetch('));
+  assert.ok(carousel.includes("cachePolicy={prefetchAdjacentPhotos ? 'memory' : 'none'}"));
+  assert.ok(carousel.includes("Image.prefetch(uri, 'memory')"));
+  assert.ok(gallery.includes('cachePolicy="memory"'));
+  assert.ok(gallery.includes("Image.prefetch(uri, 'memory')"));
+  assert.ok(gallery.includes('photoUriAtSize(photo.uri, 1200)'));
+  assert.ok(venue.includes('cachePolicy="none"'));
   assert.ok(photo.includes('transition={preferDirectPhotoNames ? 0 : transition}'));
 });
 
@@ -46,7 +49,8 @@ test('the live venue route expands the mounted hero into the full-screen gallery
   assert.ok(venue.includes('key={venue.id}'));
   assert.ok(gallery.includes('backgroundColor: visible ? colors.photoViewerBackground : colors.green950'));
   assert.ok(gallery.includes('backgroundColor={visible ? colors.photoViewerBackground : colors.green950}'));
-  assert.ok(gallery.includes('cachePolicy="none"'));
+  assert.ok(gallery.includes('cachePolicy="memory"'));
+  assert.ok(gallery.includes("Image.prefetch(uri, 'memory')"));
   assert.ok(gallery.includes('photoUriAtSize(sourceUri, 1200)'));
   assert.ok(gallery.includes('contentFit={expanded ? \'contain\' : \'cover\'}'));
   assert.ok(gallery.includes('transitionState.photoIndexes.map'));
