@@ -241,6 +241,7 @@ export function PandaPlannerSheet({
   initialPlanIds,
   initialPlanVenues,
   initialPrice,
+  onOpenMap,
   onOpenDirections,
   onOpenVenue,
   openRequest,
@@ -250,6 +251,11 @@ export function PandaPlannerSheet({
   initialPlanIds?: string;
   initialPlanVenues?: string;
   initialPrice?: string;
+  onOpenMap: (
+    plan: Venue[],
+    mode: PlannerMode,
+    context: { price: string; location: string },
+  ) => void;
   onOpenDirections: (
     venue: Venue,
     context: { plan: Venue[]; mode: PlannerMode; price: string; location: string },
@@ -764,6 +770,19 @@ export function PandaPlannerSheet({
                 <Text style={[styles.shuffleText, { color: colors.honeyInk }]}>Panda Shuffle</Text>
               </Pressable>
               <Pressable
+                accessibilityLabel="View planner route for walking and transit"
+                accessibilityRole="button"
+                disabled={!plan.length}
+                onPress={() => {
+                  setOpen(false);
+                  onOpenMap(plan, mode, { price, location });
+                }}
+                style={[styles.mapButton, { backgroundColor: colors.green800 }, !plan.length && styles.disabledButton]}
+              >
+                <Ionicons name="map-outline" size={17} color={colors.primaryForeground} />
+                <Text style={[styles.mapText, { color: colors.primaryForeground }]}>View route</Text>
+              </Pressable>
+              <Pressable
                 accessibilityLabel={planSlots[0] ? `Get an Uber from your location to ${planSlots[0].name}` : 'Uber to the first Planner stop'}
                 accessibilityHint="Opens Uber with the first venue as your destination."
                 accessibilityRole="button"
@@ -886,10 +905,12 @@ const styles = StyleSheet.create({
   connectorLine: { height: 1, marginRight: 8, width: 19 },
   connectorText: { fontFamily: 'Inter_600SemiBold', fontSize: 9 },
   actions: { flexDirection: 'row', gap: 9, paddingTop: 9 },
-  shuffleButton: { alignItems: 'center', borderRadius: 14, flex: 1.1, flexDirection: 'row', gap: 7, justifyContent: 'center', minHeight: 48 },
-  shuffleText: { fontFamily: 'Inter_700Bold', fontSize: 12 },
-  uberButton: { alignItems: 'center', borderRadius: 14, flex: 1, flexDirection: 'row', gap: 7, justifyContent: 'center', minHeight: 48 },
-  uberText: { fontFamily: 'Inter_700Bold', fontSize: 12 },
+  shuffleButton: { alignItems: 'center', borderRadius: 14, flex: 1.1, flexDirection: 'row', gap: 5, justifyContent: 'center', minHeight: 48 },
+  shuffleText: { fontFamily: 'Inter_700Bold', fontSize: 10 },
+  mapButton: { alignItems: 'center', borderRadius: 14, flex: 1, flexDirection: 'row', gap: 5, justifyContent: 'center', minHeight: 48 },
+  mapText: { fontFamily: 'Inter_700Bold', fontSize: 10 },
+  uberButton: { alignItems: 'center', borderRadius: 14, flex: 0.78, flexDirection: 'row', gap: 5, justifyContent: 'center', minHeight: 48 },
+  uberText: { fontFamily: 'Inter_700Bold', fontSize: 11 },
   disabledButton: { opacity: 0.45 },
   pressed: { opacity: 0.8, transform: [{ scale: 0.96 }] },
 });
