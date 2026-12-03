@@ -13,6 +13,16 @@ const built = await build({
 const { PLANNER_MAX_WALK_MINUTES, plannerWalkWithinLimit } = await import(
   `data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString('base64')}`
 );
+const transitBuilt = await build({
+  entryPoints: [new URL('../utils/planner-transit-link.ts', import.meta.url).pathname],
+  bundle: true,
+  platform: 'node',
+  format: 'esm',
+  write: false,
+});
+const { buildPlannerTransitLink } = await import(
+  `data:text/javascript;base64,${Buffer.from(transitBuilt.outputFiles[0].text).toString('base64')}`
+);
 const planner = await readFile(new URL('../components/PandaPlannerSheet.tsx', import.meta.url), 'utf8');
 const map = await readFile(new URL('../app/(tabs)/map.tsx', import.meta.url), 'utf8');
 const routeSheet = await readFile(new URL('../components/PandaRouteSheet.tsx', import.meta.url), 'utf8');
@@ -32,6 +42,18 @@ test('Planner applies the limit to phone-to-stop and stop-to-stop walks only', (
   assert.match(routeSheet, /disabled=\{choice === 'walking' && walkingOverLimit\}/);
   assert.match(planner, /Walking directions/);
   assert.match(planner, /buildPlannerUberLink\(firstStop, coordinates\)/);
+  assert.match(map, /if \(!leg\.overLimit\) return null/);
+  assert.match(map, /buildPlannerTransitLink\(origin, destination\)/);
+});
+
+test('over-limit stop-to-stop walks link to transit between those stops', () => {
+  const origin = { latitude: 51.515, longitude: -0.13 };
+  const destination = { latitude: 51.49, longitude: -0.16 };
+  const link = new URL(buildPlannerTransitLink(origin, destination));
+  assert.equal(link.searchParams.get('travelmode'), 'transit');
+  assert.equal(link.searchParams.get('origin'), '51.515,-0.13');
+  assert.equal(link.searchParams.get('destination'), '51.49,-0.16');
+  assert.equal(buildPlannerTransitLink(origin, { latitude: undefined, longitude: -0.16 }), null);
 });
 
 test('Planner venue result cards hide photo dots without changing the gallery', () => {
