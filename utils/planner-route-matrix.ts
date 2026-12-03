@@ -1,0 +1,139 @@
+import type { Venue } from '@/data/venues';
+import { plannerDistanceMeters, plannerShuffleCandidate } from './planner-rules';
+
+export const PLANNER_LEG_MAX_WALK_MINUTES = 40;
+export const PLANNER_LEG_MAX_TRANSIT_MINUTES = 60;
+export const PLANNER_LEG_MAX_UBER_MINUTES = 35;
+export const PLANNER_ROUTE_MATRIX_LIMIT = 20;
+
+export type PlannerRouteMode = 'walking' | 'transit' | 'driving';
+export type PlannerRouteMeasurements = {
+  walking?: Record<string, number | null>;
+  transit?: Record<string, number | null>;
+  driving?: Record<string, number | null>;
+};
+export type PlannerLegSelection = {
+  venue: Venue | null;
+  mode: PlannerRouteMode | null;
+  durationMinutes: number | null;
+  confirmed: boolean;
+};
+
+function hasOwn(values: Record<string, number | null> | undefined, id: string) {
+  return Boolean(values && Object.prototype.hasOwnProperty.call(values, id));
+}
+
+function withinLimit(minutes: number | null | undefined, limit: number) {
+  return typeof minutes === 'number' && Number.isFinite(minutes) && minutes >= 0 && minutes <= limit;
+}
+
+/** Prefer a verified walk, then transit; use an <=35-minute drive only when neither works. */
+export function selectPlannerLegCandidate(
+  candidates: Venue[],
+  origin: Venue,
+  measurements: PlannerRouteMeasurements = {},
+  shuffle = 0,
+): PlannerLegSelection {
+  if (!candidates.length) return { venue: null, mode: null, durationMinutes: null, confirmed: true };
+
+  const nearestFirst = [...candidates].sort((first, second) =>
+    plannerDistanceMeters(origin, first) - plannerDistanceMeters(origin, second),
+  );
+  const walkingChecked = nearestFirst.every((venue) => hasOwn(measurements.walking, venue.id));
+  if (!walkingChecked) {
+    return { venue: plannerShuffleCandidate(nearestFirst, shuffle), mode: null, durationMinutes: null, confirmed: false };
+  }
+
+  const walkable = nearestFirst
+    .filter((venue) => withinLimit(measurements.walking?.[venue.id], PLANNER_LEG_MAX_WALK_MINUTES))
+    .sort((first, second) =>
+      Number(measurements.walking?.[first.id]) - Number(measurements.walking?.[second.id])
+      || plannerDistanceMeters(origin, first) - plannerDistanceMeters(origin, second),
+    );
+  if (walkable.length) {
+    const venue = plannerShuffleCandidate(walkable, shuffle);
+    return {
+      venue,
+      mode: 'walking',
+      durationMinutes: venue ? measurements.walking?.[venue.id] ?? null : null,
+      confirmed: true,
+    };
+  }
+
+  const transitChecked = nearestFirst.every((venue) => hasOwn(measurements.transit, venue.id));
+  if (!transitChecked) {
+    return { venue: plannerShuffleCandidate(nearestFirst, shuffle), mode: null, durationMinutes: null, confirmed: false };
+  }
+  const transitOptions = nearestFirst
+    .filter((venue) => withinLimit(measurements.transit?.[venue.id], PLANNER_LEG_MAX_TRANSIT_MINUTES))
+    .sort((first, second) =>
+      Number(measurements.transit?.[first.id]) - Number(measurements.transit?.[second.id])
+      || plannerDistanceMeters(origin, first) - plannerDistanceMeters(origin, second),
+    );
+  if (transitOptions.length) {
+    const venue = plannerShuffleCandidate(transitOptions, shuffle);
+    return {
+      venue,
+      mode: 'transit',
+      durationMinutes: venue ? measurements.transit?.[venue.id] ?? null : null,
+      confirmed: true,
+    };
+  }
+
+  const drivingChecked = nearestFirst.every((venue) => hasOwn(measurements.driving, venue.id));
+  if (!drivingChecked) {
+    return { venue: plannerShuffleCandidate(nearestFirst, shuffle), mode: null, durationMinutes: null, confirmed: false };
+  }
+
+  const drivable = nearestFirst
+    .filter((venue) => withinLimit(measurements.driving?.[venue.id], PLANNER_LEG_MAX_UBER_MINUTES))
+    .sort((first, second) =>
+      Number(measurements.driving?.[first.id]) - Number(measurements.driving?.[second.id])
+      || plannerDistanceMeters(origin, first) - plannerDistanceMeters(origin, second),
+    );
+  const venue = plannerShuffleCandidate(drivable, shuffle);
+  return {
+    venue,
+    mode: venue ? 'driving' : null,
+    durationMinutes: venue ? measurements.driving?.[venue.id] ?? null : null,
+    confirmed: true,
+  };
+}
+
+export async function loadPlannerRouteMatrix(
+  apiBase: string,
+  originPlaceId: string,
+  destinationPlaceIds: string[],
+  mode: PlannerRouteMode,
+  signal: AbortSignal,
+  request: typeof fetch = fetch,
+): Promise<Record<string, number | null>> {
+  const destinationIds = [...new Set(destinationPlaceIds)].slice(0, PLANNER_ROUTE_MATRIX_LIMIT);
+  if (!/^ChI[\w-]+$/.test(originPlaceId)
+    || !destinationIds.length
+    || destinationIds.some((id) => !/^ChI[\w-]+$/.test(id))) {
+    throw new Error('Valid Google Place IDs are required for Planner routes.');
+  }
+
+  const url = new URL(`${apiBase.replace(/\/+$/, '')}/api/partner/planner-routes`);
+  url.searchParams.set('originPlaceId', originPlaceId);
+  url.searchParams.set('destinationPlaceIds', destinationIds.join(','));
+  url.searchParams.set('mode', mode === 'walking' ? 'walk' : mode === 'transit' ? 'transit' : 'drive');
+  const response = await request(url.toString(), {
+    signal,
+    headers: { Accept: 'application/json' },
+  });
+  if (!response.ok) throw new Error('Planner route options are unavailable.');
+  const payload = await response.json() as {
+    routes?: Array<{ destinationId?: string; durationMinutes?: number | null }>;
+  };
+  if (!Array.isArray(payload.routes)) throw new Error('Planner route response is invalid.');
+  const routesById = new Map(payload.routes.map((route) => [route.destinationId, route.durationMinutes]));
+  return Object.fromEntries(destinationIds.map((id) => {
+    const duration = routesById.get(id);
+    return [
+      id,
+      typeof duration === 'number' && Number.isFinite(duration) && duration >= 0 ? duration : null,
+    ];
+  }));
+}
