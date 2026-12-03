@@ -676,6 +676,7 @@ export function PandaPlannerSheet({
                             height={88}
                             maxDimension={400}
                             prefetchAdjacentPhotos
+                            showPagination={false}
                           />
                         </View>
                         <View style={styles.venueCopy}>
