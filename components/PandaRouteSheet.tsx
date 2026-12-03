@@ -44,6 +44,8 @@ type Props = {
   venue: Venue;
   transitRoute: TransitRouteContext | null;
   walkingRoute: { distanceMeters: number; durationMinutes: number; steps?: WalkingStep[] } | null;
+  walkingLimitMinutes?: number;
+  walkingLimitExceeded?: boolean;
   mode: 'walking' | 'transit';
   onModeChange: (mode: 'walking' | 'transit') => void;
   onClose: () => void;
@@ -132,6 +134,8 @@ export default function PandaRouteSheet({
   venue,
   transitRoute,
   walkingRoute,
+  walkingLimitMinutes,
+  walkingLimitExceeded: inheritedWalkingLimitExceeded,
   mode,
   onModeChange,
   onClose,
@@ -158,12 +162,19 @@ export default function PandaRouteSheet({
   const [stepsExpanded, setStepsExpanded] = useState(false);
   const [now, setNow] = useState(Date.now());
   const showingTransit = mode === 'transit' && (transitAvailable || !!transitRoute);
+  const walkingOverLimit = inheritedWalkingLimitExceeded
+    ?? (walkingLimitMinutes != null
+      && walkingRoute != null
+      && walkingRoute.durationMinutes > walkingLimitMinutes);
   useEffect(() => {
     if (!showingTransit) return;
     setNow(Date.now());
     const timer = setInterval(() => setNow(Date.now()), 15_000);
     return () => clearInterval(timer);
   }, [showingTransit]);
+  useEffect(() => {
+    if (walkingOverLimit && mode === 'walking' && transitAvailable) onModeChange('transit');
+  }, [walkingOverLimit, mode, transitAvailable, onModeChange]);
   const hasSteps = !!transitRoute?.steps.length;
   const walkingSteps = walkingRoute?.steps ?? [];
   const hasWalkingSteps = walkingSteps.length > 0;
@@ -174,13 +185,21 @@ export default function PandaRouteSheet({
     ?? transitRoute?.steps.find((step) => step.liveUpdatedAt)?.liveUpdatedAt
     ?? null;
   const formattedUpdatedAt = localDateTime(transitUpdatedAt);
-  const walkTime = walkingRoute ? minutes(walkingRoute.durationMinutes) : venue.walkingTime || null;
-  const walkDistance = walkingRoute ? distance(walkingRoute.distanceMeters) : venue.distance || null;
+  const walkTime = walkingOverLimit
+    ? `Over ${walkingLimitMinutes}-minute limit`
+    : walkingRoute ? minutes(walkingRoute.durationMinutes) : venue.walkingTime || null;
+  const walkDistance = walkingOverLimit
+    ? null
+    : walkingRoute ? distance(walkingRoute.distanceMeters) : venue.distance || null;
   const transitTime = minutes(transitRoute?.durationMinutes);
   const transitDistance = distance(transitRoute?.distanceMeters);
   const summaryTime = showingTransit ? transitTime : walkTime;
   const summaryDistance = showingTransit ? transitDistance : walkDistance;
-  const routeStatus = showingTransit
+  const routeStatus = walkingOverLimit
+    ? transitAvailable
+      ? `This Planner walk exceeds ${walkingLimitMinutes} minutes. Transit is selected; Uber is available in Planner.`
+      : `This Planner walk exceeds ${walkingLimitMinutes} minutes. Return to Planner for Uber.`
+    : showingTransit
     ? !transitRoute
       ? transitRefreshing
         ? 'Checking for available transit connections.'
@@ -234,11 +253,19 @@ export default function PandaRouteSheet({
               <Pressable
                 key={choice}
                 accessibilityRole="tab"
-                accessibilityState={{ selected }}
+                accessibilityState={{
+                  selected,
+                  disabled: choice === 'walking' && walkingOverLimit,
+                }}
                 accessibilityLabel={`${choice === 'walking' ? 'Walking' : 'Public transport'} directions`}
                 testID={`route-mode-${choice}`}
+                disabled={choice === 'walking' && walkingOverLimit}
                 onPress={() => onModeChange(choice)}
-                style={[styles.modeButton, selected && { backgroundColor: colors.green800 }]}
+                style={[
+                  styles.modeButton,
+                  selected && { backgroundColor: colors.green800 },
+                  choice === 'walking' && walkingOverLimit && styles.disabledModeButton,
+                ]}
               >
                 <Ionicons
                   name={choice === 'walking' ? 'walk-outline' : 'train-outline'}
@@ -260,7 +287,11 @@ export default function PandaRouteSheet({
         </View>
         <View style={styles.overviewCopy}>
           <Text style={[styles.overviewLabel, { color: colors.mutedForeground }]}>
-            {showingTransit ? 'QUICKEST TRANSIT ROUTE' : walkingRoute ? 'WALKING ROUTE' : 'WALKING ESTIMATE'}
+            {showingTransit
+              ? 'QUICKEST TRANSIT ROUTE'
+              : walkingOverLimit
+                ? 'WALKING OVER LIMIT'
+                : walkingRoute ? 'WALKING ROUTE' : 'WALKING ESTIMATE'}
           </Text>
           <Text style={[styles.overviewValue, { color: colors.foreground }]}>
             {summaryTime ?? (showingTransit ? transitRefreshing ? 'Finding fastest route…' : 'Transit time unavailable' : 'Time unavailable')}
@@ -614,6 +645,7 @@ const styles = StyleSheet.create({
   closeButton: { width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   modes: { flexDirection: 'row', borderRadius: 14, padding: 4, marginBottom: 13 },
   modeButton: { flex: 1, minHeight: 38, borderRadius: 11, flexDirection: 'row', gap: 7, alignItems: 'center', justifyContent: 'center' },
+  disabledModeButton: { opacity: 0.5 },
   modeText: { fontSize: 13, fontWeight: '700' },
   overview: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: 15, marginBottom: 14 },
   overviewIcon: { width: 39, height: 39, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
