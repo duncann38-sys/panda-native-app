@@ -68,7 +68,7 @@ export function plannerLiveSearchQueries(
       : [
           `${pricePrefix}fine dining restaurants`,
           `${pricePrefix}cocktail bars, wine bars and hotel bars`,
-          `${pricePrefix}nightclubs, swanky bars, exclusive bars and members clubs open until 3am`,
+          `${pricePrefix}nightclubs, swanky bars, exclusive bars and members clubs`,
         ];
   const area = plannerLocationQuery(location);
   return queries.map((query) => `${query}${area ? ` in ${area}` : ''}`.slice(0, 160));

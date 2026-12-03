@@ -65,8 +65,8 @@ test('Planner reuses Discovery results and supplements only missing stops',async
   assert.match(planner,/Checking Discovery and nearby places/);
   assert.match(planner,/Live Google Places results/);
   assert.doesNotMatch(planner,/discoveryMode: 'indexed-feed'/);
-  assert.match(planner,/plannerVenueOpenForSlot\(candidate, mode, stop\.label, morningOption\)/);
-  assert.match(planner,/plannerVenueMatchesStop\(venue, mode, stop\.label, morningOption, facts\)/);
+  assert.doesNotMatch(planner,/openByStop|plannerVenueOpenForSlot/);
+  assert.match(planner,/plannerVenueMatchesStop\(venue, mode, label, morningOption, candidateFacts\[venue\.id\]\)/);
   assert.match(planner,/firstDistance - secondDistance \|\| comparePlannerVenues\(first, second\)/);
   assert.doesNotMatch(planner,/Stored lookup unavailable|stored ID index/i);
 });

@@ -127,8 +127,8 @@ test('Planner starts with Discovery results and supplements only missing stops',
   assert.match(plannerSource, /Boolean\(locationQuery\) \|\| localPlan\.some\(\(venue\) => !venue\)/);
 });
 
-test('Planner shows descending price buttons and migrates the retired four-pound choice', () => {
-  assert.match(plannerSource, /const PRICE_OPTIONS = \['£££', '££', '£'\]/);
+test('Planner shows ascending price buttons and migrates the retired four-pound choice', () => {
+  assert.match(plannerSource, /const PRICE_OPTIONS = \['£', '££', '£££'\]/);
   assert.match(plannerSource, /if \(value === '££££'\) return '£££'/);
 });
 
@@ -136,5 +136,5 @@ test('Morning exposes the automatic On the go and Proper brekkie choices', () =>
   assert.match(plannerSource, /testID=\{`planner-morning-\$\{option\.value\}`\}/);
   assert.match(plannerSource, /setMorningOption\(getDefaultPlannerMorningOption\(\)\)/);
   assert.match(plannerSource, /servesBreakfast: candidate\.servesBreakfast/);
-  assert.match(plannerSource, /plannerVenueOpenForSlot\(candidate, mode, stop\.label, morningOption\)/);
+  assert.doesNotMatch(plannerSource, /openByStop|plannerVenueOpenForSlot/);
 });

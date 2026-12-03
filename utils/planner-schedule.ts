@@ -169,11 +169,11 @@ export function plannerSlotTimeLabel(
   label: string,
   _morningOption: PlannerMorningOption = 'on-the-go',
 ) {
-  if (mode === 'morning') return 'Open now';
+  if (mode === 'morning') return 'Morning';
   const times: Record<PlannerRuleMode, Record<string, string>> = {
     morning: {},
     lunch: { Lunch: '1:00 PM', Drinks: '1:30 PM' },
-    night: { Dinner: '7:30 PM', Drinks: '9:30 PM', 'Late night': '10:30 PM, 12:30 AM and open until 3:00 AM' },
+    night: { Dinner: '7:30 PM', Drinks: '9:30 PM', 'Late night': 'Late night' },
   };
   return times[mode][label] || 'Planned opening time';
 }

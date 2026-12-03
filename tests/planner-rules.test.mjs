@@ -58,7 +58,8 @@ test('Morning, lunch and night searches target distinct venue roles in the chose
   assert.match(luxuryBreakfast.join(' '), /luxury hotel breakfast restaurants.*five-star hotel breakfast and brunch.*upscale sit-down breakfast cafes.*in chelsea/i);
   const luxuryLunch = plannerLiveSearchQueries('lunch', 'Chelsea', 'on-the-go', '£££');
   assert.match(luxuryLunch.join(' '), /luxury restaurants serving lunch.*luxury pubs, bars and wine bars.*luxury cafes and restaurants.*in chelsea/i);
-  assert.match(night.join(' '), /luxury fine dining.*luxury cocktail bars.*wine bars.*luxury nightclubs.*swanky bars.*exclusive bars.*members clubs open until 3am.*in chelsea/i);
+  assert.match(night.join(' '), /luxury fine dining.*luxury cocktail bars.*wine bars.*luxury nightclubs.*swanky bars.*exclusive bars.*members clubs.*in chelsea/i);
+  assert.doesNotMatch(night.join(' '), /open until 3am/i);
 });
 
 test('Morning smart default is commuter-friendly on weekday mornings', () => {
@@ -77,7 +78,7 @@ test('typed Planner searches cannot mix Chelsea, Battersea and Mayfair venues', 
   assert.equal(plannerVenueMatchesArea(chelsea, 'Mayfair'), false);
 });
 
-test('Planner rejects closed and unverified venues', () => {
+test('separate availability helper identifies closed or unknown venues', () => {
   assert.equal(plannerVenueIsOpen(venue('open', 'Restaurant', 'Restaurant')), true);
   assert.equal(plannerVenueIsOpen(venue('closed', 'Restaurant', 'Restaurant', { openNow: false })), false);
   assert.equal(plannerVenueIsOpen(venue('unknown', 'Restaurant', 'Restaurant', { openNow: undefined })), false);
