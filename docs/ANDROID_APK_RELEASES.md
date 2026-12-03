@@ -18,6 +18,7 @@
     | 122 | Finished; October-style photo swiping | `panda-build-119` · `84a4d294880aec4aa5bbb5692456140d9502ea86` | Wed 2 Dec 2026, 17:35:04 | `9acdc68a-77eb-45a1-b88c-a8b9938901e5` · 17:35:33–17:56:21 Wed 2 Dec | [Panda Android APK 122](https://expo.dev/artifacts/eas/_DV1367wV6XmpbVG_SPxewKRTy1YJc0r1sIZ0OcIUhk.apk) |
     | 123 | Canceled; superseded before completion — do not distribute | `panda-build-119` · `885d1707dba2b09651ba90ce37fe43ae1783057c` | Thu 3 Dec 2026, 04:29:21 | `226f168c-82f7-4f01-b7e9-af557da02dfe` · 04:29:42–04:35:19 Thu 3 Dec | No artifact |
     | 123 | Finished; memory-only adjacent photo preloading | `panda-build-119` · `2e455e71ce4da67159b624f6fbc347de9849a7f6` | Thu 3 Dec 2026, 04:48:36 | `968bb569-dec0-4fd7-a1fe-acd35dbbea44` · 04:48:59–05:11:17 Thu 3 Dec | [Panda Android APK 123](https://expo.dev/artifacts/eas/-FqJFtJOFRrgv910Urop460xHrlPk6IVEF5W-Y-JG2A.apk) |
+    | 124 | Finished; venue hero and viewer photo swiping | `panda-build-119` · `8d4c43ab08705ef796c924027a381d83a4c3e2e2` | Thu 3 Dec 2026, 05:41:25 | `f685f365-0ff5-4ff1-b490-5ca4187764db` · 05:41:38–06:02:56 Thu 3 Dec | [Panda Android APK 124](https://expo.dev/artifacts/eas/tphsTDHXJCM7tlWXEi602siBo_YtojAcCcOVMWji2RI.apk) |
 
     APK 114 was downloaded and verified: HTTP 200, 100,604,948 bytes. SHA-256: `6ef2695dae19d2e6c86d7cd1c440b7164368ddae9b854725c513624ede1b223c`.
 
@@ -36,3 +37,5 @@ APK 121 artifact verified: HTTP 200, 100,620,040 bytes; SHA-256 `85eeb0045efe98a
 APK 122 artifact verified: HTTP 200, 100,625,464 bytes; SHA-256 `6afac2a131bbe69bc9f5762c57a8dd559a0beeb31dfa82df2f940ca50b1cd02a`. Internal preview only; not installed on a device or submitted to a store in this task.
 
 APK 123 artifact verified: HTTP 200, 100,627,192 bytes; SHA-256 `ab845f199fd1e499a3eced98b9bd176bc80691cc5c23e1bfcd46a4849e368835`. Internal preview only; not installed on a physical device or submitted to a store in this task.
+
+APK 124 artifact verified: HTTP 200, 100,626,104 bytes; SHA-256 `572fa5f7c02bd6080982415f60144a9978aac4baa32e41ace8639e207752559b`. Internal preview only; not installed on a physical device or submitted to a store in this task.
