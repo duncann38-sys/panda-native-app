@@ -682,7 +682,7 @@ export function PandaPlannerSheet({
                         }}
                         style={[styles.venueCard, { backgroundColor: colors.card, borderColor: colors.border }]}
                       >
-                        <View style={styles.photo}>
+                        <View style={[styles.photo, { backgroundColor: 'transparent' }]}>
                           <VenuePhoto
                             venue={venue}
                             venueId={venue.id}

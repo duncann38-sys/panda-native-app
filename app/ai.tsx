@@ -2194,19 +2194,19 @@ function AiVenueCard({
             scale.value = withSpring(1, { damping: 17, stiffness: 220 });
           }}
         >
-          <View style={styles.resultHero}>
+          <View style={[styles.resultHero, { backgroundColor: 'transparent' }]}>
             {photoUri ? (
               <Image
                 source={{ uri: photoUri }}
                 cachePolicy="none"
                 priority="high"
                 contentFit="cover"
-                transition={0}
+                transition={160}
                 accessibilityLabel={`${venue.name ?? 'Venue'} photo`}
                 style={StyleSheet.absoluteFillObject}
               />
             ) : (
-              <View style={[styles.resultPhotoFallback, { backgroundColor: colors.secondary }]}>
+              <View style={[styles.resultPhotoFallback, { backgroundColor: 'transparent' }]}>
                 <PandaLogo size={54} />
               </View>
             )}

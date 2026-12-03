@@ -28,7 +28,7 @@ function PhotoSlide({
   index,
   photoCount,
   active,
-  backgroundColor,
+  transition,
   cachePolicy,
   onLoad,
 }: {
@@ -38,7 +38,7 @@ function PhotoSlide({
   index: number;
   photoCount: number;
   active: boolean;
-  backgroundColor: string;
+  transition: number;
   cachePolicy: 'none' | 'memory';
   onLoad: () => void;
 }) {
@@ -61,7 +61,7 @@ function PhotoSlide({
   };
 
   return (
-    <View style={[styles.page, { backgroundColor }]}>
+    <View style={[styles.page, { backgroundColor: 'transparent' }]}>
       <Image
         key={`${uri}-${retryKey}`}
         testID={`venue-photo-image-${venueId}-${index}`}
@@ -69,7 +69,7 @@ function PhotoSlide({
         cachePolicy={cachePolicy}
         priority="high"
         contentFit="cover"
-        transition={0}
+        transition={transition}
         recyclingKey={`${venueName}-${index}`}
         accessibilityLabel={`${venueName} photo ${index + 1} of ${photoCount}`}
         onLoad={onLoad}
@@ -95,7 +95,7 @@ function PhotoSlide({
           accessibilityRole="button"
           accessibilityLabel={`Retry ${venueName} photo`}
           onPress={retry}
-          style={[StyleSheet.absoluteFillObject, styles.failure, { backgroundColor }]}
+          style={[StyleSheet.absoluteFillObject, styles.failure, { backgroundColor: 'transparent' }]}
         >
           <Text style={styles.failureText}>Photo unavailable · Tap to retry</Text>
         </Pressable>
@@ -109,26 +109,34 @@ export function VenuePhotoCarousel({
   venueName,
   photos,
   height,
-  backgroundColor,
+  transition = 160,
   prefetchAdjacentPhotos = false,
   showPagination = true,
+  onFirstPhotoLoad,
 }: {
   venueId: string;
   venueName: string;
   photos: VenuePhotoItem[];
   height: number;
-  backgroundColor: string;
   transition?: number;
   prefetchAdjacentPhotos?: boolean;
   showPagination?: boolean;
+  onFirstPhotoLoad?: () => void;
 }) {
   const colors = useColors();
   const scrollRef = useRef<ScrollView>(null);
   const prefetchedPhotoUris = useRef(new Set<string>());
   const loadedPhotoUris = useRef(new Set<string>());
+  const underlayReleaseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const activeIndexRef = useRef(0);
   const photoSignature = photos.map(photo => photo.uri).join('|');
   const [containerWidth, setContainerWidth] = useState(0);
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const [underlayIndex, setUnderlayIndex] = useState<number | null>(null);
+
+  useEffect(() => () => {
+    if (underlayReleaseTimer.current) clearTimeout(underlayReleaseTimer.current);
+  }, []);
 
   const preloadAdjacentPhotos = useCallback((photoIndex: number) => {
     if (!prefetchAdjacentPhotos) return;
@@ -143,9 +151,12 @@ export function VenuePhotoCarousel({
   }, [photos, prefetchAdjacentPhotos]);
 
   useEffect(() => {
+    if (underlayReleaseTimer.current) clearTimeout(underlayReleaseTimer.current);
     prefetchedPhotoUris.current.clear();
     loadedPhotoUris.current.clear();
+    activeIndexRef.current = 0;
     setSelectedIndex(0);
+    setUnderlayIndex(null);
   }, [venueId, photoSignature]);
 
   useEffect(() => {
@@ -159,8 +170,16 @@ export function VenuePhotoCarousel({
     const uri = photos[index]?.uri;
     if (!uri) return;
     loadedPhotoUris.current.add(uri);
+    if (index === activeIndexRef.current) {
+      if (underlayReleaseTimer.current) clearTimeout(underlayReleaseTimer.current);
+      underlayReleaseTimer.current = setTimeout(() => {
+        underlayReleaseTimer.current = null;
+        setUnderlayIndex(null);
+      }, 180);
+    }
+    if (index === 0) onFirstPhotoLoad?.();
     if (index === selectedIndex) preloadAdjacentPhotos(index);
-  }, [photos, preloadAdjacentPhotos, selectedIndex]);
+  }, [onFirstPhotoLoad, photos, preloadAdjacentPhotos, selectedIndex]);
 
   const selectPageFromOffset = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
     if (!containerWidth || !photos.length) return;
@@ -168,12 +187,28 @@ export function VenuePhotoCarousel({
       photos.length - 1,
       Math.round(event.nativeEvent.contentOffset.x / containerWidth),
     ));
-    setSelectedIndex(current => current === next ? current : next);
+    if (activeIndexRef.current !== next) {
+      if (underlayReleaseTimer.current) clearTimeout(underlayReleaseTimer.current);
+      const incomingUri = photos[next]?.uri;
+      setUnderlayIndex(incomingUri && loadedPhotoUris.current.has(incomingUri)
+        ? null
+        : activeIndexRef.current);
+      activeIndexRef.current = next;
+      setSelectedIndex(next);
+    }
   }, [containerWidth, photos.length]);
 
   const goToPhoto = useCallback((index: number) => {
     const target = Math.max(0, Math.min(photos.length - 1, index));
-    setSelectedIndex(target);
+    if (activeIndexRef.current !== target) {
+      if (underlayReleaseTimer.current) clearTimeout(underlayReleaseTimer.current);
+      const incomingUri = photos[target]?.uri;
+      setUnderlayIndex(incomingUri && loadedPhotoUris.current.has(incomingUri)
+        ? null
+        : activeIndexRef.current);
+      activeIndexRef.current = target;
+      setSelectedIndex(target);
+    }
     if (containerWidth) {
       scrollRef.current?.scrollTo({ x: target * containerWidth, y: 0, animated: true });
     }
@@ -187,8 +222,21 @@ export function VenuePhotoCarousel({
         const nextWidth = event.nativeEvent.layout.width;
         if (nextWidth > 0 && nextWidth !== containerWidth) setContainerWidth(nextWidth);
       }}
-      style={[styles.shell, { height, backgroundColor }]}
+      style={[styles.shell, { height, backgroundColor: 'transparent' }]}
     >
+      {underlayIndex !== null && photos[underlayIndex] ? (
+        <Image
+          testID={`venue-photo-underlay-${venueId}`}
+          source={{ uri: photos[underlayIndex].uri }}
+          cachePolicy="memory"
+          priority="high"
+          contentFit="cover"
+          transition={0}
+          accessible={false}
+          pointerEvents="none"
+          style={StyleSheet.absoluteFillObject}
+        />
+      ) : null}
       {containerWidth > 0 ? (
         <ScrollView
           ref={scrollRef}
@@ -217,7 +265,8 @@ export function VenuePhotoCarousel({
                   index={index}
                   photoCount={photos.length}
                   active={index === selectedIndex}
-                  backgroundColor={backgroundColor}
+                  backgroundColor="transparent"
+                  transition={transition}
                   cachePolicy="memory"
                   onLoad={() => handlePhotoLoad(index)}
                 />

@@ -17,7 +17,7 @@ test('Banging hides its dots in Discover and the Banging panel', () => {
   const venueCard = readFileSync(new URL('../components/VenueCard.tsx', import.meta.url), 'utf8');
   const photo = readFileSync(new URL('../components/VenuePhoto.tsx', import.meta.url), 'utf8');
 
-  assert.match(venueCard, /showPagination=\{activitySurface !== 'banging' && !venue\.banging\}/);
+  assert.match(venueCard, /showPagination=\{showPhotoPagination && activitySurface !== 'banging' && !venue\.banging\}/);
   assert.match(photo, /showPagination=\{showPagination\}/);
   assert.match(carousel, /showPagination && photos\.length > 1/);
   assert.match(carousel, /horizontal\s+ pagingEnabled/);
@@ -33,6 +33,8 @@ test('venue-card photos use memory cache and prefetch adjacent slides only', () 
   assert.match(carousel, /if \(index === selectedIndex\) preloadAdjacentPhotos\(index\)/);
   assert.match(carousel, /photoIndex - 1, photoIndex \+ 1/);
   assert.match(carousel, /Math\.abs\(index - selectedIndex\) <= 1/);
+  assert.match(carousel, /testID=\{`venue-photo-underlay-\$\{venueId\}`\}/);
+  assert.match(carousel, /transition=\{transition\}/);
 });
 
 test('the detail hero shows the cached preview while full-resolution photos are ready', () => {
@@ -42,7 +44,8 @@ test('the detail hero shows the cached preview while full-resolution photos are 
   assert.match(gallery, /photoUriAtSize\(photo\.uri, 1200\)/);
   assert.match(gallery, /photoUriAtSize\(photo\.uri, 400\)/);
   assert.match(gallery, /horizontal\s+ pagingEnabled/);
-  assert.match(gallery, /contentFit="cover"/);
+  assert.match(gallery, /contentFit=\{contentFit\}/);
+  assert.match(gallery, /contentFit=\{expanded \? 'contain' : 'cover'\}/);
   assert.doesNotMatch(gallery, /expandProgress|withTiming|interpolate/);
   assert.match(gallery, /prefetchedPhotoUris\.current\.clear\(\)/);
   assert.match(gallery, /loadedPhotoUris\.current\.has\(currentUri\)/);
@@ -69,4 +72,45 @@ test('native paging lets horizontal photo swipes stay separate from vertical scr
 test('pagination dots are touch targets that do not bubble into the venue card', () => {
   assert.match(carousel, /onPress=\{event => \{\s*event\.stopPropagation\(\);\s*goToPhoto\(index\);/);
   assert.match(carousel, /scrollRef\.current\?\.scrollTo\(\{ x: target \* containerWidth, y: 0, animated: true \}\)/);
+});
+
+test('Discovery listing photos hide dots while saved rows can keep them', () => {
+  const suggestion = readFileSync(new URL('../components/SuggestionRow.tsx', import.meta.url), 'utf8');
+  const newRestaurants = readFileSync(new URL('../app/new-restaurants.tsx', import.meta.url), 'utf8');
+
+  assert.match(suggestion, /showPagination=\{activitySurface !== 'discovery'\}/);
+  assert.match(newRestaurants, /showPhotoPagination=\{false\}/);
+});
+
+test('Banging preloads adjacent venue covers in memory after the current cover loads', () => {
+  const banging = readFileSync(new URL('../components/BangingDrawer.tsx', import.meta.url), 'utf8');
+  const photo = readFileSync(new URL('../components/VenuePhoto.tsx', import.meta.url), 'utf8');
+
+  assert.match(banging, /for \(const adjacentIndex of \[currentIndex - 1, currentIndex \+ 1\]\)/);
+  assert.match(banging, /Image\.prefetch\(uri, 'memory'\)/);
+  assert.match(banging, /onPrimaryPhotoLoad=\{\(\) => preloadAdjacentVenueCovers\(index\)\}/);
+  assert.match(banging, /if \(bangingVenues\.length > 1\) preloadAdjacentVenueCovers\(0\)/);
+  assert.match(photo, /onFirstPhotoLoad=\{onFirstPhotoLoad\}/);
+});
+
+test('Banging keeps loaded hero images mounted when cards move offscreen', () => {
+  const banging = readFileSync(new URL('../components/BangingDrawer.tsx', import.meta.url), 'utf8');
+  const photo = readFileSync(new URL('../components/VenuePhoto.tsx', import.meta.url), 'utf8');
+
+  assert.match(banging, /removeClippedSubviews=\{false\}/);
+  assert.match(banging, /windowSize=\{9\}/);
+  assert.match(photo, /mountedVisibility\.current\.started = true/);
+  assert.match(photo, /isPhotoVisible \|\| mountedVisibility\.current\.started/);
+  assert.match(carousel, /cachePolicy="memory"/);
+});
+
+test('photo loading surfaces stay transparent instead of flashing green', () => {
+  const gallery = readFileSync(new URL('../components/VenueGallery.tsx', import.meta.url), 'utf8');
+  const venue = readFileSync(new URL('../app/venue/[id].tsx', import.meta.url), 'utf8');
+  const venueCard = readFileSync(new URL('../components/VenueCard.tsx', import.meta.url), 'utf8');
+
+  assert.match(gallery, /backgroundColor: 'transparent'/);
+  assert.match(venue, /height: heroHeight, backgroundColor: 'transparent'/);
+  assert.match(venueCard, /backgroundColor: 'transparent'/);
+  assert.match(venueCard, /backgroundColor: cardSurfaceColor/);
 });

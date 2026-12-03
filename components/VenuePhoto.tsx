@@ -76,14 +76,14 @@ export function VenuePhoto({
   venueName,
   venue,
   height,
-  transition = 0,
+  transition = 160,
   placeholderMode = 'initial',
   preferDirectPhotoNames = false,
   maxDimension = 900,
-  photoBackgroundColor,
   photoVisibilitySurface,
   prefetchAdjacentPhotos = false,
   showPagination = true,
+  onFirstPhotoLoad,
 }: {
   venueId: string;
   venueName: string;
@@ -93,10 +93,10 @@ export function VenuePhoto({
   placeholderMode?: 'initial' | 'clean';
   preferDirectPhotoNames?: boolean;
   maxDimension?: number;
-  photoBackgroundColor?: string;
   photoVisibilitySurface?: VenuePhotoVisibilitySurface;
   prefetchAdjacentPhotos?: boolean;
   showPagination?: boolean;
+  onFirstPhotoLoad?: () => void;
 }) {
   const colors = useColors();
   const photos = venuePhotosFor(venue ?? venueId, preferDirectPhotoNames, maxDimension);
@@ -123,7 +123,7 @@ export function VenuePhoto({
     ? getBangingPhotoFallbackUris(PANDA_PRODUCTION_API, venue.id, venue.primaryPhotoPath, maxDimension)
       .filter((uri) => uri !== photo?.uri)
     : [];
-  const photoBackground = photoBackgroundColor ?? colors.card;
+  const photoBackground = 'transparent';
 
   if (photo && !shouldLoadPhoto) {
     return <View style={[styles.photoShell, { height, backgroundColor: photoBackground }]} />;
@@ -141,10 +141,10 @@ export function VenuePhoto({
         venueName={venueName}
         photos={carouselPhotos}
         height={height}
-        backgroundColor={photoBackground}
-        transition={preferDirectPhotoNames ? 0 : transition}
+        transition={transition}
         prefetchAdjacentPhotos={prefetchAdjacentPhotos}
         showPagination={showPagination}
+        onFirstPhotoLoad={onFirstPhotoLoad}
       />
     );
   }
@@ -159,7 +159,7 @@ export function VenuePhoto({
 
   return (
     <View style={[styles.fallback, { height, backgroundColor: photoBackground }]}>
-      <Text style={[styles.initial, { color: colors.green700 }]}>{venueName.charAt(0)}</Text>
+    <Text style={[styles.initial, { color: colors.mutedForeground }]}>{venueName.charAt(0)}</Text>
     </View>
   );
 }

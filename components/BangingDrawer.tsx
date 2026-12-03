@@ -1,6 +1,7 @@
 import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
+import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { bangingDrawerLayout } from '@/utils/banging-drawer-layout';
 import {
   Animated,
@@ -15,6 +16,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { VenueCard } from '@/components/VenueCard';
+import { venuePhotosFor } from '@/components/VenuePhoto';
 import {
   VENUE_PREVIEW_CARD_GAP,
   VENUE_PREVIEW_CARD_HEIGHT,
@@ -78,6 +80,25 @@ export function BangingDrawer({
   };
   // Selection and paid-card spacing are owned by discovery, as in the working APK 90 feed.
   const bangingVenues = useMemo(() => normalizeBangingVenueList(venues), [venues]);
+  const prefetchedAdjacentVenueUris = useRef(new Set<string>());
+  const preloadAdjacentVenueCovers = useCallback((currentIndex: number) => {
+    for (const adjacentIndex of [currentIndex - 1, currentIndex + 1]) {
+      const venue = bangingVenues[adjacentIndex];
+      if (!venue) continue;
+      const useDirectPhotoName = venue.banging && !venue.promoted && !venue.premium;
+      const uri = venuePhotosFor(venue, useDirectPhotoName, 400)[0]?.uri;
+      if (!uri || prefetchedAdjacentVenueUris.current.has(uri)) continue;
+      prefetchedAdjacentVenueUris.current.add(uri);
+      void Image.prefetch(uri, 'memory')
+        .then((loaded) => {
+          if (!loaded) prefetchedAdjacentVenueUris.current.delete(uri);
+        })
+        .catch(() => prefetchedAdjacentVenueUris.current.delete(uri));
+    }
+  }, [bangingVenues]);
+  useEffect(() => {
+    if (bangingVenues.length > 1) preloadAdjacentVenueCovers(0);
+  }, [bangingVenues, preloadAdjacentVenueCovers]);
   useVenueResultAppearances(bangingVenues, 'banging', open, 'banging');
   const cardWidth = venuePreviewCardWidth(width);
   const cardGap = VENUE_PREVIEW_CARD_GAP;
@@ -201,7 +222,7 @@ export function BangingDrawer({
           // Keep a few recently visited cards mounted for quick back-swipes.
           // VenuePhoto still waits until a card is actually visible to fetch.
           windowSize={9}
-          renderItem={({ item: venue }) => (
+          renderItem={({ item: venue, index }) => (
             <View style={[styles.cardSlot, { alignSelf: 'flex-start', marginRight: cardGap, width: cardWidth }]}>
               <VenueCard
                 activitySurface="banging"
@@ -209,6 +230,7 @@ export function BangingDrawer({
                 saved={isSaved(venue.id)}
                 onToggleSaved={() => onToggleSaved(venue)}
                 onPress={() => onPress(withVenueActivityContext(venue, 'banging'))}
+                onPrimaryPhotoLoad={() => preloadAdjacentVenueCovers(index)}
                 compact
                 presentation="banging"
               />

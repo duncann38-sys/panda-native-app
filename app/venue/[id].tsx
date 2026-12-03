@@ -541,9 +541,9 @@ export default function VenueDetailScreen() {
   return (
     <View style={[styles.screen, { backgroundColor: colors.ivory, paddingBottom: screenBottomInset }]}>
       {/* Fixed hero area: only the venue information panel below it scrolls. */}
-      <View style={{ height: heroHeight, backgroundColor: colors.green950 }}>
+      <View style={{ height: heroHeight, backgroundColor: 'transparent' }}>
         {photos.length === 0 ? (
-          <View style={[styles.heroFallback, { backgroundColor: colors.ivory, width, height: heroHeight }]}>
+          <View style={[styles.heroFallback, { backgroundColor: 'transparent', width, height: heroHeight }]}>
             <Text style={[styles.heroFallbackText, { color: colors.mutedForeground }]}>
               {venue.name.charAt(0)}
             </Text>
@@ -934,7 +934,7 @@ function PlannerVenuePreview({
           },
         ]}
       >
-        <View style={styles.plannerPreviewHero}>
+        <View style={[styles.plannerPreviewHero, { backgroundColor: 'transparent' }]}>
           {photos.length > 0 ? (
             <UniversalSwiper
               activeIndex={photoIndex}
@@ -1297,7 +1297,6 @@ function UniversalSwiper({
   onIndexChange,
   onPhotoTap,
   contentFit = 'cover',
-  backdropColor,
 }: {
   photos: VenuePhotoItem[];
   activeIndex: number;
@@ -1306,10 +1305,8 @@ function UniversalSwiper({
   onIndexChange: (idx: number) => void;
   onPhotoTap?: () => void;
   contentFit?: 'cover' | 'contain';
-  backdropColor?: string;
 }) {
   const isWeb = Platform.OS === 'web';
-  const colors = useColors();
   const scrollRef = useRef<ScrollView>(null);
   const lastIndex = useRef(activeIndex);
 
@@ -1328,7 +1325,7 @@ function UniversalSwiper({
       <Pressable
         accessibilityLabel={`Photo ${index + 1}`}
         key={`${photo.uri}-${index}`}
-        style={{ width, height, backgroundColor: backdropColor ?? colors.ivory }}
+        style={{ width, height, backgroundColor: 'transparent' }}
         onPress={onPhotoTap}
       >
         {loadPhoto ? (
@@ -1336,7 +1333,6 @@ function UniversalSwiper({
             photo={photo}
             dimension={dimension}
             contentFit={contentFit}
-            backdropColor={backdropColor ?? colors.ivory}
           />
         ) : null}
       </Pressable>
@@ -1404,7 +1400,7 @@ function UniversalSwiper({
 
     return (
       <View
-        style={[{ width, height, overflow: 'hidden' }, { cursor: 'grab' as any }]}
+        style={[{ width, height, overflow: 'hidden', backgroundColor: 'transparent' }, { cursor: 'grab' as any }]}
         {...panResponder.panHandlers}
       >
         <Animated.View style={{ flexDirection: 'row', transform: [{ translateX: pan }] }}>
@@ -1421,7 +1417,7 @@ function UniversalSwiper({
       pagingEnabled
       bounces={false}
       showsHorizontalScrollIndicator={false}
-      style={{ width, height }}
+      style={{ width, height, backgroundColor: 'transparent' }}
       onMomentumScrollEnd={(e) => {
         const newIdx = Math.round(e.nativeEvent.contentOffset.x / width);
         lastIndex.current = newIdx;
@@ -1437,12 +1433,10 @@ function SwiperImage({
   photo,
   dimension,
   contentFit,
-  backdropColor,
 }: {
   photo: VenuePhotoItem;
   dimension: number;
   contentFit: 'cover' | 'contain';
-  backdropColor: string;
 }) {
   const [usingFallback, setUsingFallback] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -1452,7 +1446,7 @@ function SwiperImage({
     photo.fallbackUri && photo.fallbackUri !== photo.uri && !usingFallback,
   );
 
-  if (failed) return <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: backdropColor }]} />;
+  if (failed) return <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: 'transparent' }]} />;
 
   return (
     <Image
@@ -1469,7 +1463,7 @@ function SwiperImage({
       priority="high"
       contentFit={contentFit}
       contentPosition="center"
-      transition={0}
+      transition={160}
       pointerEvents="none"
       style={StyleSheet.absoluteFill}
     />

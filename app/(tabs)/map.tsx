@@ -1599,7 +1599,7 @@ const styles = StyleSheet.create({
     shadowRadius: 14,
     width: CARD_WIDTH,
   },
-  venueImageFrame: { borderRadius: 15, height: 110, overflow: 'hidden', width: 92 },
+  venueImageFrame: { backgroundColor: 'transparent', borderRadius: 15, height: 110, overflow: 'hidden', width: 92 },
   venueCardCopy: { flex: 1, justifyContent: 'space-between', marginLeft: 11, minWidth: 0, paddingVertical: 4 },
   venueCardName: { fontFamily: 'Inter_700Bold', fontSize: 15 },
   venueCardMeta: { fontFamily: 'Inter_500Medium', fontSize: 11, marginTop: 4 },

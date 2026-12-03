@@ -65,7 +65,7 @@ export function SuggestionRow({
         onPressOut={() => setPressed(false)}
         style={styles.open}
       >
-        <View style={styles.photo}>
+        <View style={[styles.photo, { backgroundColor: 'transparent' }]}>
           <VenuePhoto
             venue={venue}
             venueId={venue.id}
@@ -73,6 +73,7 @@ export function SuggestionRow({
             height={74}
             maxDimension={400}
             photoVisibilitySurface={activitySurface === 'discovery' ? 'discovery' : undefined}
+            showPagination={activitySurface !== 'discovery'}
           />
         </View>
         <View style={styles.copy}>

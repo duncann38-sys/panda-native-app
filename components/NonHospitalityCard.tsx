@@ -99,7 +99,7 @@ export function NonHospitalityCard({
         ]}
       >
         <View style={shopStyles.top}>
-          <View style={[shopStyles.thumb, { width: thumb, height: thumb, backgroundColor: colors.secondary }]}>
+          <View style={[shopStyles.thumb, { width: thumb, height: thumb, backgroundColor: 'transparent' }]}>
             <VenuePhoto venue={venue} venueId={venue.id} venueName={venue.name} height={thumb} />
           </View>
           <View style={shopStyles.info}>
@@ -216,7 +216,7 @@ export function NonHospitalityCard({
         pressed && styles.pressed,
       ]}
     >
-      <View style={[attractionStyles.hero, { height: photoHeight, backgroundColor: colors.secondary }]}>
+      <View style={[attractionStyles.hero, { height: photoHeight, backgroundColor: 'transparent' }]}>
         <VenuePhoto venue={venue} venueId={venue.id} venueName={venue.name} height={photoHeight} />
         <LinearGradient
           pointerEvents="none"

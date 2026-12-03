@@ -46,7 +46,7 @@ test('card previews use memory cache and prefetch adjacent photos when enabled',
   assert.match(carousel, /prefetchAdjacentPhotos = false/);
   assert.match(card, /prefetchAdjacentPhotos=\{Boolean\(activitySurface\)\}/);
   assert.match(photo, /prefetchAdjacentPhotos=\{prefetchAdjacentPhotos\}/);
-  assert.match(photo, /const photoBackground = photoBackgroundColor \?\? colors\.card/);
+  assert.match(photo, /const photoBackground = 'transparent'/);
   assert.doesNotMatch(photo, /PANDA_PARTNER_ACTIVITY_API/);
 });
 
@@ -124,7 +124,7 @@ test('AI and detail viewer photos use high resolution without disk caching', () 
   assert.match(gallery, /photoUriAtSize\(photo\.uri, 400\)/);
   assert.match(gallery, /cachePolicy="memory"/);
   assert.match(gallery, /Image\.prefetch\(uri, 'memory'\)/);
-  assert.match(gallery, /backgroundColor: expanded \? colors\.photoViewerBackground : colors\.green950/);
+  assert.match(gallery, /backgroundColor: 'transparent'/);
   assert.match(gallery, /pagingEnabled/);
   assert.doesNotMatch(gallery, /expandProgress|withTiming|interpolate/);
   assert.match(gallery, /Photo by \$\{credit\}/);

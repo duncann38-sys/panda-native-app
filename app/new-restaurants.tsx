@@ -135,7 +135,7 @@ export default function NewRestaurantsScreen() {
               <PandaIcon name="walk" size={13} color={colors.mutedForeground} />
               <Text style={[styles.distance, { color: colors.mutedForeground }]}>{item.distance} away</Text>
             </View>
-            <VenueCard venue={item} saved={isSaved(item.id)} onPress={() => open(item)} onToggleSaved={() => toggleSaved(item)} />
+            <VenueCard venue={item} saved={isSaved(item.id)} onPress={() => open(item)} onToggleSaved={() => toggleSaved(item)} showPhotoPagination={false} />
             {item.openingSourceName && item.openingSourceUrl ? (
               <Pressable
                 accessibilityRole="link"

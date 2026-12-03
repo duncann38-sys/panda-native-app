@@ -58,7 +58,7 @@ export function DiscoverVenueCard({
         onPressOut={() => setPressed(false)}
         style={styles.open}
       >
-        <View style={styles.photo}>
+        <View style={[styles.photo, { backgroundColor: 'transparent' }]}>
           <VenuePhoto
             venue={venue}
             venueId={venue.id}
@@ -67,6 +67,7 @@ export function DiscoverVenueCard({
             maxDimension={400}
             photoVisibilitySurface={activitySurface === 'discovery' ? 'discovery' : undefined}
             prefetchAdjacentPhotos={activitySurface === 'discovery'}
+            showPagination={activitySurface !== 'discovery'}
           />
         </View>
         <View style={styles.copy}>

@@ -21,6 +21,8 @@ type VenueCardProps = {
   featured?: boolean;
   activitySurface?: 'banging' | 'discovery';
   presentation?: 'banging';
+  showPhotoPagination?: boolean;
+  onPrimaryPhotoLoad?: () => void;
 };
 
 export function VenueCard({
@@ -32,6 +34,8 @@ export function VenueCard({
   featured = false,
   activitySurface,
   presentation,
+  showPhotoPagination = true,
+  onPrimaryPhotoLoad,
 }: VenueCardProps) {
   const colors = useColors();
   const editorial = presentation === 'banging';
@@ -45,6 +49,13 @@ export function VenueCard({
     ? (editorial ? (venue.banging ? 'Premium' : 'Promoted') : 'PANDA PREMIUM')
     : null;
   const premiumBanging = editorial && !!venue.premium;
+  const cardSurfaceColor = premiumBanging
+    ? colors.green900
+    : editorial
+      ? venueCardPalette.row
+      : premiumCard
+        ? colors.green900
+        : colors.card;
   const previewRating = Number.parseFloat(venue.rating);
   const bangingPreviewDetails = activitySurface === 'banging'
     ? [bangingCardTravelLabel(venue), bangingCardCuisineLabel(venue)].filter(Boolean).join(' · ')
@@ -59,7 +70,7 @@ export function VenueCard({
         editorial && styles.editorialCard,
         premiumCard && styles.premiumCard,
         {
-          backgroundColor: premiumBanging ? colors.green900 : editorial ? venueCardPalette.row : premiumCard ? colors.green900 : colors.card,
+          backgroundColor: 'transparent',
           borderColor: premiumBanging ? venueCardPalette.gold : editorial ? venueCardPalette.border : premiumCard ? colors.goldDeep : featured ? colors.goldLine : colors.border,
           shadowColor: premiumCard ? colors.goldDeep : colors.green950,
         },
@@ -70,19 +81,18 @@ export function VenueCard({
         compactPreview && styles.previewCard,
       ]}
     >
-      <View style={styles.photo}>
+      <View style={[styles.photo, { backgroundColor: 'transparent' }]}>
         <VenuePhoto
           venue={venue}
           venueId={venue.id}
           venueName={venue.name}
           height={compactPreview ? VENUE_PREVIEW_PHOTO_HEIGHT : compact ? 100 : premiumFeatured ? 148 : 136}
           maxDimension={400}
-          photoBackgroundColor={editorial ? colors.green900 : colors.secondary}
-          transition={compactPreview ? 0 : undefined}
           placeholderMode={compactPreview ? 'clean' : 'initial'}
           photoVisibilitySurface={activitySurface}
           prefetchAdjacentPhotos={Boolean(activitySurface)}
-          showPagination={activitySurface !== 'banging' && !venue.banging}
+          showPagination={showPhotoPagination && activitySurface !== 'banging' && !venue.banging}
+          onFirstPhotoLoad={onPrimaryPhotoLoad}
           preferDirectPhotoNames={editorial && venue.banging && !venue.promoted && !venue.premium}
         />
         {editorial && !compactPreview ? (
@@ -150,6 +160,7 @@ export function VenueCard({
           compact && premiumFeatured && styles.compactFeaturedBody,
           editorial && styles.editorialBody,
           compactPreview && styles.previewBody,
+          { backgroundColor: cardSurfaceColor },
         ]}
       >
         {compactPreview ? (

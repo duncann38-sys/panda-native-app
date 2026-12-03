@@ -55,6 +55,8 @@ function GalleryPhotoPage({
   venueName,
   active,
   backgroundColor,
+  contentFit,
+  transition,
   onLoad,
 }: {
   photo: VenuePhotoItem;
@@ -63,6 +65,8 @@ function GalleryPhotoPage({
   venueName: string;
   active: boolean;
   backgroundColor: string;
+  contentFit: 'cover' | 'contain';
+  transition: number;
   onLoad: () => void;
 }) {
   const [usingFallback, setUsingFallback] = useState(false);
@@ -91,7 +95,7 @@ function GalleryPhotoPage({
           source={{ uri: previewUri }}
           cachePolicy="memory"
           priority="high"
-          contentFit="cover"
+          contentFit={contentFit}
           transition={0}
           accessible={false}
           style={StyleSheet.absoluteFillObject}
@@ -103,8 +107,8 @@ function GalleryPhotoPage({
         source={{ uri }}
         cachePolicy="memory"
         priority="high"
-        contentFit="cover"
-        transition={0}
+        contentFit={contentFit}
+        transition={transition}
         recyclingKey={`${venueName}-${photoIndex}`}
         accessibilityLabel={`${venueName} photo ${photoIndex + 1} of ${photoCount}`}
         onLoad={onLoad}
@@ -127,7 +131,7 @@ function GalleryPhotoPage({
       />
       {active && failed ? (
         <View style={styles.failureOverlay}>
-          <View style={[styles.failureCard, { backgroundColor: '#163b31', borderColor: '#b99551' }]}>
+          <View style={[styles.failureCard, { backgroundColor: 'transparent', borderColor: '#b99551' }]}>
             <PandaIcon name="image" size={24} color="#d7b967" />
             <Text style={styles.failureText}>This photo did not load.</Text>
             <Pressable
@@ -173,16 +177,28 @@ export function VenueGallery({
   const scrollRef = useRef<ScrollView>(null);
   const prefetchedPhotoUris = useRef(new Set<string>());
   const loadedPhotoUris = useRef(new Set<string>());
+  const underlayReleaseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const activeIndexRef = useRef(clampGalleryIndex(initialIndex, photos.length));
   const [stageWidth, setStageWidth] = useState(width);
   const [activeIndex, setActiveIndex] = useState(() => clampGalleryIndex(initialIndex, photos.length));
+  const [underlayIndex, setUnderlayIndex] = useState<number | null>(null);
   const android = Platform.OS === 'android';
   const top = Math.max(insets.top, android ? StatusBar.currentHeight || 24 : 0) + 16;
   const bottom = Math.max(insets.bottom, android ? 20 : 0);
   const activePhoto = photos[activeIndex];
+  const underlayPhoto = underlayIndex === null ? undefined : photos[underlayIndex];
   const credit = creditName(activePhoto?.attribution);
 
+  useEffect(() => () => {
+    if (underlayReleaseTimer.current) clearTimeout(underlayReleaseTimer.current);
+  }, []);
+
   useEffect(() => {
-    setActiveIndex(clampGalleryIndex(initialIndex, photos.length));
+    if (underlayReleaseTimer.current) clearTimeout(underlayReleaseTimer.current);
+    const nextIndex = clampGalleryIndex(initialIndex, photos.length);
+    activeIndexRef.current = nextIndex;
+    setActiveIndex(nextIndex);
+    setUnderlayIndex(null);
     prefetchedPhotoUris.current.clear();
     loadedPhotoUris.current.clear();
   }, [initialIndex, photoSignature, photos.length]);
@@ -220,18 +236,41 @@ export function VenueGallery({
     const uri = photos[index]?.uri;
     if (!uri) return;
     loadedPhotoUris.current.add(uri);
+    if (index === activeIndexRef.current) {
+      if (underlayReleaseTimer.current) clearTimeout(underlayReleaseTimer.current);
+      underlayReleaseTimer.current = setTimeout(() => {
+        underlayReleaseTimer.current = null;
+        setUnderlayIndex(null);
+      }, 180);
+    }
     if (index === activeIndex) preloadAdjacentPhotos(index);
   }, [activeIndex, photos, preloadAdjacentPhotos]);
 
   const selectPageFromOffset = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
     if (!stageWidth || !photos.length) return;
     const next = clampGalleryIndex(Math.round(event.nativeEvent.contentOffset.x / stageWidth), photos.length);
-    setActiveIndex(current => current === next ? current : next);
+    if (activeIndexRef.current !== next) {
+      if (underlayReleaseTimer.current) clearTimeout(underlayReleaseTimer.current);
+      const incomingUri = photos[next]?.uri;
+      setUnderlayIndex(incomingUri && loadedPhotoUris.current.has(incomingUri)
+        ? null
+        : activeIndexRef.current);
+      activeIndexRef.current = next;
+      setActiveIndex(next);
+    }
   }, [photos.length, stageWidth]);
 
   const goToPhoto = useCallback((index: number) => {
     const target = clampGalleryIndex(index, photos.length);
-    setActiveIndex(target);
+    if (activeIndexRef.current !== target) {
+      if (underlayReleaseTimer.current) clearTimeout(underlayReleaseTimer.current);
+      const incomingUri = photos[target]?.uri;
+      setUnderlayIndex(incomingUri && loadedPhotoUris.current.has(incomingUri)
+        ? null
+        : activeIndexRef.current);
+      activeIndexRef.current = target;
+      setActiveIndex(target);
+    }
     if (stageWidth) {
       scrollRef.current?.scrollTo({ x: target * stageWidth, y: 0, animated: true });
     }
@@ -256,7 +295,7 @@ export function VenueGallery({
             width,
             height: expanded ? height : heroHeight,
             borderRadius: expanded ? 0 : 16,
-            backgroundColor: expanded ? colors.photoViewerBackground : colors.green950,
+            backgroundColor: 'transparent',
           },
         ]}
       >
@@ -275,6 +314,19 @@ export function VenueGallery({
             },
           ]}
         >
+          {underlayPhoto ? (
+            <Image
+              testID="gallery-photo-underlay"
+              source={{ uri: underlayPhoto.uri }}
+              cachePolicy="memory"
+              priority="high"
+              contentFit={expanded ? 'contain' : 'cover'}
+              transition={0}
+              accessible={false}
+              pointerEvents="none"
+              style={StyleSheet.absoluteFillObject}
+            />
+          ) : null}
           <ScrollView
             ref={scrollRef}
             horizontal
@@ -303,11 +355,13 @@ export function VenueGallery({
                     photoCount={photos.length}
                     venueName={venueName}
                     active={index === activeIndex}
-                    backgroundColor={expanded ? colors.photoViewerBackground : colors.green950}
+                    backgroundColor="transparent"
+                    contentFit={expanded ? 'contain' : 'cover'}
+                    transition={160}
                     onLoad={() => handlePhotoLoad(index)}
                   />
                 ) : (
-                  <View style={[StyleSheet.absoluteFillObject, { backgroundColor: expanded ? colors.photoViewerBackground : colors.green950 }]} />
+                  <View style={[StyleSheet.absoluteFillObject, { backgroundColor: 'transparent' }]} />
                 )}
               </Pressable>
             ))}
