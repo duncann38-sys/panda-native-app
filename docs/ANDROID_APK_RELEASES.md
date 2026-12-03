@@ -1,4 +1,5 @@
 # Android APK release register
+APK 136 artifact downloaded and verified: HTTP 200, 100,656,916 bytes; SHA-256 `9b5c759a586ea4d8b8d5233c27bc580da72f0aea7abc195f64763cd20ade1fd7`. Python ZIP CRC verification passed for all 1,362 entries. Internal preview only; not installed on a device or submitted to a store in this task.
 
     All timestamps are Europe/London (GMT). Keep one entry per Android build, including cancelled and superseded builds. Record the exact app source commit; never infer source freshness from the APK version code alone.
 
@@ -27,7 +28,12 @@
     | 129 | Canceled; superseded by APK 130 before completion — do not distribute | `panda-build-119` · `b22a44f516684644efd77767dafa0d011b116a9b` | Thu 3 Dec 2026, 09:40:01 | `3a126a31-2670-4a65-a1b8-b16a0692c4b4` · 09:40:10–09:43:59 Thu 3 Dec | No artifact |
     | 130 | Finished; Banging luxury styling, black Premium detail chips and yellow-gold flame | `panda-build-119` · `4df91fb5dcef6a80ef18e64af15cb7a4f5bd1930` | Thu 3 Dec 2026, 09:42:33 | `e6c5ef9f-9e33-4b38-b928-80fcfeda40bb` · 09:42:37–10:03:46 Thu 3 Dec | [Panda Native APK 130](https://expo.dev/artifacts/eas/EugDvlKifJ-CbbcjYBjifAgVTyTyWHnHrkama0JDmD8.apk) |
     | 131 | Canceled before artifact; corrected Planner place-name parsing — do not distribute | `panda-build-119` · `4a8091b78f096e86d601d2c974bea0f7722c5292` | Thu 3 Dec 2026, 10:43:02 | `626849f1-5025-4e75-873e-97f09f7105dc` · 10:43:28–10:44:57 Thu 3 Dec | No artifact |
-    | 131 | Finished; Planner live area search, stop matching and full venue details | `panda-build-119` · `d33af4ff216071eea13b3940babb2691d2420528` | Thu 3 Dec 2026, 10:45:13 | `ca157b6c-edba-44e8-ae1c-0811a198acad` · 10:45:22–11:07:09 Thu 3 Dec | [Panda Native APK 131](https://expo.dev/artifacts/eas/L2VpiEj1RE-UsTRVwXd1HE6Lv400Auw08E4WGREsVaY.apk) |
+     | 131 | Finished; Planner live area search, stop matching and full venue details | `panda-build-119` · `d33af4ff216071eea13b3940babb2691d2420528` | Thu 3 Dec 2026, 10:45:13 | `ca157b6c-edba-44e8-ae1c-0811a198acad` · 10:45:22–11:07:09 Thu 3 Dec | [Panda Native APK 131](https://expo.dev/artifacts/eas/L2VpiEj1RE-UsTRVwXd1HE6Lv400Auw08E4WGREsVaY.apk) |
+     | 132 | Finished; Planner walk routes, area filters and Uber | `panda-build-119` · `46797ffe52666d9c78fdda0c644e5a82dd520f1c` | Thu 3 Dec 2026, 12:03:19 | `c9d40bf7-f616-477c-8d11-1eb5d668d1d0` · 12:03:26–12:23:42 Thu 3 Dec | [Panda Native APK 132](https://expo.dev/artifacts/eas/x4twd5CLAMRRWqelbmSwnQW_D85uWX83-5x2Sundycw.apk) |
+     | 133 | Finished; Planner verified-local recommendations | `panda-build-119` · `ec4c4c796d1d749ca363367f85079b7cb26676df` | Thu 3 Dec 2026, 14:01:25 | `3bfe0952-13a3-44e6-b57d-eee6e2496b6d` · 14:05:42–14:26:42 Thu 3 Dec | [Panda Native APK 133](https://expo.dev/artifacts/eas/4NJ0XNYA19ujdzdlqdMtvjVJFQ5iar-Odax_jlkegA8.apk) |
+     | 134 | Finished; Planner Discovery pool and broader choices | `panda-build-119` · `9121faa38dfec657c062762236ad3ac72724695c` | Thu 3 Dec 2026, 15:31:25 | `ae7f69e1-ea2d-449d-80aa-cd23e2d56e8a` · 15:31:43–15:52:48 Thu 3 Dec | [Panda Native APK 134](https://expo.dev/artifacts/eas/OG5H2NDNfGexUgnUiEQTducLDbvoJBkAdZnovRBlago.apk) |
+     | 135 | Finished; Planner hour filters removed and verified route fallbacks added | `panda-build-119` · `a58ff868eb46a97901afaee33254e2d20ab8d0d0` | Thu 3 Dec 2026, 16:48:14 | `e8bf41a9-51a8-4aa7-9a89-f3478f375a67` · 16:48:59–17:10:26 Thu 3 Dec | [Panda Native APK 135](https://expo.dev/artifacts/eas/9LTNxQ4XN2srf5f-k1kSv1-HYx1o5-ZcJUWlG9Oe4ko.apk) |
+     | 136 | Finished; Planner broad search, progressive results and Quick Reserve | `panda-build-119` · `b091e90343121e3c7e526eaf1e4be1689f5b5eab` | Thu 3 Dec 2026, 19:34:20 | `4fc4c855-05fc-4275-9950-0dda479d02f8` · 19:35:28–19:55:51 Thu 3 Dec | [Panda Native APK 136](https://expo.dev/artifacts/eas/c605eoEryKwZ6PwYsC0_McsuFpfNCpSvcP4NSTfuWjI.apk) |
 
     APK 114 was downloaded and verified: HTTP 200, 100,604,948 bytes. SHA-256: `6ef2695dae19d2e6c86d7cd1c440b7164368ddae9b854725c513624ede1b223c`.
 
@@ -52,3 +58,5 @@ APK 124 artifact verified: HTTP 200, 100,626,104 bytes; SHA-256 `572fa5f7c02bd60
 APK 125 artifact verified: HTTP 200, 100,625,216 bytes; SHA-256 `ca4f88c5104e19f9333c214f46cc8a96aec3d9231fef52a5472ff862a7a554bc`. Internal preview only; not installed on a physical device or submitted to a store in this task.
 
 APK 126 artifact verified: HTTP 200, 100,624,572 bytes; SHA-256 `a6c46537f1c164327e9a64a8194490a3003f3d130a015924310b8ba79c871844`. Internal preview only; not installed on a physical device or submitted to a store in this task.
+
+APK 135 artifact downloaded and verified: 100,651,816 bytes; SHA-256 `c84ce762a06eb47a0cb8a3db446a80c5ead0f2f86c2ecdfd518abacc73989ce8`. The ZIP CRC test passed for all 1,362 entries. Internal preview only; not installed on a physical device or submitted to a store in this task.
