@@ -29,8 +29,10 @@ import { mergePlannerVenueSources, plannerCandidateFactsFromDiscovery, type Plan
 import { comparePlannerVenues, filterPlannerCandidatesByPrice, getDefaultPlannerMorningOption, plannerDistanceMeters, plannerLiveSearchQueries, plannerLocationQuery, plannerShuffleCandidate, plannerVenueMatchesArea, plannerVenueMatchesStop, plannerVenueWithinBudget, type PlannerMorningOption } from '@/utils/planner-rules';
 import { fetchPlannerSearchQueries, plannerSearchRequestBody } from '@/utils/planner-live-search';
 import { buildPlannerUberLink } from '@/utils/planner-uber-link';
+import { buildPlannerTransitLink } from '@/utils/planner-transit-link';
+import { loadPlannerRouteMatrix, PLANNER_LEG_MAX_WALK_MINUTES, PLANNER_LEG_MAX_TRANSIT_MINUTES, PLANNER_LEG_MAX_UBER_MINUTES, PLANNER_ROUTE_MATRIX_LIMIT, selectPlannerLegCandidate, type PlannerRouteMeasurements } from '@/utils/planner-route-matrix';
 import { loadPlannerOriginWalkingRoute, PLANNER_MAX_WALK_MINUTES, plannerWalkWithinLimit } from '@/utils/planner-walking-route';
-import { plannerSlotTimeLabel, plannerVenueOpenForSlot, type PlannerOpeningPeriod } from '@/utils/planner-schedule';
+import { plannerSlotTimeLabel, type PlannerOpeningPeriod } from '@/utils/planner-schedule';
 
 const loadPlannerProfile = createPlannerProfileLoader(PANDA_DISCOVERY_API);
 
@@ -128,7 +130,7 @@ const PLAN_MODES: Record<PlannerMode, { emoji: string; title: string; stops: Pla
   },
 };
 
-const PRICE_OPTIONS = ['£££', '££', '£'] as const;
+const PRICE_OPTIONS = ['£', '££', '£££'] as const;
 const PLANNER_ORIGIN_ROUTE_CHECK_LIMIT = 16;
 function normalizePlannerPrice(value?: string): (typeof PRICE_OPTIONS)[number] | null {
   if (value === '££££') return '£££';
@@ -163,6 +165,10 @@ export function venueFromSearchResult(
   result: PlannerSearchResult,
   location = '',
 ): Venue {
+  const categories = Array.isArray(result.categories) ? result.categories : [];
+  const openingHours = Array.isArray(result.openingHours)
+    ? result.openingHours.filter((value): value is string => typeof value === 'string')
+    : undefined;
   const classification = classifyGooglePlace({
     primaryType: result.primaryType,
     types: result.types,
@@ -171,7 +177,7 @@ export function venueFromSearchResult(
   });
   const discoveryCategories = [...new Set([
     ...classification.categories,
-    ...(result.categories ?? []),
+    ...categories,
   ])];
   const category = discoveryCategories.includes('Coffee')
     ? 'Coffee'
@@ -181,7 +187,7 @@ export function venueFromSearchResult(
         ? 'Bar'
         : plannerCategory(result.type);
   const todayIndex = (new Date().getDay() + 6) % 7;
-  const todayHours = result.openingHours?.[todayIndex]?.replace(/^[^:]+:\s*/, '');
+  const todayHours = openingHours?.[todayIndex]?.replace(/^[^:]+:\s*/, '');
   const mapsUri =
     result.directionsLink
     || result.mapsUri
@@ -194,13 +200,13 @@ export function venueFromSearchResult(
     type: result.type,
     distance: 'Live route',
     walkingTime: 'Directions available',
-    rating: result.rating?.toFixed(1) ?? '',
-    ratingCount: result.ratingCount ?? 0,
+    rating: typeof result.rating === 'number' && Number.isFinite(result.rating) ? result.rating.toFixed(1) : '',
+    ratingCount: typeof result.ratingCount === 'number' && Number.isFinite(result.ratingCount) ? result.ratingCount : 0,
     price: result.price ?? '',
-    distanceMeters: result.distanceMeters ?? 0,
+    distanceMeters: typeof result.distanceMeters === 'number' && Number.isFinite(result.distanceMeters) ? result.distanceMeters : 0,
     description: result.fullAddress || result.address || result.type,
     hours: todayHours ?? 'Live hours unavailable',
-    openingHours: result.openingHours,
+    openingHours,
     feature: result.type,
     fullAddress: result.fullAddress || result.address,
     latitude: result.lat,
@@ -221,6 +227,27 @@ export function venueFromSearchResult(
   };
 }
 
+function eligiblePlannerStopCandidates(
+  sourceVenues: Venue[],
+  used: Set<string>,
+  mode: PlannerMode,
+  label: string,
+  morningOption: PlannerMorningOption,
+  candidateFacts: Record<string, PlannerCandidateFacts>,
+  price: string,
+  locationQuery: string,
+  stopIndex: number,
+  rejectedFirstStopIds: Set<string>,
+) {
+  return sourceVenues.filter((venue) => {
+    if (used.has(venue.id)) return false;
+    if (!hasVerifiedPlannerFacts(venue) || !plannerVenueWithinBudget(venue, price)) return false;
+    if (!plannerVenueMatchesArea(venue, locationQuery)) return false;
+    if (stopIndex === 0 && rejectedFirstStopIds.has(venue.id)) return false;
+    return plannerVenueMatchesStop(venue, mode, label, morningOption, candidateFacts[venue.id]);
+  });
+}
+
 function getPlan(
   mode: PlannerMode,
   price: string,
@@ -231,6 +258,7 @@ function getPlan(
   morningOption: PlannerMorningOption,
   candidateFacts: Record<string, PlannerCandidateFacts>,
   rejectedFirstStopIds: Set<string>,
+  routeMeasurements: Record<string, PlannerRouteMeasurements> = {},
   requestedArea = '',
 ): Array<Venue | null> {
   const used = new Set<string>();
@@ -250,34 +278,36 @@ function getPlan(
   const source = nearby;
   const selected: Array<Venue | null> = [];
   PLAN_MODES[mode].stops.forEach((stop, stopIndex) => {
-    const candidates = source
-      .filter((venue) => {
-        if (used.has(venue.id)) return false;
-        const facts = candidateFacts[venue.id];
-        if (facts?.openByStop[stop.label] !== true) return false;
-        if (stopIndex === 0 && rejectedFirstStopIds.has(venue.id)) return false;
-        return plannerVenueMatchesStop(venue, mode, stop.label, morningOption, facts);
-      })
-      .sort((first, second) => {
-        const firstFacts = candidateFacts[first.id];
-        const secondFacts = candidateFacts[second.id];
-        if (mode === 'night' && stop.label === 'Dinner') {
-          return comparePlannerVenues(first, second);
-        }
-        if (mode === 'night' && stop.label === 'Drinks') {
-          const cocktailPriority = Number(secondFacts?.servesCocktails === true) - Number(firstFacts?.servesCocktails === true);
-          if (cocktailPriority) return cocktailPriority;
-        }
-        const anchor = stopIndex > 0 ? selected[stopIndex - 1] : locationQuery ? null : currentLocationCoordinates;
-        const firstDistance = anchor
-          ? plannerDistanceMeters(anchor, first)
-          : Number.isFinite(first.distanceMeters) ? first.distanceMeters : Number.POSITIVE_INFINITY;
-        const secondDistance = anchor
-          ? plannerDistanceMeters(anchor, second)
-          : Number.isFinite(second.distanceMeters) ? second.distanceMeters : Number.POSITIVE_INFINITY;
-        return firstDistance - secondDistance || comparePlannerVenues(first, second);
-      });
-    const venue = plannerShuffleCandidate(candidates, offset);
+    const previousVenue = stopIndex > 0 ? selected[stopIndex - 1] : null;
+    const anchor = previousVenue ?? (locationQuery ? null : currentLocationCoordinates);
+    const candidates = eligiblePlannerStopCandidates(
+      source,
+      used,
+      mode,
+      stop.label,
+      morningOption,
+      candidateFacts,
+      price,
+      locationQuery,
+      stopIndex,
+      rejectedFirstStopIds,
+    ).sort((first, second) => {
+      const firstDistance = anchor
+        ? plannerDistanceMeters(anchor, first)
+        : Number.isFinite(first.distanceMeters) ? first.distanceMeters : Number.POSITIVE_INFINITY;
+      const secondDistance = anchor
+        ? plannerDistanceMeters(anchor, second)
+        : Number.isFinite(second.distanceMeters) ? second.distanceMeters : Number.POSITIVE_INFINITY;
+      return firstDistance - secondDistance || comparePlannerVenues(first, second);
+    });
+    const venue = previousVenue
+      ? selectPlannerLegCandidate(
+        candidates.slice(0, PLANNER_ROUTE_MATRIX_LIMIT),
+        previousVenue,
+        routeMeasurements[previousVenue.id],
+        offset,
+      ).venue
+      : plannerShuffleCandidate(candidates, offset);
     if (!venue) {
       selected.push(null);
       return;
@@ -288,8 +318,13 @@ function getPlan(
   return selected;
 }
 
-function walkBetween(first: Venue, second: Venue) {
-  return first.id !== second.id ? 'Check route to the next stop' : '';
+function plannerRouteMatrixCovers(
+  measurements: Record<string, number | null> | undefined,
+  venues: Venue[],
+) {
+  return Boolean(measurements && venues.every((venue) =>
+    Object.prototype.hasOwnProperty.call(measurements, venue.id),
+  ));
 }
 
 export function PandaPlannerSheet({
@@ -344,6 +379,8 @@ export function PandaPlannerSheet({
   const [remoteSearchState, setRemoteSearchState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const [remoteAreaUnavailable, setRemoteAreaUnavailable] = useState(false);
   const [originWalkingStates, setOriginWalkingStates] = useState<Record<string, PlannerOriginWalkStatus>>({});
+  const [routeMeasurements, setRouteMeasurements] = useState<Record<string, PlannerRouteMeasurements>>({});
+  const routeMatrixInFlight = useRef(new Set<string>());
   const stableSelection = useRef<PlannerSelection | null>(null);
   const restoredPlan = useMemo(() => {
     const ids = String(initialPlanIds || '').split(',').filter(Boolean);
@@ -368,23 +405,17 @@ export function PandaPlannerSheet({
     [currentOriginKey, originWalkingStates],
   );
   const discoveryCandidateFacts = useMemo(
-    () => Object.fromEntries(liveVenues.map((venue) => [
-      venue.id,
-      plannerCandidateFactsFromDiscovery(
-        venue,
-        mode,
-        PLAN_MODES[mode].stops.map((stop) => stop.label),
-        morningOption,
-      ),
-    ])),
-    [liveVenues, mode, morningOption],
+    () => Object.fromEntries(liveVenues
+      .filter((venue) => venue && typeof venue.id === 'string')
+      .map((venue) => [venue.id, plannerCandidateFactsFromDiscovery(venue)])),
+    [liveVenues],
   );
   const localPlan = useMemo(
     () => restoredPlan ?? getPlan(
       mode, price, locationQuery || location, shuffle, locationQuery ? [] : liveVenues, coordinates,
-      morningOption, discoveryCandidateFacts, rejectedFirstStopIds, locationQuery,
+      morningOption, discoveryCandidateFacts, rejectedFirstStopIds, routeMeasurements, locationQuery,
     ),
-    [coordinates, discoveryCandidateFacts, liveVenues, location, locationQuery, mode, morningOption, price, rejectedFirstStopIds, restoredPlan, shuffle],
+    [coordinates, discoveryCandidateFacts, liveVenues, location, locationQuery, mode, morningOption, price, rejectedFirstStopIds, restoredPlan, routeMeasurements, shuffle],
   );
   const needsSupplementalSearch = !restoredPlan
     && (Boolean(locationQuery) || localPlan.some((venue) => !venue));
@@ -405,16 +436,30 @@ export function PandaPlannerSheet({
       ? getPlan(
         mode, price, locationQuery || 'Current location', shuffle, supplementalSourceVenues ?? remoteCandidates,
         locationQuery ? null : coordinates, morningOption, supplementalCandidateFacts,
-        rejectedFirstStopIds, remoteLocation,
+        rejectedFirstStopIds, routeMeasurements, remoteLocation,
       )
       : null,
-    [coordinates, locationQuery, mode, morningOption, price, remoteCandidateFacts, remoteCandidates, remoteLocation, remoteMode, remoteMorningOption, remotePrice, rejectedFirstStopIds, shuffle, supplementalCandidateFacts, supplementalSourceVenues],
+    [coordinates, locationQuery, mode, morningOption, price, remoteCandidateFacts, remoteCandidates, remoteLocation, remoteMode, remoteMorningOption, remotePrice, rejectedFirstStopIds, routeMeasurements, shuffle, supplementalCandidateFacts, supplementalSourceVenues],
   );
   const proposedSlots = remotePlan && remoteLocation === locationQuery && remoteMode === mode
       && remotePrice === price && remoteMorningOption === morningOption
     ? remotePlan
     : localPlan;
-  const selectionKey = JSON.stringify([mode, price, locationQuery, morningOption, shuffle, [...rejectedFirstStopIds].sort(), openRequest]);
+  const routePlanMatchesRemote = Boolean(remoteCandidates
+    && remoteLocation === locationQuery
+    && remoteMode === mode
+    && remotePrice === price
+    && remoteMorningOption === morningOption);
+  const routeSourceVenues = routePlanMatchesRemote
+    ? supplementalSourceVenues ?? remoteCandidates ?? []
+    : locationQuery ? [] : liveVenues;
+  const routeCandidateFacts = routePlanMatchesRemote
+    ? supplementalCandidateFacts
+    : discoveryCandidateFacts;
+  const selectionKey = JSON.stringify([
+    mode, price, locationQuery, morningOption, shuffle, [...rejectedFirstStopIds].sort(),
+    routeMeasurements, openRequest,
+  ]);
   const selection = retainPlannerSelection(stableSelection.current, selectionKey, proposedSlots, config.stops.length);
   const planSlots = selection.venues;
   const firstOriginWalkingKey = !locationQuery && !restoredPlan && planSlots[0] && coordinates
@@ -429,6 +474,7 @@ export function PandaPlannerSheet({
     .filter(([key, status]) => key.startsWith(`${currentOriginKey}|`)
       && status !== 'checking' && status !== 'limitReached')
     .length;
+  const firstStopChecking = Boolean(firstOriginWalkingKey && firstOriginWalkingStatus !== 'reachable');
 
   useEffect(() => {
     if (!open || locationQuery || restoredPlan || !coordinates || !planSlots[0] || !firstOriginWalkingKey) {
@@ -483,10 +529,131 @@ export function PandaPlannerSheet({
     };
   }, [coordinates, firstOriginWalkingKey, locationQuery, open, originWalkAttempts, planSlots, restoredPlan]);
 
-  const firstStopChecking = Boolean(firstOriginWalkingKey && firstOriginWalkingStatus !== 'reachable');
-  const displayPlanSlots = firstStopChecking || !planSlots[0]
-    ? planSlots.map(() => null)
-    : planSlots;
+  useEffect(() => {
+    if (!open || restoredPlan || firstStopChecking || !planSlots[0]) return undefined;
+    let active = true;
+    const controller = new AbortController();
+    let requestKey = '';
+
+    const verifyNextLeg = async () => {
+      for (let stopIndex = 1; stopIndex < config.stops.length; stopIndex += 1) {
+        const origin = planSlots[stopIndex - 1];
+        if (!origin) return;
+        const used = new Set(planSlots.slice(0, stopIndex)
+          .filter((venue): venue is Venue => Boolean(venue))
+          .map((venue) => venue.id));
+        const destinations = eligiblePlannerStopCandidates(
+          routeSourceVenues,
+          used,
+          mode,
+          config.stops[stopIndex].label,
+          morningOption,
+          routeCandidateFacts,
+          price,
+          locationQuery,
+          stopIndex,
+          new Set(),
+        )
+          .sort((first, second) => plannerDistanceMeters(origin, first) - plannerDistanceMeters(origin, second))
+          .slice(0, PLANNER_ROUTE_MATRIX_LIMIT);
+        if (!destinations.length) return;
+
+        const current = routeMeasurements[origin.id] ?? {};
+        const walkingComplete = plannerRouteMatrixCovers(current.walking, destinations);
+        const hasWalkable = walkingComplete && destinations.some((venue) => {
+          const minutes = current.walking?.[venue.id];
+          return typeof minutes === 'number' && minutes <= PLANNER_LEG_MAX_WALK_MINUTES;
+        });
+        const transitComplete = plannerRouteMatrixCovers(current.transit, destinations);
+        const hasTransitOption = transitComplete && destinations.some((venue) => {
+          const minutes = current.transit?.[venue.id];
+          return typeof minutes === 'number' && minutes <= PLANNER_LEG_MAX_TRANSIT_MINUTES;
+        });
+        const drivingComplete = plannerRouteMatrixCovers(current.driving, destinations);
+        const travelMode = !walkingComplete
+          ? 'walking'
+          : !hasWalkable && !transitComplete
+            ? 'transit'
+            : !hasWalkable && !hasTransitOption && !drivingComplete
+              ? 'driving'
+              : null;
+        if (!travelMode) continue;
+
+        const destinationIds = destinations.map((venue) => venue.id);
+        requestKey = `${origin.id}|${travelMode}|${destinationIds.join(',')}`;
+        if (routeMatrixInFlight.current.has(requestKey)) return;
+        routeMatrixInFlight.current.add(requestKey);
+        try {
+          const result = await loadPlannerRouteMatrix(
+            PANDA_RUNTIME_API,
+            origin.id,
+            destinationIds,
+            travelMode,
+            controller.signal,
+          );
+          if (active && !controller.signal.aborted) {
+            setRouteMeasurements((previous) => ({
+              ...previous,
+              [origin.id]: { ...previous[origin.id], [travelMode]: result },
+            }));
+          }
+        } catch {
+          if (active && !controller.signal.aborted) {
+            setRouteMeasurements((previous) => ({
+              ...previous,
+              [origin.id]: {
+                ...previous[origin.id],
+                [travelMode]: Object.fromEntries(destinationIds.map((id) => [id, null])),
+              },
+            }));
+          }
+        } finally {
+          routeMatrixInFlight.current.delete(requestKey);
+        }
+        return;
+      }
+    };
+
+    void verifyNextLeg();
+    return () => {
+      active = false;
+      controller.abort();
+      if (requestKey) routeMatrixInFlight.current.delete(requestKey);
+    };
+  }, [
+    config.stops,
+    firstStopChecking,
+    locationQuery,
+    mode,
+    morningOption,
+    open,
+    planSlots,
+    price,
+    restoredPlan,
+    routeCandidateFacts,
+    routeMeasurements,
+    routeSourceVenues,
+  ]);
+
+  let allPreviousLegsVerified = !firstStopChecking && Boolean(planSlots[0]);
+  const displayPlanSlots = planSlots.map((venue, index) => {
+    if (!venue || !allPreviousLegsVerified) {
+      allPreviousLegsVerified = false;
+      return null;
+    }
+    if (index === 0) return venue;
+    const origin = planSlots[index - 1];
+    if (!origin) {
+      allPreviousLegsVerified = false;
+      return null;
+    }
+    const leg = selectPlannerLegCandidate([venue], origin, routeMeasurements[origin.id]);
+    if (!leg.confirmed || !leg.venue) {
+      allPreviousLegsVerified = false;
+      return null;
+    }
+    return venue;
+  });
   useEffect(() => {
     stableSelection.current = open ? selection : null;
   }, [open, selection]);
@@ -512,6 +679,45 @@ export function PandaPlannerSheet({
   const locationSuggestions = AREA_SUGGESTIONS.filter((area) =>
     !locationQuery || area.toLowerCase().includes(locationQuery),
   );
+  const resetRemoteSearch = () => {
+    setRemoteCandidates(null);
+    setRemoteLocation('');
+    setRemoteMode(null);
+    setRemoteMorningOption(null);
+    setRemotePrice(null);
+    setRemoteCandidateFacts({});
+    setRemoteAreaUnavailable(false);
+    setRemoteSearchState('idle');
+  };
+  const openUberForLeg = async (destination: Venue, origin: Venue) => {
+    const pickup = typeof origin.latitude === 'number' && typeof origin.longitude === 'number'
+      ? { latitude: origin.latitude, longitude: origin.longitude }
+      : null;
+    const url = buildPlannerUberLink(destination, pickup);
+    if (!url) {
+      Alert.alert('Uber destination unavailable', 'This stop does not have a usable address yet.');
+      return;
+    }
+    try {
+      await Linking.openURL(url);
+      setOpen(false);
+    } catch {
+      Alert.alert('Could not open Uber', 'Check your connection or open Uber and try again.');
+    }
+  };
+  const openTransitForLeg = async (destination: Venue, origin: Venue) => {
+    const url = buildPlannerTransitLink(origin, destination);
+    if (!url) {
+      Alert.alert('Transit directions unavailable', 'These stops do not have usable map coordinates yet.');
+      return;
+    }
+    try {
+      await Linking.openURL(url);
+      setOpen(false);
+    } catch {
+      Alert.alert('Could not open directions', 'Check your connection and try again.');
+    }
+  };
 
   useEffect(() => {
     if (!open || restoredPlan || !needsSupplementalSearch) {
@@ -570,7 +776,12 @@ export function PandaPlannerSheet({
             setRemoteSearchState('error');
             return;
           }
-          const candidates = payload.venues ?? [];
+          const candidates = Array.isArray(payload.venues)
+            ? payload.venues.filter((candidate) => candidate
+              && typeof candidate.id === 'string'
+              && typeof candidate.name === 'string'
+              && typeof candidate.type === 'string')
+            : [];
           const factsById: Record<string, PlannerCandidateFacts> = {};
           for (const candidate of candidates) {
             factsById[candidate.id] = {
@@ -579,10 +790,6 @@ export function PandaPlannerSheet({
               servesLunch: candidate.servesLunch,
               servesDinner: candidate.servesDinner,
               servesCocktails: candidate.servesCocktails,
-              openByStop: Object.fromEntries(PLAN_MODES[mode].stops.map((stop) => [
-                stop.label,
-                plannerVenueOpenForSlot(candidate, mode, stop.label, morningOption),
-              ])),
             };
           }
           const areaCandidates = candidates
@@ -708,6 +915,7 @@ export function PandaPlannerSheet({
                     accessibilityRole="tab"
                     accessibilityState={{ selected: item === mode }}
                     onPress={() => {
+                      if (item !== mode) resetRemoteSearch();
                       setMode(item);
                       setShuffle(0);
                     }}
@@ -738,6 +946,7 @@ export function PandaPlannerSheet({
                     accessibilityRole="tab"
                     accessibilityState={{ selected: morningOption === option.value }}
                     onPress={() => {
+                      if (option.value !== morningOption) resetRemoteSearch();
                       setMorningOption(option.value);
                       setShuffle(0);
                     }}
@@ -809,7 +1018,11 @@ export function PandaPlannerSheet({
                     accessibilityLabel={`Plan up to ${option}`}
                     accessibilityRole="button"
                     accessibilityState={{ selected: option === price }}
-                    onPress={() => setPrice(option)}
+                    onPress={() => {
+                      if (option !== price) resetRemoteSearch();
+                      setPrice(option);
+                      setShuffle(0);
+                    }}
                     style={[
                       styles.priceButton,
                       { borderColor: colors.border },
@@ -860,7 +1073,7 @@ export function PandaPlannerSheet({
             ) : null}
 
             <Text style={[styles.filterStatus, { color: colors.mutedForeground }]}>
-              {displayedLocation}{!locationQuery ? ` · first stop max ${PLANNER_MAX_WALK_MINUTES}-minute verified walk` : ''} · Price level {price}
+              {displayedLocation}{!locationQuery ? ` · first stop max ${PLANNER_MAX_WALK_MINUTES}-minute verified walk` : ''} · Price level {price} · Opening hours do not filter results
               {remoteSearchState === 'loading' ? ' · Checking Discovery and nearby places…' : ''}
               {remoteSearchState === 'ready' ? locationQuery ? ' · Live Google Places results' : ' · Discovery + nearby results' : ''}
               {remoteSearchState === 'idle' && !locationQuery && liveVenues.length ? ' · Discovery results' : ''}
@@ -882,6 +1095,23 @@ export function PandaPlannerSheet({
               {config.stops.map((stop, index) => {
                 const venue = displayPlanSlots[index];
                 const nextVenue = displayPlanSlots[index + 1];
+                const routeOrigin = index > 0 ? displayPlanSlots[index - 1] : null;
+                const plannedVenue = planSlots[index];
+                const plannedOrigin = index > 0 ? planSlots[index - 1] : null;
+                const routeCheckPending = Boolean(index > 0 && plannedVenue && plannedOrigin
+                  && !selectPlannerLegCandidate(
+                    [plannedVenue],
+                    plannedOrigin,
+                    routeMeasurements[plannedOrigin.id],
+                  ).confirmed);
+                const legSelection = venue && routeOrigin
+                  ? selectPlannerLegCandidate([venue], routeOrigin, routeMeasurements[routeOrigin.id])
+                  : null;
+                const nextLegSelection = venue && nextVenue
+                  ? selectPlannerLegCandidate([nextVenue], venue, routeMeasurements[venue.id])
+                  : null;
+                const isUberLeg = legSelection?.mode === 'driving';
+                const isTransitLeg = legSelection?.mode === 'transit';
                 const currentSlotStatus = index === 0 ? firstOriginWalkingStatus : undefined;
                 const noReachableFirstStop = index === 0 && !venue && !locationQuery
                   && rejectedFirstStopIds.size > 0 && remoteSearchState === 'ready';
@@ -929,7 +1159,9 @@ export function PandaPlannerSheet({
                             {venue.fullAddress}
                           </Text>
                           <Text numberOfLines={1} style={[styles.venueMeta, { color: colors.green700 }]}>
-                            {mode === 'morning' ? 'Open now' : `Open at ${plannerSlotTimeLabel(mode, stop.label, morningOption)}`}
+                            {mode === 'morning'
+                              ? venue.openNow ? 'Open now' : 'Check opening hours'
+                              : `Planned ${plannerSlotTimeLabel(mode, stop.label, morningOption)}`}
                             {venue.rating ? ` · ★${venue.rating}` : ''}
                             {venue.ratingCount ? ` (${venue.ratingCount})` : ''}
                             {venue.price ? ` · ${venue.price}` : ''}
@@ -950,16 +1182,34 @@ export function PandaPlannerSheet({
                           style={styles.plannerReserveButton}
                         />
                         <Pressable
-                          accessibilityLabel={`Walking directions to ${venue.name}`}
+                          accessibilityLabel={isUberLeg
+                            ? `Get an Uber from ${routeOrigin?.name || 'the previous stop'} to ${venue.name}`
+                            : isTransitLeg
+                              ? `Get transit directions from ${routeOrigin?.name || 'the previous stop'} to ${venue.name}`
+                              : `Walking directions to ${venue.name}`}
                           accessibilityRole="button"
-                          onPress={() => {
-                            setOpen(false);
-                            onOpenDirections(venue, { plan, mode, price, location });
-                          }}
+                          onPress={() => isUberLeg && routeOrigin
+                            ? void openUberForLeg(venue, routeOrigin)
+                            : isTransitLeg && routeOrigin
+                              ? void openTransitForLeg(venue, routeOrigin)
+                              : (() => {
+                                setOpen(false);
+                                onOpenDirections(venue, { plan, mode, price, location });
+                              })()}
                           style={styles.walkingLink}
                         >
-                          <Ionicons name="walk-outline" size={17} color={colors.goldDeep} />
-                          <Text style={[styles.walkingLinkText, { color: colors.goldDeep }]}>Walking directions</Text>
+                          {isUberLeg
+                            ? <MaterialCommunityIcons name="taxi" size={17} color={colors.goldDeep} />
+                            : isTransitLeg
+                              ? <MaterialCommunityIcons name="bus" size={17} color={colors.goldDeep} />
+                              : <Ionicons name="walk-outline" size={17} color={colors.goldDeep} />}
+                          <Text style={[styles.walkingLinkText, { color: colors.goldDeep }]}>
+                            {isUberLeg
+                              ? `Uber · ~${legSelection?.durationMinutes ?? ''} min`
+                              : isTransitLeg
+                                ? `Transit · ~${legSelection?.durationMinutes ?? ''} min`
+                                : 'Walking directions'}
+                          </Text>
                         </Pressable>
                       </View>
                     </>
@@ -974,6 +1224,8 @@ export function PandaPlannerSheet({
                         <Text style={[styles.emptySlotTitle, { color: colors.foreground }]}>
                           {remoteSearchState === 'loading'
                             ? `Checking live ${stop.label.toLowerCase()} venues and prices…`
+                            : routeCheckPending
+                              ? 'Checking route to the nearest venue…'
                             : firstStopStatusMessage && currentSlotStatus === 'checking'
                               ? 'Checking walking time from your location…'
                               : firstStopStatusMessage && currentSlotStatus === 'unavailable'
@@ -986,10 +1238,14 @@ export function PandaPlannerSheet({
                               ? remoteAreaUnavailable
                                 ? 'Could not verify this area'
                                 : 'Live venue and price checks unavailable'
-                              : `No verified open ${stop.label.toLowerCase()} venue within this budget`}
+                                  : index > 0
+                                    ? `No nearby venue fits the ${PLANNER_LEG_MAX_WALK_MINUTES}-minute walk, ${PLANNER_LEG_MAX_TRANSIT_MINUTES}-minute transit or ${PLANNER_LEG_MAX_UBER_MINUTES}-minute Uber limit`
+                                    : `No verified ${stop.label.toLowerCase()} venue within this budget`}
                         </Text>
                         <Text style={[styles.emptySlotBody, { color: colors.mutedForeground }]}>
-                          {firstStopStatusMessage && currentSlotStatus === 'checking'
+                          {routeCheckPending
+                            ? `Planner checks walking first, then transit, then Uber. The limits are ${PLANNER_LEG_MAX_WALK_MINUTES}, ${PLANNER_LEG_MAX_TRANSIT_MINUTES} and ${PLANNER_LEG_MAX_UBER_MINUTES} minutes.`
+                          : firstStopStatusMessage && currentSlotStatus === 'checking'
                             ? 'Planner is checking the actual walking route before recommending this stop.'
                             : firstStopStatusMessage && currentSlotStatus === 'unavailable'
                               ? 'Planner will not present a current-location venue until its walking time can be verified. Try a neighbourhood search or shuffle.'
@@ -997,7 +1253,7 @@ export function PandaPlannerSheet({
                                 ? 'Planner checked nearby options and will not recommend a longer walk.'
                             : remoteAreaUnavailable
                             ? 'Try a nearby area or postcode. Planner will not substitute venues from somewhere else.'
-                            : 'Panda checks current venue availability, ratings and listed prices. Unknown prices are not treated as affordable.'}
+                            : 'Panda checks ratings and listed prices. Opening hours do not remove venues; check the venue before you go. Unknown prices are not treated as affordable.'}
                         </Text>
                       </View>
                     </View>
@@ -1006,7 +1262,11 @@ export function PandaPlannerSheet({
                     <View style={styles.connector}>
                       <View style={[styles.connectorLine, { backgroundColor: colors.goldLine }]} />
                       <Text style={[styles.connectorText, { color: colors.foreground }]}>
-                        ↓ {walkBetween(venue, nextVenue)}
+                        ↓ {nextLegSelection?.mode === 'driving'
+                          ? `Uber drive estimate · ~${nextLegSelection.durationMinutes} min`
+                          : nextLegSelection?.mode === 'transit'
+                            ? `Transit · ~${nextLegSelection.durationMinutes} min`
+                            : `Verified walk · ${nextLegSelection?.durationMinutes ?? ''} min`}
                       </Text>
                     </View>
                   ) : null}
@@ -1027,7 +1287,7 @@ export function PandaPlannerSheet({
                 <Text style={[styles.shuffleText, { color: colors.honeyInk }]}>Panda Shuffle</Text>
               </Pressable>
               <Pressable
-                accessibilityLabel="View planner route for walking and transit"
+                accessibilityLabel="View planner route for walking, transit and Uber"
                 accessibilityRole="button"
                 disabled={!plan.length}
                 onPress={() => {
