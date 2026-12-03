@@ -29,6 +29,12 @@ test('current-location searches retain their GPS coordinates', () => {
   );
 });
 
+test('current-location venue selection uses the phone distance limit', () => {
+  assert.match(plannerSource, /plannerVenueWithinCurrentLocationRadius\(venue, currentLocationCoordinates\)/);
+  assert.match(plannerSource, /plannerVenueWithinCurrentLocationRadius\(venue, coordinates\)/);
+  assert.match(plannerSource, /within \$\{\(PLANNER_CURRENT_LOCATION_RADIUS_METERS \/ 1000\)\.toFixed\(1\)\} km/);
+});
+
 test('Planner loads all three bounded pages and deduplicates Place IDs', async () => {
   assert.equal(PLANNER_SEARCH_TARGET_VENUES, 60);
   const requests = [];
