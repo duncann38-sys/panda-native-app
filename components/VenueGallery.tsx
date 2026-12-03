@@ -103,7 +103,6 @@ export function VenueGallery({
     bottom: interpolate(expandProgress.value, [0, 1], [0, bottom + 94]),
   }));
   const activeIndex = visibleGalleryPhotoIndex(transitionState);
-  const selectedIndex = selectedGalleryPhotoIndex(transitionState);
   const activePhoto = activeIndex === null ? undefined : photos[activeIndex];
   const credit = creditName(activePhoto?.attribution);
   const loading = Boolean(visible && activePhoto && (
@@ -237,7 +236,7 @@ export function VenueGallery({
   };
 
   const panResponder = useMemo(() => PanResponder.create({
-    onStartShouldSetPanResponder: () => false,
+    onStartShouldSetPanResponder: () => true,
     onMoveShouldSetPanResponder: (_event, gesture) =>
       Math.abs(gesture.dx) > 18 && Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.2,
     onMoveShouldSetPanResponderCapture: (_event, gesture) =>
@@ -275,6 +274,7 @@ export function VenueGallery({
       swipeStartIndex.current = null;
       requestedSwipeTarget.current = null;
       if (target !== requestedTarget) movePhoto(target ?? startIndex);
+      if (!visible && Math.abs(gesture.dx) < 18 && Math.abs(gesture.dy) < 18) onOpen();
     },
     onPanResponderTerminate: () => {
       const startIndex = swipeStartIndex.current;
@@ -283,7 +283,7 @@ export function VenueGallery({
       requestedSwipeTarget.current = null;
     },
     onPanResponderTerminationRequest: () => false,
-  }), [movePhoto, photos.length]);
+  }), [movePhoto, onOpen, photos.length, visible]);
 
   return (
     <View
@@ -307,6 +307,7 @@ export function VenueGallery({
       >
         {visible ? <StatusBar barStyle="light-content" backgroundColor={colors.photoViewerBackground} /> : null}
         <View
+          testID="venue-gallery-swipe-stage"
           style={[StyleSheet.absoluteFillObject, imageStageAnimatedStyle]}
           {...panResponder.panHandlers}
         >
@@ -344,15 +345,6 @@ export function VenueGallery({
               />
             );
           })}
-          {!visible ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Open ${venueName} full-screen photos`}
-              testID="gallery-open"
-              onPress={onOpen}
-              style={StyleSheet.absoluteFillObject}
-            />
-          ) : null}
         </View>
 
         {visible && loading ? (
@@ -387,42 +379,33 @@ export function VenueGallery({
         ) : null}
 
         {visible && photos.length > 1 ? (
-          <>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Previous photo"
-              accessibilityState={{ disabled: selectedIndex === 0 }}
-              testID="gallery-previous"
-              disabled={selectedIndex === 0}
-              onPress={() => movePhoto((selectedIndex ?? 0) - 1)}
-              hitSlop={8}
-              style={[
-                styles.navButton,
-                styles.previousButton,
-                { top: height * 0.5 - 24, backgroundColor: colors.photoOverlay, borderColor: colors.goldLine },
-                selectedIndex === 0 && styles.disabledButton,
-              ]}
-            >
-              <PandaIcon name="arrow-left" color={colors.photoCredit} size={23} />
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Next photo"
-              accessibilityState={{ disabled: selectedIndex === photos.length - 1 }}
-              testID="gallery-next"
-              disabled={selectedIndex === photos.length - 1}
-              onPress={() => movePhoto((selectedIndex ?? 0) + 1)}
-              hitSlop={8}
-              style={[
-                styles.navButton,
-                styles.nextButton,
-                { top: height * 0.5 - 24, backgroundColor: colors.photoOverlay, borderColor: colors.goldLine },
-                selectedIndex === photos.length - 1 && styles.disabledButton,
-              ]}
-            >
-              <PandaIcon name="arrow-left" color={colors.photoCredit} size={23} />
-            </Pressable>
-          </>
+          <View
+            testID="gallery-pagination"
+            accessibilityLabel={`Photo ${activeIndex === null ? 0 : activeIndex + 1} of ${photos.length}`}
+            pointerEvents="box-none"
+            style={[styles.viewerPagination, { bottom: bottom + 58 }]}
+          >
+            {photos.map((_, index) => (
+              <Pressable
+                key={`gallery-dot-${index}`}
+                testID={`gallery-photo-dot-${index}`}
+                accessibilityRole="button"
+                accessibilityLabel={`Show photo ${index + 1} of ${photos.length}`}
+                accessibilityState={{ selected: index === activeIndex }}
+                onPress={() => movePhoto(index)}
+                hitSlop={5}
+                style={styles.viewerDotTarget}
+              >
+                <View
+                  style={[
+                    styles.viewerDot,
+                    index === activeIndex && styles.viewerActiveDot,
+                    { backgroundColor: colors.photoCredit },
+                  ]}
+                />
+              </Pressable>
+            ))}
+          </View>
         ) : null}
 
         {visible ? (
@@ -447,15 +430,11 @@ export function VenueGallery({
                 { bottom: bottom + 12, backgroundColor: colors.green900, borderColor: colors.goldLine },
               ]}
             >
-              <View style={styles.captionTop}>
-                <Text style={[styles.venueName, { color: colors.photoCredit }]} numberOfLines={1}>
-                  {venueName}
-                </Text>
-                {activePhoto ? (
-                  <Text style={[styles.counter, { color: colors.goldDeep }]}>{(activeIndex ?? 0) + 1} / {photos.length}</Text>
-                ) : null}
-              </View>
-              <Text style={[styles.attribution, { color: colors.photoCredit }]} numberOfLines={2}>
+              <Text
+                testID="gallery-photo-attribution"
+                style={[styles.attribution, { color: colors.photoCredit }]}
+                numberOfLines={2}
+              >
                 {activePhoto ? (credit ? `Photo by ${credit}` : 'Google Maps photo') : 'No photo credit available'}
               </Text>
             </View>
@@ -470,19 +449,6 @@ export function VenueGallery({
             />
             <View pointerEvents="none" style={styles.heroOverlay}>
               <View style={styles.heroCaptionBlock}>
-                {credit ? (
-                  <View style={[styles.heroCredit, { backgroundColor: cardColors.photoCreditBackground }]}>
-                    <Text
-                      numberOfLines={2}
-                      style={[
-                        styles.heroCreditText,
-                        { color: cardColors.photoCreditForeground, fontFamily: fonts.medium },
-                      ]}
-                    >
-                      {credit}
-                    </Text>
-                  </View>
-                ) : null}
                 <Text
                   numberOfLines={1}
                   style={[styles.heroCaption, { color: cardColors.onGreen, fontFamily: fonts.display }]}
@@ -589,16 +555,6 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: 6,
   },
-  heroCredit: {
-    borderRadius: 999,
-    maxWidth: '90%',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-  },
-  heroCreditText: {
-    fontSize: 10,
-    letterSpacing: 0.2,
-  },
   heroCaption: {
     fontSize: 18,
     lineHeight: 22,
@@ -668,25 +624,6 @@ const styles = StyleSheet.create({
     fontSize: 14,
     textAlign: 'center',
   },
-  navButton: {
-    alignItems: 'center',
-    borderRadius: 24,
-    borderWidth: StyleSheet.hairlineWidth,
-    height: 48,
-    justifyContent: 'center',
-    position: 'absolute',
-    width: 48,
-  },
-  previousButton: {
-    left: 14,
-  },
-  nextButton: {
-    right: 14,
-    transform: [{ rotate: '180deg' }],
-  },
-  disabledButton: {
-    opacity: 0.38,
-  },
   closeButton: {
     alignItems: 'center',
     borderRadius: 25,
@@ -706,26 +643,33 @@ const styles = StyleSheet.create({
     position: 'absolute',
     right: 18,
   },
-  captionTop: {
+  viewerPagination: {
     alignItems: 'center',
+    alignSelf: 'center',
     flexDirection: 'row',
-    gap: 10,
-    justifyContent: 'space-between',
+    gap: 3,
+    justifyContent: 'center',
+    position: 'absolute',
   },
-  venueName: {
-    flex: 1,
-    fontFamily: 'Inter_700Bold',
-    fontSize: 16,
+  viewerDotTarget: {
+    alignItems: 'center',
+    height: 24,
+    justifyContent: 'center',
+    minWidth: 16,
   },
-  counter: {
-    fontFamily: 'Inter_700Bold',
-    fontSize: 12,
-    letterSpacing: 0.7,
+  viewerDot: {
+    borderRadius: 5,
+    height: 6,
+    opacity: 0.56,
+    width: 6,
+  },
+  viewerActiveDot: {
+    opacity: 1,
+    width: 18,
   },
   attribution: {
     fontFamily: 'Inter_500Medium',
     fontSize: 12,
     lineHeight: 17,
-    marginTop: 5,
   },
 });

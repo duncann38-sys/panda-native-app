@@ -78,6 +78,7 @@ export function VenueCard({
           placeholderMode={compactPreview ? 'clean' : 'initial'}
           photoVisibilitySurface={activitySurface}
           prefetchAdjacentPhotos={Boolean(activitySurface)}
+          showPagination={activitySurface !== 'banging'}
           preferDirectPhotoNames={editorial && venue.banging && !venue.promoted && !venue.premium}
         />
         {editorial && !compactPreview ? (

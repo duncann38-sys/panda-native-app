@@ -41,7 +41,6 @@ export function SuggestionRow({
     venue.type && venue.type !== 'Venue' ? venue.type : undefined,
     venue.walkingTime,
   ].filter(Boolean).join(' · ');
-  const photoCredit = venue.photoAttributions[0]?.trim();
   const rating = Number(venue.rating);
   const hasRating = Number.isFinite(rating) && rating > 0 && rating <= 5;
   if (isNonHospitalityVenue(venue)) return <NonHospitalityCard venue={venue} saved={saved} onPress={onPress} onToggleSaved={onToggleSaved} activitySurface={activitySurface} />;
@@ -75,11 +74,6 @@ export function SuggestionRow({
             maxDimension={400}
             photoVisibilitySurface={activitySurface === 'discovery' ? 'discovery' : undefined}
           />
-          {photoCredit ? (
-            <View pointerEvents="none" style={[styles.photoCredit, { backgroundColor: cardColors.photoCreditBackground }]}>
-              <Text numberOfLines={1} style={[styles.photoCreditText, { color: cardColors.photoCreditForeground, fontFamily: fonts.medium }]}>{photoCredit}</Text>
-            </View>
-          ) : null}
         </View>
         <View style={styles.copy}>
           {venue.promoted && (
@@ -164,8 +158,6 @@ const styles = StyleSheet.create({
   promoted: { shadowOpacity: 0.11, elevation: 3 },
   open: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 10, alignSelf: 'stretch' },
   photo: { borderRadius: 11, height: 74, overflow: 'hidden', width: 70 },
-  photoCredit: { borderRadius: 4, bottom: 4, left: 4, maxWidth: 62, paddingHorizontal: 4, paddingVertical: 2, position: 'absolute' },
-  photoCreditText: { fontSize: 7 },
   copy: { flex: 1, minWidth: 0 },
   name: { fontSize: 15, fontWeight: '700', lineHeight: 18, letterSpacing: -0.25 },
   promotedLabel: { alignSelf: 'flex-start', borderRadius: 999, borderWidth: 1, marginBottom: 4, paddingHorizontal: 6, paddingVertical: 2 },

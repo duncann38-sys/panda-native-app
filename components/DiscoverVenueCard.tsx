@@ -35,7 +35,6 @@ export function DiscoverVenueCard({
     venue.type && venue.type !== 'Venue' ? venue.type : undefined,
     venue.walkingTime,
   ].filter(Boolean).join(' · ');
-  const photoCredit = venue.photoAttributions[0]?.trim();
   const rating = Number(venue.rating);
   const hasRating = Number.isFinite(rating) && rating > 0 && rating <= 5;
 
@@ -69,11 +68,6 @@ export function DiscoverVenueCard({
             photoVisibilitySurface={activitySurface === 'discovery' ? 'discovery' : undefined}
             prefetchAdjacentPhotos={activitySurface === 'discovery'}
           />
-          {photoCredit ? (
-            <View pointerEvents="none" style={[styles.photoCredit, { backgroundColor: cardColors.photoCreditBackground }]}>
-              <Text numberOfLines={1} style={[styles.photoCreditText, { color: cardColors.photoCreditForeground, fontFamily: fonts.medium }]}>{photoCredit}</Text>
-            </View>
-          ) : null}
         </View>
         <View style={styles.copy}>
           {venue.promoted && (
@@ -146,8 +140,6 @@ const styles = StyleSheet.create({
   promoted: { shadowOpacity: 0.1, elevation: 2 },
   open: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 12, alignSelf: 'stretch' },
   photo: { borderRadius: 15, height: 86, overflow: 'hidden', width: 80 },
-  photoCredit: { borderRadius: 4, bottom: 4, left: 4, maxWidth: 62, paddingHorizontal: 4, paddingVertical: 2, position: 'absolute' },
-  photoCreditText: { fontSize: 7 },
   copy: { flex: 1, minWidth: 0 },
   name: { fontSize: 17.5, lineHeight: 24, fontWeight: '700', letterSpacing: -0.35, includeFontPadding: true },
   promotedLabel: { alignSelf: 'flex-start', borderRadius: 6, borderWidth: StyleSheet.hairlineWidth, marginBottom: 5, paddingHorizontal: 7, paddingVertical: 3 },

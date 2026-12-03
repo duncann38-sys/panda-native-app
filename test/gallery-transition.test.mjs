@@ -78,7 +78,7 @@ test('failed selected photos leave the previous photo visible and can be retried
   assert.doesNotMatch(gallery, /Loading next photo/);
 });
 
-test('opening the full-screen viewer expands the mounted memory-cached hero image', () => {
+test('the venue hero opens a simple dot-led viewer with the same photo source', () => {
   const detail = readFileSync(new URL('../app/venue/[id].tsx', import.meta.url), 'utf8');
   const gallery = readFileSync(new URL('../components/VenueGallery.tsx', import.meta.url), 'utf8');
 
@@ -94,6 +94,12 @@ test('opening the full-screen viewer expands the mounted memory-cached hero imag
   assert.match(gallery, /photoUriAtSize\(photo\.uri, 1200\)/);
   assert.match(gallery, /if \(photoIndex === null\) return null;/);
   assert.match(gallery, /if \(!visible && slot !== transitionState\.visibleSlot\) return null;/);
+  assert.match(gallery, /onStartShouldSetPanResponder: \(\) => true/);
+  assert.match(gallery, /if \(!visible && Math\.abs\(gesture\.dx\) < 18[\s\S]{0,80}onOpen\(\)/);
+  assert.match(gallery, /testID="gallery-pagination"/);
+  assert.match(gallery, /testID=\{`gallery-photo-dot-\$\{index\}`\}/);
+  assert.match(gallery, /testID="gallery-photo-attribution"/);
+  assert.doesNotMatch(gallery, /gallery-previous|gallery-next|styles\.venueName|styles\.counter/);
 });
 
 test('loading another photo keeps the displayed image mounted', () => {
