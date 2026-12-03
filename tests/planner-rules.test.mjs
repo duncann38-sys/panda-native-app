@@ -18,6 +18,7 @@ const {
   plannerVenueIsOpen,
   plannerVenueMatchesStop,
   plannerVenueWithinBudget,
+  plannerVenueWithinCurrentLocationRadius,
 } = await import(
   `data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString('base64')}`
 );
@@ -109,4 +110,23 @@ test('exact price tiers are selected before the verified-candidate limit', () =>
   const selected = filterPlannerCandidatesByPrice(venues, '£££');
   assert.equal(selected.length, 8);
   assert.ok(selected.every((candidate) => candidate.price === '£££'));
+});
+
+test('current-location Planner results stay within 2.5 km of the phone', () => {
+  const origin = { latitude: 51.5074, longitude: -0.1278 };
+  assert.equal(
+    plannerVenueWithinCurrentLocationRadius(
+      { latitude: 51.5186, longitude: -0.1278 },
+      origin,
+    ),
+    true,
+  );
+  assert.equal(
+    plannerVenueWithinCurrentLocationRadius(
+      { latitude: 51.54, longitude: -0.1278 },
+      origin,
+    ),
+    false,
+  );
+  assert.equal(plannerVenueWithinCurrentLocationRadius({ latitude: 51.5186, longitude: -0.1278 }), false);
 });
