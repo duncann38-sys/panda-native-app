@@ -33,6 +33,17 @@ export type PlannerLegSelection = {
   confirmed: boolean;
 };
 
+/** Straight-line estimate only; never use it as a Google-verified route. */
+export function estimatePlannerWalkingMinutes(
+  origin: PlannerRouteOrigin,
+  destination: Pick<Venue, 'latitude' | 'longitude'>,
+) {
+  if (typeof origin === 'string') return null;
+  const distanceMeters = plannerDistanceMeters(origin, destination);
+  if (!Number.isFinite(distanceMeters)) return null;
+  return Math.max(1, Math.ceil(distanceMeters / 80));
+}
+
 function hasOwn(values: Record<string, number | null> | undefined, id: string) {
   return Boolean(values && Object.prototype.hasOwnProperty.call(values, id));
 }

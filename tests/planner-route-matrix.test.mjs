@@ -9,7 +9,7 @@ const built = await build({
   format: 'esm',
   write: false,
 });
-const { choosePlannerItineraryLegs, loadPlannerLegOptions, loadPlannerRouteMatrix, PLANNER_LEG_MAX_TRANSIT_MINUTES, PLANNER_LEG_MAX_WALK_MINUTES, PLANNER_LEG_MAX_UBER_MINUTES, selectPlannerLegCandidate } = await import(
+const { choosePlannerItineraryLegs, estimatePlannerWalkingMinutes, loadPlannerLegOptions, loadPlannerRouteMatrix, PLANNER_LEG_MAX_TRANSIT_MINUTES, PLANNER_LEG_MAX_WALK_MINUTES, PLANNER_LEG_MAX_UBER_MINUTES, selectPlannerLegCandidate } = await import(
   `data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString('base64')}`
 );
 
@@ -111,6 +111,14 @@ test('Planner route requests include transit as a separate option', async () => 
     },
   );
   assert.equal(new URL(requestedUrl).searchParams.get('mode'), 'transit');
+});
+
+test('walking fallback is explicitly based on straight-line distance', () => {
+  assert.equal(estimatePlannerWalkingMinutes(
+    { latitude: 51.5, longitude: -0.1 },
+    { latitude: 51.501, longitude: -0.1 },
+  ), 2);
+  assert.equal(estimatePlannerWalkingMinutes('ChIorigin', { latitude: 51.5, longitude: -0.1 }), null);
 });
 
 test('route matrix requests carry only bounded candidate IDs and normalize results', async () => {

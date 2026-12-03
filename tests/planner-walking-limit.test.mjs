@@ -70,13 +70,15 @@ test('the shared map keeps its existing walking-limit behavior without Planner c
   assert.match(routeSheet, /This Planner walk exceeds \$\{walkingLimitMinutes\} minutes/);
   assert.match(routeSheet, /disabled=\{choice === 'walking' && walkingOverLimit\}/);
   assert.match(planner, /25-minute walk between stops/);
-  assert.match(planner, /buildPlannerUberLink\(firstStop, locationOriginCoordinates\)/);
-  assert.match(planner, /walkingMinutes <= PLANNER_LEG_MAX_WALK_MINUTES/);
+  assert.match(planner, /buildPlannerUberLink\(uberTargetVenue, phoneCoordinates\)/);
+  assert.match(planner, /phoneOrigin=\{phoneCoordinates\}/);
+  assert.match(planner, /estimatePlannerWalkingMinutes/);
   assert.match(planner, /setRouteCardOpen\(true\)/);
   assert.match(plannerRouteCard, /buildPlannerWalkingLink/);
   assert.match(plannerRouteCard, /PLANNER_LEG_MAX_WALK_MINUTES/);
   assert.match(plannerRouteCard, /PLANNER_LEG_MAX_TRANSIT_MINUTES/);
-  assert.match(plannerRouteCard, /PLANNER_LEG_MAX_UBER_MINUTES/);
+  assert.match(plannerRouteCard, /planner-route-uber-target/);
+  assert.doesNotMatch(plannerRouteCard, /planner-route-uber-\$\{leg\.stopNumber\}/);
   assert.match(map, /if \(!leg\.overLimit\) return null/);
   assert.match(map, /buildPlannerTransitLink\(origin, destination\)/);
 });
@@ -91,7 +93,7 @@ test('over-limit stop-to-stop walks link to transit between those stops', () => 
   assert.equal(buildPlannerTransitLink(origin, { latitude: undefined, longitude: -0.16 }), null);
 });
 
-test('Planner stop directions open Google Maps walking routes', () => {
+test('Planner walking link carries explicit origins and destinations when opened from route details', () => {
   const origin = { latitude: 51.515, longitude: -0.13 };
   const destination = { latitude: 51.49, longitude: -0.16 };
   const link = new URL(buildPlannerWalkingLink(origin, destination));
