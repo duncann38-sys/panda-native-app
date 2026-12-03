@@ -116,11 +116,15 @@ function RootLayoutNav() {
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
       <Stack.Screen
         name="venue/[id]"
-        options={{
-          headerShown: false,
-          presentation: 'transparentModal',
-          animation: 'slide_from_bottom',
-          contentStyle: { backgroundColor: colors.ivory },
+        options={({ route }) => {
+          const params = route.params as Record<string, unknown> | undefined;
+          const fromPlanner = String(params?.fromPlanner ?? '') === '1';
+          return {
+            headerShown: false,
+            presentation: fromPlanner ? 'card' : 'transparentModal',
+            animation: fromPlanner ? 'none' : 'slide_from_bottom',
+            contentStyle: { backgroundColor: colors.ivory },
+          };
         }}
       />
       <Stack.Screen name="venue/[id]/directions" options={{ headerShown: false }} />
