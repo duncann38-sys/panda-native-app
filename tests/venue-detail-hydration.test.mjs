@@ -49,20 +49,32 @@ test('simple list keeps its tap/save controls; full card keeps clock, gallery an
   assert.match(row,/onPress=\{\(\) => \{ recordVenueActivity\('save_click', venue, activitySurface\); onToggleSaved\(\); \}\}/);
   assert.doesNotMatch(row,/venue\.fullAddress|venue\.openNow|venue\.price/);
   const card = await readFile(new URL('../app/venue/[id].tsx',import.meta.url),'utf8');
-  for (const retained of ['PhotoGallery','View menu','Reserve','Directions','Call','Open now','Closed']) assert.ok(card.includes(retained),retained);
-  assert.match(card,/icon="walk"\s+label=\{venue\.walkingTime\}/);
+  for (const retained of ['VenueGallery','View menu','Reserve','Directions','Call','Open now','Closed']) assert.ok(card.includes(retained),retained);
+  assert.match(card,/const travelDistanceLabel = \[venue\.distance, venue\.walkingTime\]/);
   assert.doesNotMatch(card,/\$\{venue\.distance\}\s*·\s*\$\{venue\.walkingTime\}/);
 });
-test('Planner uses nearby stored IDs and keeps the category 200-result rule out of its lookup',async()=>{
+test('Planner uses a live Google Places query for typed areas and current-location gaps',async()=>{
   const planner = await readFile(new URL('../components/PandaPlannerSheet.tsx',import.meta.url),'utf8');
   assert.match(planner,/liveVenues\.length === 0/);
-  assert.match(planner,/discoveryMode: 'indexed-feed'/);
-  assert.match(planner,/category: 'All'/);
-  assert.match(planner,/pageSize: 60/);
-  assert.match(planner,/radiusMeters: 4_800/);
-  assert.match(planner,/area: locationQuery/);
+  assert.match(planner,/query: plannerLiveSearchQuery\(mode, locationQuery\)/);
   assert.match(planner,/location: \{ lat: coordinates\.latitude, lng: coordinates\.longitude \}/);
+  assert.match(planner,/Searching live Google Places/);
+  assert.match(planner,/Live Google Places results/);
+  assert.doesNotMatch(planner,/discoveryMode: 'indexed-feed'/);
+  assert.doesNotMatch(planner,/area: locationQuery/);
   assert.match(planner,/localPlan\.some\(\(venue\) => !venue\)/);
-  assert.doesNotMatch(planner,/REMOTE_SEARCH_TERMS|pageSize: 200/);
-  assert.doesNotMatch(planner,/discoveryMode: 'cover'/);
+  assert.match(planner,/plannerVenueIsOpen\(venue\)/);
+  assert.match(planner,/plannerVenueMatchesStop\(venue, mode, stop\.label\)/);
+  assert.match(planner,/\.sort\(comparePlannerVenues\)/);
+  assert.doesNotMatch(planner,/Stored lookup unavailable|stored ID index/i);
+});
+
+test('Planner sheet keeps a polished visible handle and compact actions on sage',async()=>{
+  const planner = await readFile(new URL('../components/PandaPlannerSheet.tsx',import.meta.url),'utf8');
+  assert.match(planner,/testID="planner-pull-handle"/);
+  assert.match(planner,/calendar-month-outline/);
+  assert.match(planner,/backgroundColor: colors\.mint100/);
+  assert.match(planner,/styles\.stopActions/);
+  assert.match(planner,/styles\.plannerReserveButton/);
+  assert.doesNotMatch(planner,/Animated\.loop|pullHint/);
 });

@@ -476,18 +476,6 @@ export default function VenueDetailScreen() {
     setGalleryOpen(false);
   };
 
-  const closeVenue = () => {
-    if (router.canGoBack()) {
-      router.back();
-      return;
-    }
-    router.replace('/');
-  };
-
-  // Keep the hero editorial but compact enough that the venue essentials and
-  // primary actions can share the first mobile frame.
-  const heroHeight = Math.min(400, Math.max(278, height * 0.33));
-
   const backToPlanner = () => {
     const plannerHref = {
       pathname: '/' as const,
@@ -506,39 +494,21 @@ export default function VenueDetailScreen() {
     router.replace(plannerHref);
   };
 
-  if (plannerOpen) {
-    const plannerBackgroundVenues = dynamicPlannerVenues.length
-      ? dynamicPlannerVenues
-      : String(plannerIds || '')
-        .split(',')
-        .map((plannerId) => getVenue(plannerId))
-        .filter((plannerVenue): plannerVenue is Venue => Boolean(plannerVenue));
+  const closeVenue = () => {
+    if (plannerOpen) {
+      backToPlanner();
+      return;
+    }
+    if (router.canGoBack()) {
+      router.back();
+      return;
+    }
+    router.replace('/');
+  };
 
-    return (
-      <PlannerVenuePreview
-        colors={colors}
-        insets={insets}
-        onBack={backToPlanner}
-        onDirections={openWalkingDirections}
-        onMenu={() => openVenuePage('menu')}
-        onReservation={() => openVenuePage('reservation')}
-        plannerMode={plannerMode || 'night'}
-        plannerVenues={plannerBackgroundVenues}
-        photos={photos}
-        venue={venue}
-        width={width}
-        displayedAddress={displayedAddress}
-        displayedOpenNow={displayedOpenNow}
-        displayedRating={displayedRating}
-        displayedRatingCount={displayedRatingCount}
-        displayedType={displayedType}
-        transitContext={transitContext}
-        onOpenTransitRoute={openTransitRoute}
-        onRetryTransit={retryTransit}
-        transitStatus={transitStatus}
-      />
-    );
-  }
+  // Keep the hero editorial but compact enough that the venue essentials and
+  // primary actions can share the first mobile frame.
+  const heroHeight = Math.min(400, Math.max(278, height * 0.33));
 
   return (
     <View style={[styles.screen, { backgroundColor: venueSurface, paddingBottom: screenBottomInset }]}>
@@ -823,7 +793,7 @@ export default function VenueDetailScreen() {
       {/* Keep the venue close control above the inline hero, but hide it in gallery mode. */}
       {!galleryOpen ? (
         <BoutiqueCloseButton
-          accessibilityLabel="Close venue details"
+          accessibilityLabel={plannerOpen ? 'Back to the same Panda Planner' : 'Close venue details'}
           onPress={closeVenue}
           colors={colors}
           testID="venue-close"
