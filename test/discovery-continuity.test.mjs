@@ -41,7 +41,7 @@ test('Banging uses measured drawer geometry and a bounded horizontal venue list'
   const carousel = readFileSync(new URL('../components/VenuePhotoCarousel.tsx', import.meta.url), 'utf8');
   assert.match(photo, /useVenuePhotoVisibility/);
   assert.match(photo, /<VenuePhotoCarousel/);
-  assert.match(carousel, /cachePolicy=\{prefetchAdjacentPhotos \? 'memory' : 'none'\}/);
+  assert.match(carousel, /cachePolicy="memory"/);
   assert.match(carousel, /Image\.prefetch\(uri, 'memory'\)/);
   assert.match(photo, /transition=\{preferDirectPhotoNames \? 0 : transition\}/);
   assert.doesNotMatch(photo, /requestedPhotoUris/);
@@ -55,7 +55,7 @@ test('discovery keeps rows mounted and preloads adjacent photos only for visible
   const discoveryCard = readFileSync(new URL('../components/DiscoverVenueCard.tsx', import.meta.url), 'utf8');
   assert.match(screen, /removeClippedSubviews=\{false\}[\s\S]{0,80}windowSize=\{9\}/);
   assert.match(photo, /photoVisibilitySurface/);
-  assert.match(carousel, /cachePolicy=\{prefetchAdjacentPhotos \? 'memory' : 'none'\}/);
+  assert.match(carousel, /cachePolicy="memory"/);
   assert.match(discoveryCard, /prefetchAdjacentPhotos=\{activitySurface === 'discovery'\}/);
 });
 
@@ -67,8 +67,7 @@ test('Banging, Discovery and Planner share the memory-ready photo carousel', () 
   assert.match(card, /<VenuePhoto/);
   assert.match(discoveryCard, /<VenuePhoto/);
   assert.match(planner, /<VenuePhoto/);
-  assert.match(carousel, /onMoveShouldSetPanResponderCapture/);
-  assert.match(carousel, /gallerySwipeTargetIndex/);
+  assert.match(carousel, /horizontal[\s\S]{0,80}pagingEnabled/);
   assert.match(carousel, /Photo \$\{selectedIndex \+ 1\} of \$\{photos\.length\}/);
   assert.match(carousel, /Image\.prefetch\(uri, 'memory'\)/);
   assert.match(card, /prefetchAdjacentPhotos=\{Boolean\(activitySurface\)\}/);

@@ -1,18 +1,16 @@
 import { Image } from 'expo-image';
-import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  NativeScrollEvent,
+  NativeSyntheticEvent,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { useColors } from '@/hooks/useColors';
 import type { VenuePhotoItem } from './VenuePhoto';
-import {
-  completeGalleryPhotoLoad,
-  createGalleryTransition,
-  failGalleryPhotoLoad,
-  gallerySwipeTargetIndex,
-  requestGalleryPhoto,
-  selectedGalleryPhotoIndex,
-  visibleGalleryPhotoIndex,
-} from '@/utils/gallery-transition';
 
 function isTransientPhotoError(event: unknown): boolean {
   if (typeof event === 'string') return /\b429\b|\b5\d{2}\b|network|timeout|timed out|connection|reset|temporar/i.test(event);
@@ -23,54 +21,86 @@ function isTransientPhotoError(event: unknown): boolean {
   return /\b429\b|\b5\d{2}\b|network|timeout|timed out|connection|reset|temporar/i.test(message);
 }
 
-function PhotoLayer({
-  uri,
+function PhotoSlide({
+  photo,
   venueName,
-  photoIndex,
+  venueId,
+  index,
   photoCount,
-  visible,
+  active,
   backgroundColor,
-  transition,
   cachePolicy,
   onLoad,
-  onError,
 }: {
-  uri: string;
+  photo: VenuePhotoItem;
   venueName: string;
-  photoIndex: number;
+  venueId: string;
+  index: number;
   photoCount: number;
-  visible: boolean;
+  active: boolean;
   backgroundColor: string;
-  transition: number;
   cachePolicy: 'none' | 'memory';
   onLoad: () => void;
-  onError: (event: unknown) => void;
 }) {
-  const opacity = useSharedValue(visible ? 1 : 0);
-  const animatedStyle = useAnimatedStyle(() => ({ opacity: opacity.value }));
+  const [usingFallback, setUsingFallback] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [retryKey, setRetryKey] = useState(0);
+  const retryCount = useRef(0);
+  const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const uri = usingFallback && photo.fallbackUri ? photo.fallbackUri : photo.uri;
 
-  useEffect(() => {
-    opacity.value = withTiming(visible ? 1 : 0, { duration: visible ? transition : 0 });
-  }, [opacity, transition, visible]);
+  useEffect(() => () => {
+    if (retryTimer.current) clearTimeout(retryTimer.current);
+  }, []);
+
+  const retry = () => {
+    retryCount.current = 0;
+    setUsingFallback(false);
+    setFailed(false);
+    setRetryKey(value => value + 1);
+  };
 
   return (
-    <Animated.View
-      pointerEvents="none"
-      style={[StyleSheet.absoluteFillObject, { backgroundColor }, animatedStyle]}
-    >
+    <View style={[styles.page, { backgroundColor }]}>
       <Image
+        key={`${uri}-${retryKey}`}
+        testID={`venue-photo-image-${venueId}-${index}`}
         source={{ uri }}
         cachePolicy={cachePolicy}
         priority="high"
         contentFit="cover"
         transition={0}
-        recyclingKey={`${venueName}-${photoIndex}`}
-        accessibilityLabel={`${venueName} photo ${photoIndex + 1} of ${photoCount}`}
+        recyclingKey={`${venueName}-${index}`}
+        accessibilityLabel={`${venueName} photo ${index + 1} of ${photoCount}`}
         onLoad={onLoad}
-        onError={onError}
+        onError={event => {
+          if (photo.fallbackUri && photo.fallbackUri !== photo.uri && !usingFallback) {
+            setUsingFallback(true);
+            return;
+          }
+          if (isTransientPhotoError(event) && retryCount.current < 1) {
+            retryCount.current += 1;
+            retryTimer.current = setTimeout(() => {
+              retryTimer.current = null;
+              setRetryKey(value => value + 1);
+            }, 300);
+            return;
+          }
+          setFailed(true);
+        }}
         style={StyleSheet.absoluteFillObject}
       />
-    </Animated.View>
+      {active && failed ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Retry ${venueName} photo`}
+          onPress={retry}
+          style={[StyleSheet.absoluteFillObject, styles.failure, { backgroundColor }]}
+        >
+          <Text style={styles.failureText}>Photo unavailable · Tap to retry</Text>
+        </Pressable>
+      ) : null}
+    </View>
   );
 }
 
@@ -80,7 +110,6 @@ export function VenuePhotoCarousel({
   photos,
   height,
   backgroundColor,
-  transition = 180,
   prefetchAdjacentPhotos = false,
   showPagination = true,
 }: {
@@ -93,63 +122,12 @@ export function VenuePhotoCarousel({
   prefetchAdjacentPhotos?: boolean;
   showPagination?: boolean;
 }) {
-  const photoSignature = useMemo(() => photos.map(photo => photo.uri).join('|'), [photos]);
   const colors = useColors();
-  const [transitionState, setTransitionState] = useState(() =>
-    createGalleryTransition(photos.length ? 0 : null));
-  const transitionRef = useRef(transitionState);
-  const [fallbackSlots, setFallbackSlots] = useState<[boolean, boolean]>([false, false]);
-  const [retryKeys, setRetryKeys] = useState<[number, number]>([0, 0]);
-  const [failedIndex, setFailedIndex] = useState<number | null>(null);
-  const retryCounts = useRef<[number, number]>([0, 0]);
-  const retryTimers = useRef<[ReturnType<typeof setTimeout> | null, ReturnType<typeof setTimeout> | null]>([null, null]);
+  const scrollRef = useRef<ScrollView>(null);
   const prefetchedPhotoUris = useRef(new Set<string>());
-  const swipeStartIndex = useRef<number | null>(null);
-  const requestedSwipeTarget = useRef<number | null>(null);
-
-  const updateTransition = useCallback((next: ReturnType<typeof createGalleryTransition>) => {
-    transitionRef.current = next;
-    setTransitionState(next);
-  }, []);
-
-  useEffect(() => {
-    const initial = createGalleryTransition(photos.length ? 0 : null);
-    transitionRef.current = initial;
-    setTransitionState(initial);
-    setFallbackSlots([false, false]);
-    setRetryKeys([0, 0]);
-    setFailedIndex(null);
-    retryCounts.current = [0, 0];
-    prefetchedPhotoUris.current.clear();
-    return () => {
-      retryTimers.current.forEach(timer => timer && clearTimeout(timer));
-    };
-  }, [venueId, photoSignature, photos.length]);
-
-  const movePhoto = useCallback((target: number) => {
-    const current = transitionRef.current;
-    const updated = requestGalleryPhoto(current, target, photos.length);
-    if (updated === current) return;
-    updateTransition(updated);
-    setFailedIndex(null);
-    if (updated.pendingSlot === null && updated.visibleSlot !== current.visibleSlot) {
-      setFallbackSlots(currentFallbacks => {
-        const nextFallbacks: [boolean, boolean] = [...currentFallbacks];
-        nextFallbacks[updated.visibleSlot] = false;
-        return nextFallbacks;
-      });
-      retryCounts.current[updated.visibleSlot] = 0;
-    }
-    if (updated.pendingSlot !== null) {
-      const slot = updated.pendingSlot;
-      setFallbackSlots(currentFallbacks => {
-        const nextFallbacks: [boolean, boolean] = [...currentFallbacks];
-        nextFallbacks[slot] = false;
-        return nextFallbacks;
-      });
-      retryCounts.current[slot] = 0;
-    }
-  }, [photos.length, updateTransition]);
+  const photoSignature = photos.map(photo => photo.uri).join('|');
+  const [containerWidth, setContainerWidth] = useState(0);
+  const [selectedIndex, setSelectedIndex] = useState(0);
 
   const preloadAdjacentPhotos = useCallback((photoIndex: number) => {
     if (!prefetchAdjacentPhotos) return;
@@ -163,160 +141,81 @@ export function VenuePhotoCarousel({
     }
   }, [photos, prefetchAdjacentPhotos]);
 
-  const handleLoad = useCallback((slot: 0 | 1, photoIndex: number, requestId: number) => {
-    const current = transitionRef.current;
-    if (current.photoIndexes[slot] !== photoIndex || current.requestIds[slot] !== requestId) return;
-    preloadAdjacentPhotos(photoIndex);
-    retryCounts.current[slot] = 0;
-    const timer = retryTimers.current[slot];
-    if (timer) clearTimeout(timer);
-    retryTimers.current[slot] = null;
-    if (current.pendingSlot === slot) {
-      updateTransition(completeGalleryPhotoLoad(current, slot, photoIndex, requestId));
-      setFailedIndex(null);
-    }
-  }, [preloadAdjacentPhotos, updateTransition]);
+  useEffect(() => {
+    prefetchedPhotoUris.current.clear();
+    setSelectedIndex(0);
+  }, [venueId, photoSignature]);
 
-  const handleError = useCallback((slot: 0 | 1, photoIndex: number, requestId: number, event: unknown) => {
-    const current = transitionRef.current;
-    if (current.photoIndexes[slot] !== photoIndex || current.requestIds[slot] !== requestId) return;
-    const photo = photos[photoIndex];
-    if (photo?.fallbackUri && photo.fallbackUri !== photo.uri && !fallbackSlots[slot]) {
-      setFallbackSlots(currentFallbacks => {
-        const nextFallbacks: [boolean, boolean] = [...currentFallbacks];
-        nextFallbacks[slot] = true;
-        return nextFallbacks;
-      });
-      return;
-    }
-    if (isTransientPhotoError(event) && retryCounts.current[slot] < 1) {
-      retryCounts.current[slot] += 1;
-      retryTimers.current[slot] = setTimeout(() => {
-        retryTimers.current[slot] = null;
-        setRetryKeys(currentKeys => {
-          const nextKeys: [number, number] = [...currentKeys];
-          nextKeys[slot] += 1;
-          return nextKeys;
-        });
-      }, 300);
-      return;
-    }
-    setFailedIndex(photoIndex);
-    if (current.pendingSlot === slot) {
-      updateTransition(failGalleryPhotoLoad(current, slot, photoIndex, requestId));
-    }
-  }, [fallbackSlots, photos, updateTransition]);
+  useEffect(() => {
+    preloadAdjacentPhotos(selectedIndex);
+  }, [preloadAdjacentPhotos, selectedIndex]);
 
-  const activeIndex = visibleGalleryPhotoIndex(transitionState);
-  const selectedIndex = selectedGalleryPhotoIndex(transitionState);
-  const activePhoto = activeIndex === null ? undefined : photos[activeIndex];
-  const panResponder = useMemo(() => PanResponder.create({
-    onStartShouldSetPanResponder: () => false,
-    onMoveShouldSetPanResponder: (_event, gesture) =>
-      Math.abs(gesture.dx) > 18 && Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.2,
-    onMoveShouldSetPanResponderCapture: (_event, gesture) =>
-      Math.abs(gesture.dx) > 18 && Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.2,
-    onPanResponderGrant: () => {
-      const current = transitionRef.current;
-      swipeStartIndex.current = selectedGalleryPhotoIndex(current)
-        ?? visibleGalleryPhotoIndex(current)
-        ?? 0;
-      requestedSwipeTarget.current = null;
-    },
-    onPanResponderMove: (_event, gesture) => {
-      const startIndex = swipeStartIndex.current;
-      if (startIndex === null) return;
-      const target = gallerySwipeTargetIndex(startIndex, gesture.dx, photos.length);
-      if (target === null) {
-        if (requestedSwipeTarget.current !== null) {
-          requestedSwipeTarget.current = null;
-          movePhoto(startIndex);
-        }
-        return;
-      }
-      if (requestedSwipeTarget.current === target) return;
-      requestedSwipeTarget.current = target;
-      movePhoto(target);
-    },
-    onPanResponderRelease: (_event, gesture) => {
-      const current = transitionRef.current;
-      const startIndex = swipeStartIndex.current
-        ?? selectedGalleryPhotoIndex(current)
-        ?? visibleGalleryPhotoIndex(current)
-        ?? 0;
-      const target = gallerySwipeTargetIndex(startIndex, gesture.dx, photos.length);
-      const requestedTarget = requestedSwipeTarget.current;
-      swipeStartIndex.current = null;
-      requestedSwipeTarget.current = null;
-      if (target !== requestedTarget) movePhoto(target ?? startIndex);
-    },
-    onPanResponderTerminate: () => {
-      const startIndex = swipeStartIndex.current;
-      if (startIndex !== null && requestedSwipeTarget.current !== null) movePhoto(startIndex);
-      swipeStartIndex.current = null;
-      requestedSwipeTarget.current = null;
-    },
-    onPanResponderTerminationRequest: () => false,
-  }), [movePhoto, photos.length]);
+  const selectPageFromOffset = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    if (!containerWidth || !photos.length) return;
+    const next = Math.max(0, Math.min(
+      photos.length - 1,
+      Math.round(event.nativeEvent.contentOffset.x / containerWidth),
+    ));
+    setSelectedIndex(current => current === next ? current : next);
+  }, [containerWidth, photos.length]);
 
-  const retryActivePhoto = () => {
-    if (failedIndex !== activeIndex || activeIndex === null) return;
-    const slot = transitionState.visibleSlot;
-    setFailedIndex(null);
-    setFallbackSlots(currentFallbacks => {
-      const nextFallbacks: [boolean, boolean] = [...currentFallbacks];
-      nextFallbacks[slot] = false;
-      return nextFallbacks;
-    });
-    retryCounts.current[slot] = 0;
-    setRetryKeys(currentKeys => {
-      const nextKeys: [number, number] = [...currentKeys];
-      nextKeys[slot] += 1;
-      return nextKeys;
-    });
-  };
+  const goToPhoto = useCallback((index: number) => {
+    const target = Math.max(0, Math.min(photos.length - 1, index));
+    setSelectedIndex(target);
+    preloadAdjacentPhotos(target);
+    if (containerWidth) {
+      scrollRef.current?.scrollTo({ x: target * containerWidth, y: 0, animated: true });
+    }
+  }, [containerWidth, photos.length, preloadAdjacentPhotos]);
 
   return (
     <View
-      {...panResponder.panHandlers}
       testID={`venue-photo-carousel-${venueId}`}
       accessibilityLabel={`${venueName} photos`}
+      onLayout={event => {
+        const nextWidth = event.nativeEvent.layout.width;
+        if (nextWidth > 0 && nextWidth !== containerWidth) setContainerWidth(nextWidth);
+      }}
       style={[styles.shell, { height, backgroundColor }]}
     >
-      {transitionState.photoIndexes.map((photoIndex, rawSlot) => {
-        if (photoIndex === null) return null;
-        const slot = rawSlot as 0 | 1;
-        const photo = photos[photoIndex];
-        if (!photo) return null;
-        const uri = fallbackSlots[slot] && photo.fallbackUri ? photo.fallbackUri : photo.uri;
-        const requestId = transitionState.requestIds[slot];
-        return (
-          <PhotoLayer
-            key={`photo-slot-${slot}-${requestId}-${retryKeys[slot]}`}
-            uri={uri}
-            venueName={venueName}
-            photoIndex={photoIndex}
-            photoCount={photos.length}
-            visible={slot === transitionState.visibleSlot}
-            backgroundColor={backgroundColor}
-            transition={transition}
-            cachePolicy={prefetchAdjacentPhotos ? 'memory' : 'none'}
-            onLoad={() => handleLoad(slot, photoIndex, requestId)}
-            onError={event => handleError(slot, photoIndex, requestId, event)}
-          />
-        );
-      })}
-      {failedIndex === activeIndex && activePhoto ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`Retry ${venueName} photo`}
-          onPress={retryActivePhoto}
-          style={[StyleSheet.absoluteFillObject, styles.failure, { backgroundColor }]}
+      {containerWidth > 0 ? (
+        <ScrollView
+          ref={scrollRef}
+          horizontal
+          pagingEnabled
+          bounces={false}
+          directionalLockEnabled
+          nestedScrollEnabled
+          decelerationRate="fast"
+          showsHorizontalScrollIndicator={false}
+          scrollEventThrottle={16}
+          onScroll={selectPageFromOffset}
+          onMomentumScrollEnd={selectPageFromOffset}
+          style={styles.track}
         >
-          <Text style={styles.failureText}>Photo unavailable · Tap to retry</Text>
-        </Pressable>
+          {photos.map((photo, index) => (
+            <View
+              key={`${photo.uri}-${index}`}
+              style={{ width: containerWidth, height }}
+            >
+              {Math.abs(index - selectedIndex) <= 1 ? (
+                <PhotoSlide
+                  photo={photo}
+                  venueName={venueName}
+                  venueId={venueId}
+                  index={index}
+                  photoCount={photos.length}
+                  active={index === selectedIndex}
+                  backgroundColor={backgroundColor}
+                  cachePolicy="memory"
+                  onLoad={() => preloadAdjacentPhotos(index)}
+                />
+              ) : null}
+            </View>
+          ))}
+        </ScrollView>
       ) : null}
-      {showPagination && photos.length > 1 && selectedIndex !== null ? (
+      {showPagination && photos.length > 1 ? (
         <View
           accessibilityLabel={`Photo ${selectedIndex + 1} of ${photos.length}`}
           style={[styles.pagination, { backgroundColor: colors.photoOverlay }]}
@@ -330,7 +229,7 @@ export function VenuePhotoCarousel({
               accessibilityState={{ selected: index === selectedIndex }}
               onPress={event => {
                 event.stopPropagation();
-                movePhoto(index);
+                goToPhoto(index);
               }}
               style={styles.dotTarget}
             >
@@ -354,6 +253,15 @@ export function VenuePhotoCarousel({
 
 const styles = StyleSheet.create({
   shell: {
+    overflow: 'hidden',
+    position: 'relative',
+    width: '100%',
+  },
+  track: {
+    flex: 1,
+  },
+  page: {
+    flex: 1,
     overflow: 'hidden',
     position: 'relative',
     width: '100%',

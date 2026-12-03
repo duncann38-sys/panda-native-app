@@ -13,6 +13,7 @@ export type VenuePhotoItem = {
   uri: string;
   attribution: string;
   fallbackUri?: string;
+  previewUri?: string;
 };
 
 const MAX_VENUE_PHOTOS = 10;
@@ -31,7 +32,10 @@ export function venuePhotosFor(
   if (venue.source === 'openstreetmap' || venue.id.startsWith('osm:')) return [];
   const photoData = safeVenuePhotoData(venue);
   if (photoData.photoUris.length && !photoData.photoNames.length && !photoData.photoName) {
-    return photoData.photoUris.slice(0, MAX_VENUE_PHOTOS);
+    return photoData.photoUris.slice(0, MAX_VENUE_PHOTOS).map(photo => ({
+      ...photo,
+      previewUri: photo.uri,
+    }));
   }
   const venueId = venue.id;
   const count = safeVenuePhotoRequestLimit(venue);
@@ -48,8 +52,14 @@ export function venuePhotosFor(
       : useDirectPhotoName
       ? getBangingPhotoUri(PANDA_PRODUCTION_API, venueId, index, undefined, true, maxDimension)
       : storedPathUri || getBangingPhotoUri(PANDA_PRODUCTION_API, venueId, index, undefined, false, maxDimension);
+    const previewUri = photoName
+      ? getBangingPhotoUri(PANDA_PRODUCTION_API, venueId, index, photoName, true, 400)
+      : useDirectPhotoName
+      ? getBangingPhotoUri(PANDA_PRODUCTION_API, venueId, index, undefined, true, 400)
+      : storedPathUri || getBangingPhotoUri(PANDA_PRODUCTION_API, venueId, index, undefined, false, 400);
     return {
       uri,
+      previewUri,
       ...(photoName ? {
         fallbackUri: `${PANDA_PRODUCTION_API}/api/partner/venues/${encodeURIComponent(venueId)}/photos/${index}/image?max=${maxDimension}`,
       } : {}),

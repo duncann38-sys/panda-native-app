@@ -9,32 +9,39 @@ test('card photo navigation uses pagination dots without side arrows or a numeri
   assert.match(carousel, /accessibilityLabel=\{`Show photo \$\{index \+ 1\} of \$\{photos\.length\}`\}/);
   assert.doesNotMatch(carousel, /selectedIndex \+ 1\}\/\$\{photos\.length/);
   assert.doesNotMatch(carousel, /chevron-left|chevron-right|arrow-left|arrow-right/);
+  assert.match(carousel, /horizontal\s+ pagingEnabled/);
+  assert.match(carousel, /decelerationRate="fast"/);
 });
 
-test('Banging hides its dots while other photo carousels keep them', () => {
+test('Banging hides its dots in Discover and the Banging panel', () => {
   const venueCard = readFileSync(new URL('../components/VenueCard.tsx', import.meta.url), 'utf8');
   const photo = readFileSync(new URL('../components/VenuePhoto.tsx', import.meta.url), 'utf8');
 
-  assert.match(venueCard, /showPagination=\{activitySurface !== 'banging'\}/);
+  assert.match(venueCard, /showPagination=\{activitySurface !== 'banging' && !venue\.banging\}/);
   assert.match(photo, /showPagination=\{showPagination\}/);
   assert.match(carousel, /showPagination && photos\.length > 1/);
-  assert.match(carousel, /onMoveShouldSetPanResponderCapture/);
+  assert.match(carousel, /horizontal\s+ pagingEnabled/);
 });
 
-test('card-only adjacent images use the memory cache and never touch disk', () => {
-  assert.match(carousel, /cachePolicy=\{prefetchAdjacentPhotos \? 'memory' : 'none'\}/);
+test('venue-card photos use memory cache and prefetch adjacent slides only', () => {
+  assert.match(carousel, /cachePolicy="memory"/);
   assert.match(carousel, /Image\.prefetch\(uri, 'memory'\)/);
   assert.match(carousel, /prefetchAdjacentPhotos = false/);
   assert.doesNotMatch(carousel, /ActivityIndicator/);
   assert.match(carousel, /prefetchedPhotoUris\.current\.clear\(\)/);
   assert.match(carousel, /photoIndex - 1, photoIndex \+ 1/);
+  assert.match(carousel, /Math\.abs\(index - selectedIndex\) <= 1/);
 });
 
-test('the detail hero prepares adjacent high-resolution viewer photos in memory', () => {
+test('the detail hero shows the cached preview while full-resolution photos are ready', () => {
   const gallery = readFileSync(new URL('../components/VenueGallery.tsx', import.meta.url), 'utf8');
   assert.match(gallery, /cachePolicy="memory"/);
   assert.match(gallery, /Image\.prefetch\(uri, 'memory'\)/);
   assert.match(gallery, /photoUriAtSize\(photo\.uri, 1200\)/);
+  assert.match(gallery, /photoUriAtSize\(photo\.uri, 400\)/);
+  assert.match(gallery, /horizontal\s+ pagingEnabled/);
+  assert.match(gallery, /contentFit="cover"/);
+  assert.doesNotMatch(gallery, /expandProgress|withTiming|interpolate/);
   assert.match(gallery, /prefetchedPhotoUris\.current\.clear\(\)/);
 });
 
@@ -49,16 +56,13 @@ test('photo-owner names are hidden on previews and credited in the larger viewer
   assert.match(gallery, /Photo by \$\{credit\}/);
 });
 
-test('photo gestures capture only horizontal movement and leave vertical movement to the parent', () => {
-  assert.match(carousel, /onMoveShouldSetPanResponderCapture/);
-  assert.match(
-    carousel,
-    /Math\.abs\(gesture\.dx\) > 18 && Math\.abs\(gesture\.dx\) > Math\.abs\(gesture\.dy\) \* 1\.2/,
-  );
-  assert.match(carousel, /const updated = requestGalleryPhoto\(current, target, photos\.length\)/);
+test('native paging lets horizontal photo swipes stay separate from vertical scrolling', () => {
+  assert.match(carousel, /directionalLockEnabled/);
+  assert.match(carousel, /nestedScrollEnabled/);
+  assert.match(carousel, /onScroll=\{selectPageFromOffset\}/);
 });
 
 test('pagination dots are touch targets that do not bubble into the venue card', () => {
-  assert.match(carousel, /onPress=\{event => \{\s*event\.stopPropagation\(\);\s*movePhoto\(index\);/);
-  assert.match(carousel, /pointerEvents="none"/);
+  assert.match(carousel, /onPress=\{event => \{\s*event\.stopPropagation\(\);\s*goToPhoto\(index\);/);
+  assert.match(carousel, /scrollRef\.current\?\.scrollTo\(\{ x: target \* containerWidth, y: 0, animated: true \}\)/);
 });
