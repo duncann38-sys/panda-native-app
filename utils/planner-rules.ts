@@ -7,8 +7,8 @@ export function plannerLocationQuery(location: string) {
   const normalized = location.trim().toLowerCase();
   if (!normalized || normalized === 'current location') return '';
   return normalized
-    .replace(/\b(current location|plan|my|morning|lunch|night|breakfast|dinner|today|tonight)\b/g, ' ')
-    .replace(/\b(in|near|around|at|within|for)\b/g, ' ')
+    .replace(/^(?:plan\s+my\s+)?(?:morning|lunch|night|breakfast|dinner|today|tonight)?\s*/, '')
+    .replace(/^(?:in|near|around|at|within|for)\s+/, '')
     .replace(/[,.]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
