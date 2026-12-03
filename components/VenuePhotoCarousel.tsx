@@ -82,6 +82,7 @@ export function VenuePhotoCarousel({
   backgroundColor,
   transition = 180,
   prefetchAdjacentPhotos = false,
+  showPagination = true,
 }: {
   venueId: string;
   venueName: string;
@@ -90,6 +91,7 @@ export function VenuePhotoCarousel({
   backgroundColor: string;
   transition?: number;
   prefetchAdjacentPhotos?: boolean;
+  showPagination?: boolean;
 }) {
   const photoSignature = useMemo(() => photos.map(photo => photo.uri).join('|'), [photos]);
   const colors = useColors();
@@ -314,7 +316,7 @@ export function VenuePhotoCarousel({
           <Text style={styles.failureText}>Photo unavailable · Tap to retry</Text>
         </Pressable>
       ) : null}
-      {photos.length > 1 && selectedIndex !== null ? (
+      {showPagination && photos.length > 1 && selectedIndex !== null ? (
         <View
           accessibilityLabel={`Photo ${selectedIndex + 1} of ${photos.length}`}
           style={[styles.pagination, { backgroundColor: colors.photoOverlay }]}

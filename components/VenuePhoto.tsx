@@ -73,6 +73,7 @@ export function VenuePhoto({
   photoBackgroundColor,
   photoVisibilitySurface,
   prefetchAdjacentPhotos = false,
+  showPagination = true,
 }: {
   venueId: string;
   venueName: string;
@@ -85,6 +86,7 @@ export function VenuePhoto({
   photoBackgroundColor?: string;
   photoVisibilitySurface?: VenuePhotoVisibilitySurface;
   prefetchAdjacentPhotos?: boolean;
+  showPagination?: boolean;
 }) {
   const colors = useColors();
   const photos = venuePhotosFor(venue ?? venueId, preferDirectPhotoNames, maxDimension);
@@ -132,6 +134,7 @@ export function VenuePhoto({
         backgroundColor={photoBackground}
         transition={preferDirectPhotoNames ? 0 : transition}
         prefetchAdjacentPhotos={prefetchAdjacentPhotos}
+        showPagination={showPagination}
       />
     );
   }
