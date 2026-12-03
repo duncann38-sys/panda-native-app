@@ -128,8 +128,13 @@ const PLAN_MODES: Record<PlannerMode, { emoji: string; title: string; stops: Pla
   },
 };
 
-const PRICE_OPTIONS = ['££', '£££', '££££'] as const;
+const PRICE_OPTIONS = ['£££', '££', '£'] as const;
 const PLANNER_ORIGIN_ROUTE_CHECK_LIMIT = 16;
+function normalizePlannerPrice(value?: string): (typeof PRICE_OPTIONS)[number] | null {
+  if (value === '££££') return '£££';
+  if (value === '£££' || value === '££' || value === '£') return value;
+  return null;
+}
 const AREA_SUGGESTIONS = [
   'Chelsea',
   'Soho',
@@ -323,7 +328,7 @@ export function PandaPlannerSheet({
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<PlannerMode>(initialMode ?? defaultMode);
   const [price, setPrice] = useState<(typeof PRICE_OPTIONS)[number]>(
-    initialPrice === '££' || initialPrice === '£££' || initialPrice === '££££' ? initialPrice : '££',
+    normalizePlannerPrice(initialPrice) ?? '££',
   );
   const [morningOption, setMorningOption] = useState<PlannerMorningOption>(getDefaultPlannerMorningOption);
   const [location, setLocation] = useState(initialLocation || 'Current location');
@@ -601,7 +606,8 @@ export function PandaPlannerSheet({
     if (initialMode) setMode(initialMode);
     setMorningOption(getDefaultPlannerMorningOption());
     if (initialLocation) setLocation(initialLocation);
-    if (initialPrice === '££' || initialPrice === '£££' || initialPrice === '££££') setPrice(initialPrice);
+    const restoredPrice = normalizePlannerPrice(initialPrice);
+    if (restoredPrice) setPrice(restoredPrice);
     if (initialPlanIds) setShuffle(0);
     setOpen(true);
   }, [initialLocation, initialMode, initialPlanIds, initialPrice, openRequest]);
