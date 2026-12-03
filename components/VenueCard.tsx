@@ -52,7 +52,7 @@ export function VenueCard({
   const cardSurfaceColor = premiumBanging
     ? colors.green900
     : editorial
-      ? venueCardPalette.row
+      ? venueCardPalette.surface
       : premiumCard
         ? colors.green900
         : colors.card;
@@ -71,8 +71,8 @@ export function VenueCard({
         premiumCard && styles.premiumCard,
         {
           backgroundColor: 'transparent',
-          borderColor: premiumBanging ? venueCardPalette.gold : editorial ? venueCardPalette.border : premiumCard ? colors.goldDeep : featured ? colors.goldLine : colors.border,
-          shadowColor: premiumCard ? colors.goldDeep : colors.green950,
+          borderColor: premiumBanging ? venueCardPalette.gold : editorial ? venueCardPalette.rule : premiumCard ? colors.goldDeep : featured ? colors.goldLine : colors.border,
+          shadowColor: editorial ? venueCardPalette.gold : premiumCard ? colors.goldDeep : colors.green950,
         },
         pressed && !compactPreview && styles.pressed,
         premiumBanging && styles.premiumBangingCard,
@@ -107,11 +107,12 @@ export function VenueCard({
             styles.premiumBadge,
             premiumBanging && styles.premiumBadgeStrong,
             {
-              backgroundColor: premiumBanging ? colors.honey : colors.goldSoft,
-              borderColor: premiumBanging ? colors.green950 : colors.goldLine,
+              backgroundColor: colors.goldSoft,
+              borderColor: colors.goldLine,
+              shadowColor: colors.goldDeep,
             },
           ]}>
-            <Text style={[styles.premiumStar, { color: premiumBanging ? colors.green950 : colors.goldDeep }]}>✦</Text>
+            <Text style={[styles.premiumStar, { color: colors.goldDeep }]}>✦</Text>
             <Text style={[
               styles.premiumText,
               premiumBanging && styles.premiumTextStrong,
@@ -159,6 +160,7 @@ export function VenueCard({
           premiumFeatured && styles.featuredBody,
           compact && premiumFeatured && styles.compactFeaturedBody,
           editorial && styles.editorialBody,
+          premiumBanging && styles.premiumBangingBody,
           compactPreview && styles.previewBody,
           { backgroundColor: cardSurfaceColor },
         ]}
@@ -310,9 +312,9 @@ const styles = StyleSheet.create({
   },
   editorialCard: {
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.08,
-    shadowRadius: 12,
-    elevation: 2,
+    shadowOpacity: 0.13,
+    shadowRadius: 14,
+    elevation: 3,
   },
   premiumCard: {
     borderWidth: 1.5,
@@ -322,8 +324,9 @@ const styles = StyleSheet.create({
   },
   premiumBangingCard: {
     borderWidth: 2,
-    elevation: 8,
-    shadowOpacity: 0.24,
+    elevation: 9,
+    shadowOpacity: 0.28,
+    shadowRadius: 18,
   },
   compactCard: {
     borderRadius: 18,
@@ -409,7 +412,11 @@ const styles = StyleSheet.create({
     paddingBottom: 10,
   },
   editorialBody: {
-    borderTopColor: 'rgba(181,148,86,0.22)',
+    borderTopColor: 'rgba(181,148,86,0.34)',
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  premiumBangingBody: {
+    borderTopColor: 'rgba(228,201,119,0.68)',
     borderTopWidth: StyleSheet.hairlineWidth,
   },
   previewBody: {
