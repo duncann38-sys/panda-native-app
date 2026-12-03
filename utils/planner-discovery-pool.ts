@@ -1,18 +1,13 @@
 import type { Venue } from '@/data/venues';
-import type { PlannerMorningOption, PlannerRuleMode, PlannerServiceFacts } from './planner-rules';
-import { plannerVenueOpenForSlot } from './planner-schedule';
+import type { PlannerServiceFacts } from './planner-rules';
 
-export type PlannerCandidateFacts = PlannerServiceFacts & { openByStop: Record<string, boolean> };
+export type PlannerCandidateFacts = PlannerServiceFacts;
 
-/** Build Planner role and hours facts from the same live results shown in Discovery. */
+/** Build role facts from the same live results shown in Discovery. */
 export function plannerCandidateFactsFromDiscovery(
   venue: Venue,
-  mode: PlannerRuleMode,
-  stopLabels: string[],
-  morningOption: PlannerMorningOption,
-  now = new Date(),
 ): PlannerCandidateFacts {
-  const tags = new Set(venue.discoveryCategories ?? []);
+  const tags = new Set(Array.isArray(venue.discoveryCategories) ? venue.discoveryCategories : []);
   const typeText = `${venue.category} ${venue.type} ${venue.feature} ${venue.name}`.toLowerCase();
   const servesBreakfast = tags.has('Breakfast') || /\bbreakfast\b/.test(typeText);
   const servesBrunch = tags.has('Brunch') || /\bbrunch\b/.test(typeText);
@@ -25,16 +20,6 @@ export function plannerCandidateFactsFromDiscovery(
     servesLunch: servesLunch || undefined,
     servesDinner,
     servesCocktails: servesCocktails || undefined,
-    openByStop: Object.fromEntries(stopLabels.map((label) => [
-      label,
-      !venue.cached && plannerVenueOpenForSlot(
-        { openNow: venue.openNow, openingHours: venue.openingHours },
-        mode,
-        label,
-        morningOption,
-        now,
-      ),
-    ])),
   };
 }
 
@@ -48,8 +33,8 @@ export function mergePlannerVenueSources(discovery: Venue[], supplemental: Venue
           ...existing,
           ...venue,
           discoveryCategories: [...new Set([
-            ...(existing.discoveryCategories ?? []),
-            ...(venue.discoveryCategories ?? []),
+            ...(Array.isArray(existing.discoveryCategories) ? existing.discoveryCategories : []),
+            ...(Array.isArray(venue.discoveryCategories) ? venue.discoveryCategories : []),
           ])],
           openingHours: venue.openingHours?.length ? venue.openingHours : existing.openingHours,
         }
