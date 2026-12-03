@@ -195,7 +195,7 @@ export function BangingDrawer({
             <View style={styles.titleRow}>
               <Text style={[styles.title, !open && styles.closedTitle, { color: colors.foreground }]}>Banging</Text>
               <MaterialCommunityIcons name="fire" size={open ? 19 : 15} color={colors.honey} />
-              <View style={[styles.liveDot, { backgroundColor: colors.gold }]} />
+               <View style={[styles.liveDot, { backgroundColor: colors.honey }]} />
             </View>
             <Text style={[styles.spotCount, !open && styles.closedSpotCount, { color: colors.goldDeep }]}>
               {bangingVenues.length ? `${bangingVenues.length} curated spots` : status || 'No verified spots yet'}

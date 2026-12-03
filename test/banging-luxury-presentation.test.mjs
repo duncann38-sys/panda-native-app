@@ -34,4 +34,6 @@ test('premium Banging details alone receive the champagne venue surface', () => 
 test('Banging section uses the shared Panda palette and editorial heading', () => {
   assert.match(bangingDrawer, /const drawerSurface = venueCardPalette\.surface/);
   assert.match(bangingDrawer, /fontFamily: 'serif'/);
+  assert.match(bangingDrawer, /name="fire"[^>]+color=\{colors\.honey\}/);
+  assert.match(bangingDrawer, /backgroundColor: colors\.honey/);
 });
