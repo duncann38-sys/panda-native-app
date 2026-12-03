@@ -59,16 +59,12 @@ test('credit preview cannot display an active balance, repayment plan or applica
   assert.match(await source('app/(tabs)/profile.tsx'), /Coming Soon · card preview/);
 });
 
-test('Planner keeps existing verified-budget rules and no longer reselects on minor GPS jitter', async () => {
-  const { knownPriceWithinBudget } = await load('utils/venue-actions.ts');
-  assert.equal(knownPriceWithinBudget('', '££'), false);
-  assert.equal(knownPriceWithinBudget(undefined, '££'), false);
-  assert.equal(knownPriceWithinBudget('£££', '££'), false);
-  assert.equal(knownPriceWithinBudget('£', '££'), true);
+test('Planner includes every price tier and shows cards before route checks finish', async () => {
   const planner = await source('components/PandaPlannerSheet.tsx');
-  assert.match(planner, /selectionKey = `\$\{choiceScope\}:\$\{shuffle\}`/);
-  assert.match(planner, /verified\.expires > Date\.now\(\)/);
-  assert.match(planner, /stablePlannerSelection/);
+  assert.match(planner, /const displayPlanSlots = planSlots/);
+  assert.match(planner, /Promise\.all\(routeLegs\.map\(async \(leg\)/);
+  assert.match(planner, /All price levels, including unpriced/);
+  assert.doesNotMatch(planner, /filterPlannerCandidatesByPrice/);
 });
 
 test('new Discovery pages cannot replace an unexpired selected itinerary', async () => {

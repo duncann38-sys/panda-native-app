@@ -15,15 +15,18 @@ test('Banging keeps verified Google photos through venue mapping and filtering',
 
 test('planner venue cards open details while the directions action stays separate', async () => {
   const planner = await read('../components/PandaPlannerSheet.tsx');
+  const directionsActionStart = planner.indexOf('accessibilityLabel={isUberLeg');
+  const directionsActionEnd = planner.indexOf('</Pressable>', directionsActionStart);
+  const directionsAction = planner.slice(directionsActionStart, directionsActionEnd);
 
   assert.match(
     planner,
     /accessibilityLabel=\{`Open \$\{venue\.name\}`\}\s+accessibilityRole="button"\s+onPress=\{\(\) => \{\s+setOpen\(false\);\s+onOpenVenue\(venue, \{ plan, mode, price, location \}\);/,
   );
-  assert.match(
-    planner,
-    /accessibilityLabel=\{`Walking directions to \$\{venue\.name\}`\}[\s\S]{0,300}onOpenDirections\(venue, \{ plan, mode, price, location \}\)/,
-  );
+  assert.ok(directionsActionStart >= 0 && directionsActionEnd > directionsActionStart);
+  assert.match(directionsAction, /onOpenDirections\(venue, \{ plan, mode, price, location \}\)/);
+  assert.match(planner, /isTransitLeg/);
+  assert.match(planner, /Walking directions/);
 });
 
 test('Panda AI hides the empty pending bubble and keeps one typing indicator', async () => {

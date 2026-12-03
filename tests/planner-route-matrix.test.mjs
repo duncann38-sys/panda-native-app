@@ -9,7 +9,7 @@ const built = await build({
   format: 'esm',
   write: false,
 });
-const { loadPlannerRouteMatrix, selectPlannerLegCandidate } = await import(
+const { choosePlannerItineraryLegs, loadPlannerLegOptions, loadPlannerRouteMatrix, selectPlannerLegCandidate } = await import(
   `data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString('base64')}`
 );
 
@@ -139,4 +139,65 @@ test('route matrix requests carry only bounded candidate IDs and normalize resul
   assert.equal(parsed.searchParams.get('mode'), 'drive');
   assert.equal(parsed.searchParams.get('originPlaceId'), 'ChIorigin');
   assert.deepEqual(routes, { ChIone: null, ChItwo: 35 });
+});
+
+test('Planner applies one 30-minute walking allowance across the full itinerary', () => {
+  const selected = choosePlannerItineraryLegs(
+    ['origin|coffee', 'coffee|breakfast', 'breakfast|lunch'],
+    {
+      'origin|coffee': { walking: 17, transit: 12, driving: 5 },
+      'coffee|breakfast': { walking: 12, transit: 18, driving: 6 },
+      'breakfast|lunch': { walking: 6, transit: 20, driving: 7 },
+    },
+  );
+  assert.deepEqual(selected, {
+    'origin|coffee': { mode: 'walking', durationMinutes: 17, pending: false },
+    'coffee|breakfast': { mode: 'walking', durationMinutes: 12, pending: false },
+    'breakfast|lunch': { mode: 'transit', durationMinutes: 20, pending: false },
+  });
+});
+
+test('pending route checks stay pending without removing their already-selected venue', () => {
+  const selected = choosePlannerItineraryLegs(['origin|venue'], {});
+  assert.deepEqual(selected['origin|venue'], { mode: null, durationMinutes: null, pending: true });
+});
+
+test('the first Planner route can use current-location coordinates', async () => {
+  let requestedUrl = '';
+  await loadPlannerRouteMatrix(
+    'https://panda.example',
+    { latitude: 51.46, longitude: -0.16 },
+    ['ChIdestination'],
+    'walking',
+    new AbortController().signal,
+    async (url) => {
+      requestedUrl = String(url);
+      return { ok: true, json: async () => ({ routes: [{ destinationId: 'ChIdestination', durationMinutes: 11 }] }) };
+    },
+  );
+  const parsed = new URL(requestedUrl);
+  assert.equal(parsed.searchParams.get('latitude'), '51.46');
+  assert.equal(parsed.searchParams.get('longitude'), '-0.16');
+  assert.equal(parsed.searchParams.has('originPlaceId'), false);
+});
+
+test('walking, transit, and Uber options start together and return independently', async () => {
+  const requestedModes = [];
+  const options = await loadPlannerLegOptions(
+    'https://panda.example',
+    { latitude: 51.46, longitude: -0.16 },
+    'ChIdestination',
+    new AbortController().signal,
+    async (url) => {
+      const mode = new URL(String(url)).searchParams.get('mode');
+      requestedModes.push(mode);
+      const minutes = { walk: 24, transit: 11, drive: 5 }[mode];
+      return {
+        ok: true,
+        json: async () => ({ routes: [{ destinationId: 'ChIdestination', durationMinutes: minutes }] }),
+      };
+    },
+  );
+  assert.deepEqual(requestedModes.sort(), ['drive', 'transit', 'walk']);
+  assert.deepEqual(options, { walking: 24, transit: 11, driving: 5 });
 });

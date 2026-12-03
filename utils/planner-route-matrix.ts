@@ -1,12 +1,24 @@
 import type { Venue } from '@/data/venues';
 import { plannerDistanceMeters, plannerShuffleCandidate } from './planner-rules';
 
-export const PLANNER_LEG_MAX_WALK_MINUTES = 40;
+export const PLANNER_TOTAL_WALK_MAX_MINUTES = 30;
+export const PLANNER_LEG_MAX_WALK_MINUTES = PLANNER_TOTAL_WALK_MAX_MINUTES;
 export const PLANNER_LEG_MAX_TRANSIT_MINUTES = 60;
 export const PLANNER_LEG_MAX_UBER_MINUTES = 35;
 export const PLANNER_ROUTE_MATRIX_LIMIT = 20;
 
 export type PlannerRouteMode = 'walking' | 'transit' | 'driving';
+export type PlannerRouteOrigin = string | { latitude: number; longitude: number };
+export type PlannerLegOptions = {
+  walking: number | null;
+  transit: number | null;
+  driving: number | null;
+};
+export type PlannerLegChoice = {
+  mode: PlannerRouteMode | null;
+  durationMinutes: number | null;
+  pending: boolean;
+};
 export type PlannerRouteMeasurements = {
   walking?: Record<string, number | null>;
   transit?: Record<string, number | null>;
@@ -25,6 +37,38 @@ function hasOwn(values: Record<string, number | null> | undefined, id: string) {
 
 function withinLimit(minutes: number | null | undefined, limit: number) {
   return typeof minutes === 'number' && Number.isFinite(minutes) && minutes >= 0 && minutes <= limit;
+}
+
+/** Spend the total walking budget in route order, then use transit and Uber. */
+export function choosePlannerItineraryLegs(
+  orderedLegKeys: string[],
+  optionsByLeg: Record<string, PlannerLegOptions | null | undefined>,
+  totalWalkLimit = PLANNER_TOTAL_WALK_MAX_MINUTES,
+): Record<string, PlannerLegChoice> {
+  let walkRemaining = Math.max(0, totalWalkLimit);
+  const selected: Record<string, PlannerLegChoice> = {};
+  for (const key of orderedLegKeys) {
+    if (!Object.prototype.hasOwnProperty.call(optionsByLeg, key)) {
+      selected[key] = { mode: null, durationMinutes: null, pending: true };
+      continue;
+    }
+    const options = optionsByLeg[key];
+    if (!options) {
+      selected[key] = { mode: null, durationMinutes: null, pending: false };
+      continue;
+    }
+    if (withinLimit(options.walking, walkRemaining)) {
+      walkRemaining -= options.walking!;
+      selected[key] = { mode: 'walking', durationMinutes: options.walking, pending: false };
+    } else if (withinLimit(options.transit, PLANNER_LEG_MAX_TRANSIT_MINUTES)) {
+      selected[key] = { mode: 'transit', durationMinutes: options.transit, pending: false };
+    } else if (withinLimit(options.driving, PLANNER_LEG_MAX_UBER_MINUTES)) {
+      selected[key] = { mode: 'driving', durationMinutes: options.driving, pending: false };
+    } else {
+      selected[key] = { mode: null, durationMinutes: null, pending: false };
+    }
+  }
+  return selected;
 }
 
 /** Prefer a verified walk, then transit; use an <=35-minute drive only when neither works. */
@@ -102,21 +146,30 @@ export function selectPlannerLegCandidate(
 
 export async function loadPlannerRouteMatrix(
   apiBase: string,
-  originPlaceId: string,
+  origin: PlannerRouteOrigin,
   destinationPlaceIds: string[],
   mode: PlannerRouteMode,
   signal: AbortSignal,
   request: typeof fetch = fetch,
 ): Promise<Record<string, number | null>> {
   const destinationIds = [...new Set(destinationPlaceIds)].slice(0, PLANNER_ROUTE_MATRIX_LIMIT);
-  if (!/^ChI[\w-]+$/.test(originPlaceId)
+  const hasPlaceOrigin = typeof origin === 'string' && /^ChI[\w-]+$/.test(origin);
+  const hasCoordinateOrigin = typeof origin !== 'string'
+    && Number.isFinite(origin?.latitude) && Math.abs(origin.latitude) <= 90
+    && Number.isFinite(origin?.longitude) && Math.abs(origin.longitude) <= 180;
+  if ((!hasPlaceOrigin && !hasCoordinateOrigin)
     || !destinationIds.length
     || destinationIds.some((id) => !/^ChI[\w-]+$/.test(id))) {
     throw new Error('Valid Google Place IDs are required for Planner routes.');
   }
 
   const url = new URL(`${apiBase.replace(/\/+$/, '')}/api/partner/planner-routes`);
-  url.searchParams.set('originPlaceId', originPlaceId);
+  if (hasPlaceOrigin) {
+    url.searchParams.set('originPlaceId', origin as string);
+  } else if (typeof origin !== 'string') {
+    url.searchParams.set('latitude', String(origin.latitude));
+    url.searchParams.set('longitude', String(origin.longitude));
+  }
   url.searchParams.set('destinationPlaceIds', destinationIds.join(','));
   url.searchParams.set('mode', mode === 'walking' ? 'walk' : mode === 'transit' ? 'transit' : 'drive');
   const response = await request(url.toString(), {
@@ -136,4 +189,29 @@ export async function loadPlannerRouteMatrix(
       typeof duration === 'number' && Number.isFinite(duration) && duration >= 0 ? duration : null,
     ];
   }));
+}
+
+export async function loadPlannerLegOptions(
+  apiBase: string,
+  origin: PlannerRouteOrigin,
+  destinationPlaceId: string,
+  signal: AbortSignal,
+  request: typeof fetch = fetch,
+): Promise<PlannerLegOptions> {
+  const entries = await Promise.all((['walking', 'transit', 'driving'] as const).map(async (mode) => {
+    try {
+      const result = await loadPlannerRouteMatrix(
+        apiBase,
+        origin,
+        [destinationPlaceId],
+        mode,
+        signal,
+        request,
+      );
+      return [mode, result[destinationPlaceId] ?? null] as const;
+    } catch {
+      return [mode, null] as const;
+    }
+  }));
+  return Object.fromEntries(entries) as PlannerLegOptions;
 }

@@ -47,18 +47,18 @@ test('Morning, lunch and night searches target distinct venue roles in the chose
   const onTheGo = plannerLiveSearchQueries('morning', 'Chelsea', 'on-the-go');
   const properBreakfast = plannerLiveSearchQueries('morning', 'Chelsea', 'proper-brekkie');
   const lunch = plannerLiveSearchQueries('lunch', 'Chelsea');
-  const luxuryCoffee = plannerLiveSearchQueries('morning', 'Chelsea', 'on-the-go', '£££');
-  const luxuryBreakfast = plannerLiveSearchQueries('morning', 'Chelsea', 'proper-brekkie', '£££');
+  const allPriceCoffee = plannerLiveSearchQueries('morning', 'Chelsea', 'on-the-go', '£');
+  const allPriceBreakfast = plannerLiveSearchQueries('morning', 'Chelsea', 'proper-brekkie', '£££');
   const night = plannerLiveSearchQueries('night', 'Chelsea', 'on-the-go', '£££');
   assert.equal(onTheGo.length, 3);
   assert.match(onTheGo.join(' '), /coffee shops.*bakeries.*Starbucks, Pret and Black Sheep Coffee.*in chelsea/i);
   assert.match(properBreakfast.join(' '), /sit-down breakfast cafes.*breakfast restaurants.*independent cafes.*in chelsea/i);
   assert.match(lunch.join(' '), /restaurants serving lunch.*pubs, bars and wine bars.*afternoon drinks.*in chelsea/i);
-  assert.match(luxuryCoffee.join(' '), /luxury hotel coffee lounges.*five-star hotel cafes.*upscale independent coffee shops.*in chelsea/i);
-  assert.match(luxuryBreakfast.join(' '), /luxury hotel breakfast restaurants.*five-star hotel breakfast and brunch.*upscale sit-down breakfast cafes.*in chelsea/i);
-  const luxuryLunch = plannerLiveSearchQueries('lunch', 'Chelsea', 'on-the-go', '£££');
-  assert.match(luxuryLunch.join(' '), /luxury restaurants serving lunch.*luxury pubs, bars and wine bars.*luxury cafes and restaurants.*in chelsea/i);
-  assert.match(night.join(' '), /luxury fine dining.*luxury cocktail bars.*wine bars.*luxury nightclubs.*swanky bars.*exclusive bars.*members clubs.*in chelsea/i);
+  assert.deepEqual(allPriceCoffee, onTheGo);
+  assert.deepEqual(allPriceBreakfast, properBreakfast);
+  const allPriceLunch = plannerLiveSearchQueries('lunch', 'Chelsea', 'on-the-go', '£££');
+  assert.match(allPriceLunch.join(' '), /restaurants serving lunch.*pubs, bars and wine bars.*afternoon drinks.*cafes and restaurants.*in chelsea/i);
+  assert.match(night.join(' '), /restaurants serving dinner.*cocktail bars.*wine bars.*nightclubs.*late bars.*swanky bars.*exclusive bars.*members clubs.*in chelsea/i);
   assert.doesNotMatch(night.join(' '), /open until 3am/i);
 });
 
@@ -133,26 +133,28 @@ test('night stops keep dinner, drinks and late-night venues in their own roles',
   const restaurant = venue('restaurant', 'Restaurant', 'Restaurant', { discoveryCategories: ['Dinner'] });
   const cocktailBar = venue('cocktail', 'Bar', 'Cocktail Bar', { discoveryCategories: ['Bar', 'Drinks'] });
   const nightclub = venue('club', 'Bar', 'Nightclub');
+  const lateBar = venue('late-bar', 'Bar', 'Swanky Late Bar', { discoveryCategories: ['Nightlife', 'Bar', 'Drinks'] });
   const membersClub = venue('members', 'Bar', "Private Members' Club");
   assert.equal(plannerVenueMatchesStop(restaurant, 'night', 'Dinner'), true);
   assert.equal(plannerVenueMatchesStop(restaurant, 'night', 'Drinks'), false);
   assert.equal(plannerVenueMatchesStop(cocktailBar, 'night', 'Drinks'), true);
-  assert.equal(plannerVenueMatchesStop(cocktailBar, 'night', 'Late night'), true);
+  assert.equal(plannerVenueMatchesStop(cocktailBar, 'night', 'Late night'), false);
   assert.equal(plannerVenueMatchesStop(nightclub, 'night', 'Late night'), true);
+  assert.equal(plannerVenueMatchesStop(lateBar, 'night', 'Late night'), true);
   assert.equal(plannerVenueMatchesStop(membersClub, 'night', 'Late night'), true);
 });
 
-test('£££ combines Google price levels 3 and 4 without downgrading other tiers', () => {
+test('Planner sorting supports four price levels while legacy budget helpers remain separate', () => {
   const affordable = venue('affordable', 'Restaurant', 'Restaurant', { price: '£' });
   const midrange = venue('midrange', 'Coffee', 'Cafe', { price: '££' });
   const premium = venue('premium', 'Restaurant', 'Restaurant', { price: '£££', rating: '4.5' });
   const luxury = venue('luxury', 'Restaurant', 'Restaurant', { price: '££££', rating: '4.4', distanceMeters: 900 });
   assert.equal(plannerVenueWithinBudget(affordable, '£'), true);
   assert.equal(plannerVenueWithinBudget(midrange, '££'), true);
-  assert.equal(plannerVenueWithinBudget(affordable, '££'), false);
-  assert.equal(plannerVenueWithinBudget(midrange, '£££'), false);
+  assert.equal(plannerVenueWithinBudget(affordable, '££'), true);
+  assert.equal(plannerVenueWithinBudget(midrange, '£££'), true);
   assert.equal(plannerVenueWithinBudget(premium, '£££'), true);
-  assert.equal(plannerVenueWithinBudget(luxury, '£££'), true);
+  assert.equal(plannerVenueWithinBudget(luxury, '£££'), false);
   assert.equal(plannerVenueWithinBudget(luxury, '££££'), false);
   assert.ok(comparePlannerVenues(luxury, premium) < 0);
   assert.ok(comparePlannerVenues(
@@ -161,15 +163,15 @@ test('£££ combines Google price levels 3 and 4 without downgrading other tier
   ) < 0);
 });
 
-test('the £££ tier includes verified Google levels 3 and 4 before the candidate limit', () => {
+test('legacy price helpers are not used to select Planner results', () => {
   const venues = [
     ...Array.from({ length: 35 }, (_, index) => venue(`mid-${index}`, 'Restaurant', 'Restaurant', { price: '££' })),
     ...Array.from({ length: 8 }, (_, index) => venue(`high-${index}`, 'Restaurant', 'Restaurant', { price: '£££' })),
     ...Array.from({ length: 7 }, (_, index) => venue(`very-high-${index}`, 'Restaurant', 'Restaurant', { price: '££££' })),
   ];
   const selected = filterPlannerCandidatesByPrice(venues, '£££');
-  assert.equal(selected.length, 15);
-  assert.ok(selected.every((candidate) => candidate.price === '£££' || candidate.price === '££££'));
+  assert.equal(selected.length, 43);
+  assert.ok(selected.every((candidate) => candidate.price === '££' || candidate.price === '£££'));
 });
 
 test('Shuffle starts with the closest sorted candidate and advances on each tap', () => {
