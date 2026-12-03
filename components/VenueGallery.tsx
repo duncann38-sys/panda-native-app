@@ -172,6 +172,7 @@ export function VenueGallery({
   const photoSignature = useMemo(() => photos.map(photo => photo.uri).join('|'), [photos]);
   const scrollRef = useRef<ScrollView>(null);
   const prefetchedPhotoUris = useRef(new Set<string>());
+  const loadedPhotoUris = useRef(new Set<string>());
   const [stageWidth, setStageWidth] = useState(width);
   const [activeIndex, setActiveIndex] = useState(() => clampGalleryIndex(initialIndex, photos.length));
   const android = Platform.OS === 'android';
@@ -183,6 +184,7 @@ export function VenueGallery({
   useEffect(() => {
     setActiveIndex(clampGalleryIndex(initialIndex, photos.length));
     prefetchedPhotoUris.current.clear();
+    loadedPhotoUris.current.clear();
   }, [initialIndex, photoSignature, photos.length]);
 
   useEffect(() => {
@@ -208,8 +210,18 @@ export function VenueGallery({
   }, [photos]);
 
   useEffect(() => {
-    preloadAdjacentPhotos(activeIndex);
-  }, [activeIndex, preloadAdjacentPhotos]);
+    const currentUri = photos[activeIndex]?.uri;
+    if (currentUri && loadedPhotoUris.current.has(currentUri)) {
+      preloadAdjacentPhotos(activeIndex);
+    }
+  }, [activeIndex, photos, preloadAdjacentPhotos]);
+
+  const handlePhotoLoad = useCallback((index: number) => {
+    const uri = photos[index]?.uri;
+    if (!uri) return;
+    loadedPhotoUris.current.add(uri);
+    if (index === activeIndex) preloadAdjacentPhotos(index);
+  }, [activeIndex, photos, preloadAdjacentPhotos]);
 
   const selectPageFromOffset = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
     if (!stageWidth || !photos.length) return;
@@ -220,11 +232,10 @@ export function VenueGallery({
   const goToPhoto = useCallback((index: number) => {
     const target = clampGalleryIndex(index, photos.length);
     setActiveIndex(target);
-    preloadAdjacentPhotos(target);
     if (stageWidth) {
       scrollRef.current?.scrollTo({ x: target * stageWidth, y: 0, animated: true });
     }
-  }, [photos.length, preloadAdjacentPhotos, stageWidth]);
+  }, [photos.length, stageWidth]);
 
   const expanded = visible;
 
@@ -293,7 +304,7 @@ export function VenueGallery({
                     venueName={venueName}
                     active={index === activeIndex}
                     backgroundColor={expanded ? colors.photoViewerBackground : colors.green950}
-                    onLoad={() => preloadAdjacentPhotos(index)}
+                    onLoad={() => handlePhotoLoad(index)}
                   />
                 ) : (
                   <View style={[StyleSheet.absoluteFillObject, { backgroundColor: expanded ? colors.photoViewerBackground : colors.green950 }]} />

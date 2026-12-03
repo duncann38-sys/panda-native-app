@@ -34,8 +34,10 @@ test('cached 400px card photos stay visible beneath the high-resolution detail i
 });
 
 test('visible and neighboring photos are prepared in memory before the next swipe', () => {
-  assert.match(carousel, /useEffect\(\(\) => \{\s*preloadAdjacentPhotos\(selectedIndex\)/);
-  assert.match(gallery, /useEffect\(\(\) => \{\s*preloadAdjacentPhotos\(activeIndex\)/);
+  assert.match(carousel, /loadedPhotoUris\.current\.has\(currentUri\)[\s\S]{0,80}preloadAdjacentPhotos\(selectedIndex\)/);
+  assert.match(gallery, /loadedPhotoUris\.current\.has\(currentUri\)[\s\S]{0,80}preloadAdjacentPhotos\(activeIndex\)/);
+  assert.match(carousel, /if \(index === selectedIndex\) preloadAdjacentPhotos\(index\)/);
+  assert.match(gallery, /if \(index === activeIndex\) preloadAdjacentPhotos\(index\)/);
   assert.match(carousel, /Image\.prefetch\(uri, 'memory'\)/);
   assert.match(gallery, /Image\.prefetch\(uri, 'memory'\)/);
   assert.match(carousel, /Math\.abs\(index - selectedIndex\) <= 1/);

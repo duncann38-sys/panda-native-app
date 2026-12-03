@@ -29,6 +29,8 @@ test('venue-card photos use memory cache and prefetch adjacent slides only', () 
   assert.match(carousel, /prefetchAdjacentPhotos = false/);
   assert.doesNotMatch(carousel, /ActivityIndicator/);
   assert.match(carousel, /prefetchedPhotoUris\.current\.clear\(\)/);
+  assert.match(carousel, /loadedPhotoUris\.current\.has\(currentUri\)/);
+  assert.match(carousel, /if \(index === selectedIndex\) preloadAdjacentPhotos\(index\)/);
   assert.match(carousel, /photoIndex - 1, photoIndex \+ 1/);
   assert.match(carousel, /Math\.abs\(index - selectedIndex\) <= 1/);
 });
@@ -43,6 +45,8 @@ test('the detail hero shows the cached preview while full-resolution photos are 
   assert.match(gallery, /contentFit="cover"/);
   assert.doesNotMatch(gallery, /expandProgress|withTiming|interpolate/);
   assert.match(gallery, /prefetchedPhotoUris\.current\.clear\(\)/);
+  assert.match(gallery, /loadedPhotoUris\.current\.has\(currentUri\)/);
+  assert.match(gallery, /if \(index === activeIndex\) preloadAdjacentPhotos\(index\)/);
 });
 
 test('photo-owner names are hidden on previews and credited in the larger viewer', () => {
