@@ -251,7 +251,7 @@ export function venueFromSearchResult(
     walkingTime: 'Directions available',
     rating: typeof result.rating === 'number' && Number.isFinite(result.rating) ? result.rating.toFixed(1) : '',
     ratingCount: typeof result.ratingCount === 'number' && Number.isFinite(result.ratingCount) ? result.ratingCount : 0,
-    price: normalizePlannerPrice(result.price) ?? result.price ?? '',
+    price: result.price ?? '',
     distanceMeters: typeof result.distanceMeters === 'number' && Number.isFinite(result.distanceMeters) ? result.distanceMeters : 0,
     description: result.fullAddress || result.address || type,
     hours: todayHours ?? result.todayHours ?? 'Live hours unavailable',

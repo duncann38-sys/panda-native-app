@@ -161,6 +161,10 @@ test('Planner sorting supports four price levels while legacy budget helpers rem
   assert.equal(plannerVenueWithinBudget(luxury, '£££'), false);
   assert.equal(plannerVenueWithinBudget(luxury, '££££'), false);
   assert.ok(comparePlannerVenues(luxury, premium) < 0);
+  assert.deepEqual(
+    sortPlannerCandidates([premium, luxury], 'lunch', 0).map((candidate) => candidate.id),
+    ['luxury', 'premium'],
+  );
   assert.ok(comparePlannerVenues(
     venue('high-score', 'Restaurant', 'Restaurant', { rating: '4.9', ratingCount: 2000 }),
     venue('low-score', 'Restaurant', 'Restaurant', { rating: '4.5', ratingCount: 25 }),
