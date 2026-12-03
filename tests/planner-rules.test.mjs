@@ -47,12 +47,18 @@ test('Morning, lunch and night searches target distinct venue roles in the chose
   const onTheGo = plannerLiveSearchQueries('morning', 'Chelsea', 'on-the-go');
   const properBreakfast = plannerLiveSearchQueries('morning', 'Chelsea', 'proper-brekkie');
   const lunch = plannerLiveSearchQueries('lunch', 'Chelsea');
-  const night = plannerLiveSearchQueries('night', 'Chelsea', 'on-the-go', '££££');
+  const luxuryCoffee = plannerLiveSearchQueries('morning', 'Chelsea', 'on-the-go', '£££');
+  const luxuryBreakfast = plannerLiveSearchQueries('morning', 'Chelsea', 'proper-brekkie', '£££');
+  const night = plannerLiveSearchQueries('night', 'Chelsea', 'on-the-go', '£££');
   assert.equal(onTheGo.length, 3);
   assert.match(onTheGo.join(' '), /coffee shops.*bakeries.*Starbucks, Pret and Black Sheep Coffee.*in chelsea/i);
   assert.match(properBreakfast.join(' '), /sit-down breakfast cafes.*breakfast restaurants.*independent cafes.*in chelsea/i);
   assert.match(lunch.join(' '), /restaurants serving lunch.*pubs, bars and wine bars.*afternoon drinks.*in chelsea/i);
-  assert.match(night.join(' '), /very expensive fine dining.*very expensive cocktail bars.*wine bars.*very expensive late-night.*in chelsea/i);
+  assert.match(luxuryCoffee.join(' '), /luxury hotel coffee lounges.*five-star hotel cafes.*upscale independent coffee shops.*in chelsea/i);
+  assert.match(luxuryBreakfast.join(' '), /luxury hotel breakfast restaurants.*five-star hotel breakfast and brunch.*upscale sit-down breakfast cafes.*in chelsea/i);
+  const luxuryLunch = plannerLiveSearchQueries('lunch', 'Chelsea', 'on-the-go', '£££');
+  assert.match(luxuryLunch.join(' '), /luxury restaurants serving lunch.*luxury pubs, bars and wine bars.*luxury cafes and restaurants.*in chelsea/i);
+  assert.match(night.join(' '), /luxury fine dining.*luxury cocktail bars.*wine bars.*luxury late-night.*in chelsea/i);
 });
 
 test('Morning smart default is commuter-friendly on weekday mornings', () => {
@@ -94,6 +100,7 @@ test('morning and lunch stops only accept their intended categories', () => {
     plannerVenueMatchesStop(venue('tapas', 'Bar', 'Tapas Restaurant', { discoveryCategories: ['Drinks'] }), 'lunch', 'Drinks'),
     false,
   );
+  assert.equal(plannerVenueMatchesStop(venue('lounge', 'Bar', 'Hotel Lounge'), 'lunch', 'Drinks'), true);
 });
 
 test('Proper breakfast means a sit-down venue with confirmed breakfast service', () => {
@@ -130,29 +137,34 @@ test('night stops keep dinner, drinks and late-night venues in their own roles',
   assert.equal(plannerVenueMatchesStop(cocktailBar, 'night', 'Late night'), true);
 });
 
-test('higher price tiers rank first, then rating and distance', () => {
-  const budget = venue('budget', 'Restaurant', 'Restaurant', { price: '£££', rating: '4.5' });
+test('£££ combines Google price levels 3 and 4 without downgrading other tiers', () => {
+  const affordable = venue('affordable', 'Restaurant', 'Restaurant', { price: '£' });
   const midrange = venue('midrange', 'Coffee', 'Cafe', { price: '££' });
+  const premium = venue('premium', 'Restaurant', 'Restaurant', { price: '£££', rating: '4.5' });
   const luxury = venue('luxury', 'Restaurant', 'Restaurant', { price: '££££', rating: '4.4', distanceMeters: 900 });
-  assert.equal(plannerVenueWithinBudget(budget, '£££'), true);
-  assert.equal(plannerVenueWithinBudget(luxury, '£££'), false);
-  assert.equal(plannerVenueWithinBudget(luxury, '££££'), true);
-  assert.equal(plannerVenueWithinBudget(midrange, '££££'), false);
-  assert.ok(comparePlannerVenues(luxury, budget) < 0);
+  assert.equal(plannerVenueWithinBudget(affordable, '£'), true);
+  assert.equal(plannerVenueWithinBudget(midrange, '££'), true);
+  assert.equal(plannerVenueWithinBudget(affordable, '££'), false);
+  assert.equal(plannerVenueWithinBudget(midrange, '£££'), false);
+  assert.equal(plannerVenueWithinBudget(premium, '£££'), true);
+  assert.equal(plannerVenueWithinBudget(luxury, '£££'), true);
+  assert.equal(plannerVenueWithinBudget(luxury, '££££'), false);
+  assert.ok(comparePlannerVenues(luxury, premium) < 0);
   assert.ok(comparePlannerVenues(
     venue('high-score', 'Restaurant', 'Restaurant', { rating: '4.9', ratingCount: 2000 }),
     venue('low-score', 'Restaurant', 'Restaurant', { rating: '4.5', ratingCount: 25 }),
   ) < 0);
 });
 
-test('exact price tiers are selected before the verified-candidate limit', () => {
+test('the £££ tier includes verified Google levels 3 and 4 before the candidate limit', () => {
   const venues = [
     ...Array.from({ length: 35 }, (_, index) => venue(`mid-${index}`, 'Restaurant', 'Restaurant', { price: '££' })),
     ...Array.from({ length: 8 }, (_, index) => venue(`high-${index}`, 'Restaurant', 'Restaurant', { price: '£££' })),
+    ...Array.from({ length: 7 }, (_, index) => venue(`very-high-${index}`, 'Restaurant', 'Restaurant', { price: '££££' })),
   ];
   const selected = filterPlannerCandidatesByPrice(venues, '£££');
-  assert.equal(selected.length, 8);
-  assert.ok(selected.every((candidate) => candidate.price === '£££'));
+  assert.equal(selected.length, 15);
+  assert.ok(selected.every((candidate) => candidate.price === '£££' || candidate.price === '££££'));
 });
 
 test('Shuffle starts with the closest sorted candidate and advances on each tap', () => {
