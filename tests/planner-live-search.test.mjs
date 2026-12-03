@@ -15,12 +15,14 @@ const { plannerSearchRequestUrl, PLANNER_SEARCH_TARGET_VENUES } = await import(
 );
 const plannerSource = await readFile(new URL('../components/PandaPlannerSheet.tsx', import.meta.url), 'utf8');
 const discoverySource = await readFile(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
+const plannerRulesSource = await readFile(new URL('../utils/planner-rules.ts', import.meta.url), 'utf8');
+const routeCardSource = await readFile(new URL('../components/PlannerRouteCard.tsx', import.meta.url), 'utf8');
 
-test('Planner typed-area searches use the requested area instead of phone GPS', () => {
+test('Planner typed-area searches use the requested area rather than phone GPS', () => {
   const url = new URL(plannerSearchRequestUrl('https://panda.example/', {
     mode: 'night',
     area: 'Chelsea',
-    coordinates: { latitude: 51.46, longitude: -0.16 },
+    coordinates: null,
     stage: 'wide',
   }));
   assert.equal(url.pathname, '/api/partner/venues');
@@ -30,6 +32,17 @@ test('Planner typed-area searches use the requested area instead of phone GPS', 
   assert.equal(url.searchParams.get('area'), 'Chelsea');
   assert.equal(url.searchParams.has('latitude'), false);
   assert.equal(url.searchParams.has('longitude'), false);
+});
+
+test('a selected Google landmark sends its exact coordinates to Planner search', () => {
+  const url = new URL(plannerSearchRequestUrl('https://panda.example/', {
+    mode: 'lunch',
+    area: '',
+    coordinates: { latitude: 51.48, longitude: -0.14 },
+  }));
+  assert.equal(url.searchParams.get('latitude'), '51.48');
+  assert.equal(url.searchParams.get('longitude'), '-0.14');
+  assert.equal(url.searchParams.has('area'), false);
 });
 
 test('current-location Planner search includes the device coordinates', () => {
@@ -51,25 +64,33 @@ test('Planner results render independently of asynchronous route checks', () => 
   assert.match(plannerSource, /setRouteOptionsByLeg\(\(current\) => \(\{ \.\.\.current, \[leg\.key\]: options \}\)\)/);
   assert.doesNotMatch(plannerSource, /selectPlannerLegCandidate/);
   assert.doesNotMatch(plannerSource, /loadPlannerOriginWalkingRoute/);
+  assert.match(plannerSource, /'walking',\s*controller\.signal/);
+  assert.doesNotMatch(plannerSource, /loadPlannerLegOptions/);
   assert.match(plannerSource, /setRemoteCandidates\(combinedCandidates\)/);
+  assert.match(plannerSource, /const routeLegsKey = routeLegs\.map/);
+  assert.match(plannerSource, /}, \[open, routeLegsKey\]\)/);
+  assert.match(routeCardSource, /Promise\.all\(legs\.flatMap/);
+  assert.match(routeCardSource, /const modes = walking == null/);
+  assert.match(routeCardSource, /modes\.map\(async \(mode\)/);
 });
 
 test('Planner widens its Google Places pool on Shuffle without any price-tier filter', () => {
   assert.equal(PLANNER_SEARCH_TARGET_VENUES, 60);
   assert.match(plannerSource, /searchStage === 'near' && shuffle >= 3/);
   assert.match(plannerSource, /remoteSearchStage !== 'near'.*planSlots\.some\(\(venue\) => !venue\)/s);
-  assert.match(plannerSource, /plannerPriceLevel\(second\.price\) - plannerPriceLevel\(first\.price\)/);
-  assert.match(plannerSource, /if \(mode === 'morning'\) \{\s*return firstDistance - secondDistance/s);
+  assert.match(plannerSource, /sortPlannerCandidates\(candidates, mode, stopIndex, anchor\)/);
+  assert.match(plannerRulesSource, /plannerPriceLevel\(second\.price\) - plannerPriceLevel\(first\.price\)/);
+  assert.match(plannerRulesSource, /mode === 'morning' \|\| stopIndex > 0/);
   assert.match(plannerSource, /All price levels, including unpriced/);
   assert.doesNotMatch(plannerSource, /filterPlannerCandidatesByPrice/);
   assert.doesNotMatch(plannerSource, /accessibilityLabel=\{`Plan up to/);
 });
 
-test('Planner retains automatic morning routing but removes the extra option controls', () => {
-  assert.match(plannerSource, /setMorningOption\(getDefaultPlannerMorningOption\(\)\)/);
+test('Planner has a smart morning default and lets users switch breakfast styles', () => {
+  assert.match(plannerSource, /getDefaultPlannerMorningOption\(\)/);
   assert.match(plannerSource, /displayLabel: 'On the go'/);
   assert.match(plannerSource, /displayLabel: 'Proper breakfast'/);
-  assert.doesNotMatch(plannerSource, /planner-morning-\$\{option\.value\}/);
+  assert.match(plannerSource, /planner-morning-option-\$\{option\.value\}/);
 });
 
 test('Planner adds direct Quick Reserve only for meal stops and never changes Discovery', () => {
@@ -77,5 +98,7 @@ test('Planner adds direct Quick Reserve only for meal stops and never changes Di
   assert.match(plannerSource, /Quick Reserve/);
   assert.match(plannerSource, /isMealRestaurant \? reservationUrls/);
   assert.match(plannerSource, /safePlannerReservationUrl/);
+  assert.match(plannerSource, /PlannerReservationModal/);
+  assert.match(plannerSource, /<PlannerRouteCard/);
   assert.match(discoverySource, /openingHours: result\.openingHours/);
 });

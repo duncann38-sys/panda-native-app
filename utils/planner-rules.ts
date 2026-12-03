@@ -7,6 +7,7 @@ export type PlannerMorningOption = 'on-the-go' | 'proper-brekkie';
 export type PlannerServiceFacts = {
   servesBreakfast?: boolean | null;
   servesBrunch?: boolean | null;
+  dineIn?: boolean | null;
   servesLunch?: boolean | null;
   servesDinner?: boolean | null;
   servesCocktails?: boolean | null;
@@ -124,10 +125,11 @@ export function plannerVenueMatchesStop(
   const isDining = venue.category === 'Restaurant' || venue.category === 'Pub'
     || /\b(?:restaurant|pub|gastropub)\b/.test(text);
   const venueType = `${venue.type} ${venue.feature}`.toLowerCase();
-  const explicitDrinkType = /\b(?:pub|bar|wine bar|cocktail bar|lounge|night ?club|members'? club|tavern|brewery|taproom)\b/.test(venueType);
+  const explicitDrinkType = /\b(?:pub|bar|wine bar|cocktail bar|lounge|night[_ -]?club|members?[_ -]?club|tavern|brewery|taproom)\b/.test(venueType);
   const restaurantType = /\b(?:tapas|restaurant|brasserie|bistro|pizzeria|steakhouse)\b/.test(venueType);
-  const isDrinkVenue = explicitDrinkType && !restaurantType;
-  const hasSitDownBreakfastType = /\b(?:restaurant|cafe|brunch|bistro)\b/.test(venueType);
+  const isDrinkVenue = (explicitDrinkType || tags.has('Bar') || tags.has('Drinks') || tags.has('Nightlife') || tags.has('Pubs'))
+    && !restaurantType;
+  const hasSitDownBreakfastType = /\b(?:restaurant|cafe|brunch|bistro|diner|pancake house|breakfast house)\b/.test(venueType);
   const quickServiceVenue = /\b(?:sandwich|meal takeaway|takeaway|fast food|fast casual|food truck|food cart|deli|bakery|coffee shop)\b/.test(text)
     || /\b(?:pret|starbucks|black sheep coffee)\b/.test(text);
   const servesBreakfast = serviceFacts.servesBreakfast === true || serviceFacts.servesBrunch === true
@@ -141,7 +143,7 @@ export function plannerVenueMatchesStop(
       && (morningOption === 'on-the-go' || servesBreakfast);
   }
   if (mode === 'morning' && label === 'Breakfast') {
-    return servesBreakfast && hasSitDownBreakfastType && !quickServiceVenue;
+    return servesBreakfast && hasSitDownBreakfastType && !quickServiceVenue && serviceFacts.dineIn !== false;
   }
   if (mode === 'lunch' && label === 'Lunch') {
     return serviceFacts.servesLunch !== false && lunchVenue
@@ -153,7 +155,7 @@ export function plannerVenueMatchesStop(
   if (mode === 'night' && label === 'Dinner') return serviceFacts.servesDinner !== false && isDining;
   if (mode === 'night' && label === 'Drinks') return isDrinkVenue;
   if (mode === 'night' && label === 'Late night') {
-    const nightlifeType = /\b(?:night ?club|members'? club|late[- ]?night|late bar|disco|dance club)\b/.test(venueType);
+    const nightlifeType = /\b(?:night[_ -]?club|members?[_ -]?club|late[_ -]?night|late bar|disco|dance[_ -]?club)\b/.test(venueType);
     return isDrinkVenue && (nightlifeType || tags.has('Nightlife'));
   }
   return false;
@@ -208,6 +210,25 @@ export function comparePlannerVenues(first: Venue, second: Venue) {
     Number(second.rating || 0) * Math.log(second.ratingCount + 10)
     - Number(first.rating || 0) * Math.log(first.ratingCount + 10);
   return ratingOrder || first.distanceMeters - second.distanceMeters;
+}
+
+/** Main meals prefer premium value; follow-up stops stay nearest to the preceding venue. */
+export function sortPlannerCandidates(
+  venues: Venue[],
+  mode: PlannerRuleMode,
+  stopIndex: number,
+  origin?: { latitude?: number; longitude?: number } | null,
+) {
+  return [...venues].sort((first, second) => {
+    const firstDistance = origin ? plannerDistanceMeters(origin, first) : first.distanceMeters;
+    const secondDistance = origin ? plannerDistanceMeters(origin, second) : second.distanceMeters;
+    if (mode === 'morning' || stopIndex > 0) {
+      return firstDistance - secondDistance || comparePlannerVenues(first, second);
+    }
+    return plannerPriceLevel(second.price) - plannerPriceLevel(first.price)
+      || comparePlannerVenues(first, second)
+      || firstDistance - secondDistance;
+  });
 }
 
 /** Lists arrive nearest-first; Shuffle advances from that nearest pick. */

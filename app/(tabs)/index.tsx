@@ -29,7 +29,7 @@ import { BangingDrawer } from '@/components/BangingDrawer';
 import { useVenueImpressions } from '@/hooks/useVenueImpressions';
 import { useVenueResultAppearances } from '@/hooks/useVenueResultAppearances';
 import { FilterDropdown } from '@/components/FilterDropdown';
-import { PandaPlannerSheet, type PlannerMode, venueFromSearchResult } from '@/components/PandaPlannerSheet';
+import { PandaPlannerSheet, venueFromSearchResult } from '@/components/PandaPlannerSheet';
 import { PandaWordmark } from '@/components/PandaWordmark';
 import { SuggestionRow } from '@/components/SuggestionRow';
 import { getPandaTimeEmoji, getPandaTimeLabel, getPandaTimeMode } from '@/constants/panda-time';
@@ -525,13 +525,26 @@ export default function DiscoverScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { openPlanner, plannerRequest, plannerIds, plannerVenues, plannerLocation, plannerPrice } = useLocalSearchParams<{
+  const {
+    openPlanner,
+    plannerRequest,
+    plannerIds,
+    plannerVenues,
+    plannerLocation,
+    plannerPrice,
+    plannerLockedStops,
+    plannerLocationData,
+    plannerMorningOption,
+  } = useLocalSearchParams<{
     openPlanner?: string;
     plannerRequest?: string;
     plannerIds?: string;
     plannerVenues?: string;
     plannerLocation?: string;
     plannerPrice?: string;
+    plannerLockedStops?: string;
+    plannerLocationData?: string;
+    plannerMorningOption?: string;
   }>();
   const plannerMode =
     openPlanner === 'morning' || openPlanner === 'lunch' || openPlanner === 'night' ? openPlanner : undefined;
@@ -1555,43 +1568,12 @@ export default function DiscoverScreen() {
       <PandaPlannerSheet
         initialLocation={plannerLocation}
         initialMode={plannerMode}
+        initialMorningOption={plannerMorningOption === 'on-the-go' || plannerMorningOption === 'proper-brekkie' ? plannerMorningOption : undefined}
         initialPlanIds={typeof plannerIds === 'string' ? plannerIds : undefined}
         initialPlanVenues={typeof plannerVenues === 'string' ? plannerVenues : undefined}
+        initialLockedStops={typeof plannerLockedStops === 'string' ? plannerLockedStops : undefined}
+        initialLocationData={typeof plannerLocationData === 'string' ? plannerLocationData : undefined}
         initialPrice={plannerPrice}
-        onOpenMap={(plan, mode: PlannerMode, context) =>
-          router.push({
-            pathname: '/map',
-            params: {
-              plannerIds: plan.map((venue) => venue.id).join(','),
-              plannerMode: mode,
-              plannerVenues: JSON.stringify(plan),
-              plannerLocation: context.location,
-              plannerPrice: context.price,
-            },
-          })
-        }
-        onOpenDirections={(venue, context) => {
-          recordVenueActivity('directions_click', venue);
-          return venue.source === 'openstreetmap'
-          ? void Linking.openURL(venue.mapsUri).catch(() => Alert.alert(
-              'Directions unavailable',
-              'Could not open walking directions for this venue.',
-            ))
-          : router.push({
-              pathname: '/map',
-              params: {
-                directionsVenueId: venue.id,
-                directionsVenueData: JSON.stringify(venue),
-                directionsReturn: 'back',
-                plannerIds: context.plan.map((item) => item.id).join(','),
-                plannerVenues: JSON.stringify(context.plan),
-                plannerMode: context.mode,
-                plannerPrice: context.price,
-                plannerLocation: context.location,
-              },
-            });
-        }
-        }
         onOpenVenue={(venue, context) =>
           router.push({
             pathname: '/venue/[id]',

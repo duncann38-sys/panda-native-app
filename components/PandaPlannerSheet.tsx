@@ -1,7 +1,8 @@
 import { Feather, Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Fragment, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   Keyboard,
   Linking,
@@ -15,8 +16,9 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PandaLogo } from '@/components/PandaLogo';
+import PlannerReservationModal from '@/components/PlannerReservationModal';
+import PlannerRouteCard from '@/components/PlannerRouteCard';
 import { VenuePhoto } from '@/components/VenuePhoto';
-import { ReserveButton } from '@/components/ReserveButton';
 import { PANDA_RUNTIME_API } from '@/constants/services';
 import { getPandaTimeMode } from '@/constants/panda-time';
 import { useLiveVenues } from '@/context/live-venues';
@@ -26,11 +28,20 @@ import { useColors } from '@/hooks/useColors';
 import { restorePlannerSnapshot } from '@/utils/planner-snapshot';
 import { hasVerifiedPlannerFacts } from '@/utils/planner-candidates';
 import { mergePlannerVenueSources, plannerCandidateFactsFromDiscovery, type PlannerCandidateFacts } from '@/utils/planner-discovery-pool';
-import { comparePlannerVenues, getDefaultPlannerMorningOption, plannerDistanceMeters, plannerLocationQuery, plannerPriceLevel, plannerShuffleCandidate, plannerVenueMatchesArea, plannerVenueMatchesStop, type PlannerMorningOption } from '@/utils/planner-rules';
+import { getDefaultPlannerMorningOption, plannerDistanceMeters, plannerLocationQuery, plannerShuffleCandidate, plannerVenueMatchesArea, plannerVenueMatchesStop, sortPlannerCandidates, type PlannerMorningOption } from '@/utils/planner-rules';
 import { plannerSearchRequestUrl } from '@/utils/planner-live-search';
+import {
+  createPlannerLocationSessionToken,
+  parsePlannerLocationSelection,
+  parsePlannerLocationSuggestions,
+  plannerLocationRequestUrl,
+  type PlannerLocationSelection,
+  type PlannerLocationSuggestion,
+} from '@/utils/planner-location-search';
 import { buildPlannerUberLink } from '@/utils/planner-uber-link';
-import { buildPlannerTransitLink } from '@/utils/planner-transit-link';
-import { choosePlannerItineraryLegs, loadPlannerLegOptions, PLANNER_TOTAL_WALK_MAX_MINUTES, type PlannerLegOptions, type PlannerRouteOrigin } from '@/utils/planner-route-matrix';
+import { buildPlannerWalkingLink } from '@/utils/planner-transit-link';
+import { savePlannerReturnContext, takePlannerReturnContext } from '@/utils/planner-return-context';
+import { loadPlannerRouteMatrix, PLANNER_LEG_MAX_WALK_MINUTES, PLANNER_WALKING_RADIUS_METERS, type PlannerLegOptions, type PlannerRouteOrigin } from '@/utils/planner-route-matrix';
 import { plannerSlotTimeLabel, type PlannerOpeningPeriod } from '@/utils/planner-schedule';
 
 const plannerLegRouteCache = new Map<string, { options: PlannerLegOptions; expires: number }>();
@@ -71,6 +82,9 @@ export type PlannerSearchResult = {
   servesLunch?: boolean | null;
   servesDinner?: boolean | null;
   servesCocktails?: boolean | null;
+  dineIn?: boolean | null;
+  outdoorSeating?: boolean | null;
+  goodForGroups?: boolean | null;
   phone?: string;
   neighborhood?: string;
   website?: string;
@@ -102,6 +116,29 @@ function safePlannerReservationUrl(value: unknown) {
   } catch {
     return null;
   }
+}
+
+function parseInitialPlannerLocation(value?: string): PlannerLocationSelection | null {
+  if (!value) return null;
+  try {
+    return parsePlannerLocationSelection({ location: JSON.parse(value) });
+  } catch {
+    return null;
+  }
+}
+
+function parseInitialPlannerLocks(value?: string) {
+  const result: Record<number, string> = {};
+  for (const entry of String(value || '').split(',')) {
+    const match = entry.match(/^(\d+):(.+)$/);
+    if (!match) continue;
+    try {
+      result[Number(match[1])] = decodeURIComponent(match[2]);
+    } catch {
+      continue;
+    }
+  }
+  return result;
 }
 
 const PLAN_MODES: Record<PlannerMode, { emoji: string; title: string; stops: PlannerStop[]; greetings: string[] }> = {
@@ -150,18 +187,6 @@ function normalizePlannerPrice(value?: string): (typeof PRICE_OPTIONS)[number] |
   if (value === '£££' || value === '££' || value === '£') return value;
   return null;
 }
-const AREA_SUGGESTIONS = [
-  'Chelsea',
-  'Soho',
-  'Covent Garden',
-  'Battersea',
-  'Shoreditch',
-  'Camden',
-  'Clapham',
-  'Brixton',
-  'Islington',
-  'Greenwich',
-] as const;
 function defaultMode(): PlannerMode {
   return getPandaTimeMode();
 }
@@ -226,7 +251,7 @@ export function venueFromSearchResult(
     walkingTime: 'Directions available',
     rating: typeof result.rating === 'number' && Number.isFinite(result.rating) ? result.rating.toFixed(1) : '',
     ratingCount: typeof result.ratingCount === 'number' && Number.isFinite(result.ratingCount) ? result.ratingCount : 0,
-    price: result.price ?? '',
+    price: normalizePlannerPrice(result.price) ?? result.price ?? '',
     distanceMeters: typeof result.distanceMeters === 'number' && Number.isFinite(result.distanceMeters) ? result.distanceMeters : 0,
     description: result.fullAddress || result.address || type,
     hours: todayHours ?? result.todayHours ?? 'Live hours unavailable',
@@ -279,10 +304,12 @@ function getPlan(
   currentLocationCoordinates: { latitude: number; longitude: number } | null,
   morningOption: PlannerMorningOption,
   candidateFacts: Record<string, PlannerCandidateFacts>,
-  requestedArea = '',
+  requestedArea: string | null = null,
+  lockedStops: Record<number, Venue> = {},
+  routeOptionsByLeg: Record<string, PlannerLegOptions | null> = {},
 ): Array<Venue | null> {
   const used = new Set<string>();
-  const locationQuery = plannerLocationQuery(requestedArea || location);
+  const locationQuery = plannerLocationQuery(requestedArea === null ? location : requestedArea);
   const sourceVenues = locationQuery
     ? currentLocationVenues
     : currentLocationCoordinates
@@ -300,7 +327,22 @@ function getPlan(
   const selected: Array<Venue | null> = [];
   PLAN_MODES[mode].stops.forEach((stop, stopIndex) => {
     const previousVenue = stopIndex > 0 ? selected[stopIndex - 1] : null;
-    const anchor = previousVenue ?? (locationQuery ? null : currentLocationCoordinates);
+    const anchor = previousVenue ?? currentLocationCoordinates;
+    const lockedVenue = lockedStops[stopIndex];
+    const lockedCandidate = lockedVenue && eligiblePlannerStopCandidates(
+      [lockedVenue],
+      used,
+      mode,
+      stop.label,
+      morningOption,
+      candidateFacts,
+      locationQuery,
+    )[0];
+    if (lockedCandidate) {
+      used.add(lockedCandidate.id);
+      selected.push(lockedCandidate);
+      return;
+    }
     const candidates = eligiblePlannerStopCandidates(
       source,
       used,
@@ -309,21 +351,31 @@ function getPlan(
       morningOption,
       candidateFacts,
       locationQuery,
-    ).sort((first, second) => {
-      const firstDistance = anchor
-        ? plannerDistanceMeters(anchor, first)
-        : Number.isFinite(first.distanceMeters) ? first.distanceMeters : Number.POSITIVE_INFINITY;
-      const secondDistance = anchor
-        ? plannerDistanceMeters(anchor, second)
-        : Number.isFinite(second.distanceMeters) ? second.distanceMeters : Number.POSITIVE_INFINITY;
-      if (mode === 'morning') {
-        return firstDistance - secondDistance || comparePlannerVenues(first, second);
+    ).filter((venue) => {
+      let walkingMinutes: number | null | undefined;
+      if (anchor && Number.isFinite(anchor.latitude) && Number.isFinite(anchor.longitude)) {
+        const anchorCoordinates = { latitude: anchor.latitude!, longitude: anchor.longitude! };
+        const distance = plannerDistanceMeters(anchorCoordinates, venue);
+        const touchesLockedStop = Boolean(lockedStops[stopIndex - 1] || lockedStops[stopIndex + 1]);
+        if (!Number.isFinite(distance) || (touchesLockedStop && distance > PLANNER_WALKING_RADIUS_METERS)) return false;
+        const legKey = plannerLegKey(anchorCoordinates, venue.id);
+        walkingMinutes = routeOptionsByLeg[legKey]?.walking;
       }
-      return plannerPriceLevel(second.price) - plannerPriceLevel(first.price)
-        || comparePlannerVenues(first, second)
-        || firstDistance - secondDistance;
+      const previousStopLocked = Boolean(lockedStops[stopIndex - 1]);
+      if (previousStopLocked && typeof walkingMinutes === 'number' && walkingMinutes > PLANNER_LEG_MAX_WALK_MINUTES) return false;
+      const nextLockedStop = lockedStops[stopIndex + 1];
+      if (nextLockedStop) {
+        const nextDistance = plannerDistanceMeters(venue, nextLockedStop);
+        if (!Number.isFinite(nextDistance) || nextDistance > PLANNER_WALKING_RADIUS_METERS) return false;
+        if (!Number.isFinite(venue.latitude) || !Number.isFinite(venue.longitude)) return false;
+        const nextLegKey = plannerLegKey({ latitude: venue.latitude!, longitude: venue.longitude! }, nextLockedStop.id);
+        const nextWalkingMinutes = routeOptionsByLeg[nextLegKey]?.walking;
+        if (typeof nextWalkingMinutes === 'number' && nextWalkingMinutes > PLANNER_LEG_MAX_WALK_MINUTES) return false;
+      }
+      return true;
     });
-    const venue = plannerShuffleCandidate(candidates, offset + stopIndex);
+    const sortedCandidates = sortPlannerCandidates(candidates, mode, stopIndex, anchor);
+    const venue = plannerShuffleCandidate(sortedCandidates, offset + stopIndex);
     if (!venue) {
       selected.push(null);
       return;
@@ -337,31 +389,26 @@ function getPlan(
 export function PandaPlannerSheet({
   initialLocation,
   initialMode,
+  initialMorningOption,
   initialPlanIds,
   initialPlanVenues,
+  initialLockedStops,
+  initialLocationData,
   initialPrice,
-  onOpenMap,
-  onOpenDirections,
   onOpenVenue,
   openRequest,
 }: {
   initialLocation?: string;
   initialMode?: PlannerMode;
+  initialMorningOption?: PlannerMorningOption;
   initialPlanIds?: string;
   initialPlanVenues?: string;
+  initialLockedStops?: string;
+  initialLocationData?: string;
   initialPrice?: string;
-  onOpenMap: (
-    plan: Venue[],
-    mode: PlannerMode,
-    context: { price: string; location: string },
-  ) => void;
-  onOpenDirections: (
-    venue: Venue,
-    context: { plan: Venue[]; mode: PlannerMode; price: string; location: string },
-  ) => void;
   onOpenVenue: (
     venue: Venue,
-    context: { plan: Venue[]; mode: PlannerMode; price: string; location: string },
+    context: { plan: Venue[]; mode: PlannerMode; morningOption: PlannerMorningOption; price: string; location: string; lockedStops: string; locationSelection: PlannerLocationSelection | null },
   ) => void;
   openRequest?: string;
 }) {
@@ -373,9 +420,18 @@ export function PandaPlannerSheet({
   const [price, setPrice] = useState<(typeof PRICE_OPTIONS)[number]>(
     normalizePlannerPrice(initialPrice) ?? '££',
   );
-  const [morningOption, setMorningOption] = useState<PlannerMorningOption>(getDefaultPlannerMorningOption);
+  const [morningOption, setMorningOption] = useState<PlannerMorningOption>(initialMorningOption ?? getDefaultPlannerMorningOption());
   const [location, setLocation] = useState(initialLocation || 'Current location');
   const [locationFocused, setLocationFocused] = useState(false);
+  const [selectedLocation, setSelectedLocation] = useState<PlannerLocationSelection | null>(() => parseInitialPlannerLocation(initialLocationData));
+  const [locationSessionToken, setLocationSessionToken] = useState(createPlannerLocationSessionToken);
+  const [locationSuggestions, setLocationSuggestions] = useState<PlannerLocationSuggestion[]>([]);
+  const [locationSearchState, setLocationSearchState] = useState<'idle' | 'loading' | 'error'>('idle');
+  const locationDetailsController = useRef<AbortController | null>(null);
+  const [lockedStopIds, setLockedStopIds] = useState<Record<number, string>>(() => parseInitialPlannerLocks(initialLockedStops));
+  const [lockedStopVenues, setLockedStopVenues] = useState<Record<number, Venue>>({});
+  const [routeCardOpen, setRouteCardOpen] = useState(false);
+  const [reservationTarget, setReservationTarget] = useState<{ venue: Venue; url: string } | null>(null);
   const [shuffle, setShuffle] = useState(0);
   const [remoteCandidates, setRemoteCandidates] = useState<Venue[] | null>(null);
   const [remoteLocation, setRemoteLocation] = useState('');
@@ -387,6 +443,14 @@ export function PandaPlannerSheet({
   const [remoteSearchStage, setRemoteSearchStage] = useState<'near' | 'wide' | null>(null);
   const [routeOptionsByLeg, setRouteOptionsByLeg] = useState<Record<string, PlannerLegOptions | null>>({});
   const [reservationUrls, setReservationUrls] = useState<Record<string, string | null>>({});
+  const locationOriginCoordinates = useMemo(
+    () => selectedLocation
+      ? { latitude: selectedLocation.latitude, longitude: selectedLocation.longitude }
+      : plannerLocationQuery(location) ? null : coordinates,
+    [coordinates, location, selectedLocation],
+  );
+  const locationQuery = plannerLocationQuery(location);
+  const locationKey = `${locationQuery}|${selectedLocation?.placeId || ''}|${locationOriginCoordinates?.latitude ?? ''},${locationOriginCoordinates?.longitude ?? ''}`;
   const restoredPlan = useMemo(() => {
     const ids = String(initialPlanIds || '').split(',').filter(Boolean);
     const normalizedInitialPrice = normalizePlannerPrice(initialPrice);
@@ -401,7 +465,23 @@ export function PandaPlannerSheet({
     return restored.every((venue) => venue && hasVerifiedPlannerFacts(venue)) ? (restored as Venue[]) : null;
   }, [initialPlanIds, initialPlanVenues, initialMode, initialPrice, initialLocation, location, mode, price, shuffle, liveVenues]);
   const config = PLAN_MODES[mode];
-  const locationQuery = plannerLocationQuery(location);
+  const lockedStops = useMemo(() => {
+    const available = [
+      ...Object.values(lockedStopVenues),
+      ...(restorePlannerSnapshot(initialPlanVenues, initialPlanIds?.split(',').filter(Boolean) || []) || []),
+      ...(remoteCandidates || []),
+      ...liveVenues,
+    ];
+    const resolved: Record<number, Venue> = { ...lockedStopVenues };
+    for (const [indexText, id] of Object.entries(lockedStopIds)) {
+      const index = Number(indexText);
+      if (!resolved[index]) {
+        const venue = available.find((candidate) => candidate.id === id);
+        if (venue) resolved[index] = venue;
+      }
+    }
+    return resolved;
+  }, [initialPlanIds, initialPlanVenues, liveVenues, lockedStopIds, lockedStopVenues, remoteCandidates]);
   const discoveryCandidateFacts = useMemo(
     () => Object.fromEntries(liveVenues
       .filter((venue) => venue && typeof venue.id === 'string')
@@ -410,10 +490,10 @@ export function PandaPlannerSheet({
   );
   const localPlan = useMemo(
     () => restoredPlan ?? getPlan(
-      mode, locationQuery || location, shuffle, locationQuery ? [] : liveVenues, coordinates,
-      morningOption, discoveryCandidateFacts, locationQuery,
+      mode, locationQuery || location, shuffle, locationQuery ? [] : liveVenues, locationOriginCoordinates,
+      morningOption, discoveryCandidateFacts, selectedLocation ? '' : locationQuery, lockedStops, routeOptionsByLeg,
     ),
-    [coordinates, discoveryCandidateFacts, liveVenues, location, locationQuery, mode, morningOption, restoredPlan, shuffle],
+    [discoveryCandidateFacts, liveVenues, location, locationOriginCoordinates, locationQuery, lockedStops, mode, morningOption, restoredPlan, routeOptionsByLeg, selectedLocation, shuffle],
   );
   const needsSupplementalSearch = !restoredPlan;
   const supplementalSourceVenues = useMemo(
@@ -427,16 +507,16 @@ export function PandaPlannerSheet({
     [discoveryCandidateFacts, locationQuery, remoteCandidateFacts],
   );
   const remotePlan = useMemo(
-    () => remoteCandidates && remoteMode === mode && remoteMorningOption === morningOption
+    () => remoteCandidates && remoteLocation === locationKey && remoteMode === mode && remoteMorningOption === morningOption
       ? getPlan(
         mode, locationQuery || 'Current location', shuffle, supplementalSourceVenues ?? remoteCandidates,
-        locationQuery ? null : coordinates, morningOption, supplementalCandidateFacts,
-        remoteLocation,
+        locationOriginCoordinates, morningOption, supplementalCandidateFacts,
+        selectedLocation ? '' : locationQuery, lockedStops, routeOptionsByLeg,
       )
       : null,
-    [coordinates, locationQuery, mode, morningOption, remoteCandidateFacts, remoteCandidates, remoteLocation, remoteMode, remoteMorningOption, shuffle, supplementalCandidateFacts, supplementalSourceVenues],
+    [locationOriginCoordinates, locationQuery, lockedStops, mode, morningOption, remoteCandidateFacts, remoteCandidates, remoteLocation, remoteMode, remoteMorningOption, routeOptionsByLeg, selectedLocation, shuffle, supplementalCandidateFacts, supplementalSourceVenues],
   );
-  const proposedSlots = remotePlan && remoteLocation === locationQuery && remoteMode === mode
+  const proposedSlots = remotePlan && remoteLocation === locationKey && remoteMode === mode
       && remoteMorningOption === morningOption
     ? remotePlan
     : localPlan;
@@ -450,11 +530,11 @@ export function PandaPlannerSheet({
 
   const routeLegs = useMemo(() => {
     const legs: Array<{ key: string; origin: PlannerRouteOrigin; destination: Venue }> = [];
-    if (!locationQuery && coordinates && planSlots[0]) {
+    if (locationOriginCoordinates && planSlots[0]) {
       const destination = planSlots[0];
       legs.push({
-        key: plannerLegKey(coordinates, destination.id),
-        origin: coordinates,
+        key: plannerLegKey(locationOriginCoordinates, destination.id),
+        origin: locationOriginCoordinates,
         destination,
       });
     }
@@ -467,7 +547,8 @@ export function PandaPlannerSheet({
       legs.push({ key: plannerLegKey(origin, destination.id), origin, destination });
     }
     return legs;
-  }, [coordinates, locationQuery, planSlots]);
+  }, [locationOriginCoordinates, planSlots]);
+  const routeLegsKey = routeLegs.map((leg) => leg.key).join('|');
 
   useEffect(() => {
     if (!open || !routeLegs.length) {
@@ -479,79 +560,93 @@ export function PandaPlannerSheet({
     const timeout = setTimeout(() => controller.abort(), 12_000);
     const cached = Object.fromEntries(routeLegs.flatMap((leg) => {
       const value = plannerLegRouteCache.get(leg.key);
-      return value && value.expires > Date.now() ? [[leg.key, value.options]] : [];
+      return value && value.expires > Date.now()
+        ? [[leg.key, { walking: value.options.walking, transit: null, driving: null }]]
+        : [];
     }));
     setRouteOptionsByLeg(cached);
     void Promise.all(routeLegs.map(async (leg) => {
       if (cached[leg.key]) return;
-      const options = await loadPlannerLegOptions(
-        PANDA_RUNTIME_API,
-        leg.origin,
-        leg.destination.id,
-        controller.signal,
-      );
+      let walking: number | null = null;
+      try {
+        const results = await loadPlannerRouteMatrix(
+          PANDA_RUNTIME_API,
+          leg.origin,
+          [leg.destination.id],
+          'walking',
+          controller.signal,
+        );
+        walking = results[leg.destination.id] ?? null;
+      } catch {
+        if (!active) return;
+      }
       if (!active) return;
-      const hasRoute = Object.values(options).some((minutes) =>
-        typeof minutes === 'number' && Number.isFinite(minutes),
-      );
+      const options: PlannerLegOptions = { walking, transit: null, driving: null };
+      const hasRoute = typeof walking === 'number' && Number.isFinite(walking);
       plannerLegRouteCache.set(leg.key, {
         options,
         expires: Date.now() + (hasRoute ? 3 * 60 * 60_000 : 60_000),
       });
       setRouteOptionsByLeg((current) => ({ ...current, [leg.key]: options }));
+    })).finally(() => clearTimeout(timeout));
+    return () => {
+      active = false;
+      clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [open, routeLegsKey]);
+
+  const plan = displayPlanSlots.filter((venue): venue is Venue => Boolean(venue));
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const mealStops = planSlots.flatMap((venue, index) => (
+      venue && ((mode === 'lunch' && index === 0) || (mode === 'night' && index === 0))
+        ? [venue] : []
+    ));
+    if (!mealStops.length) return undefined;
+    let active = true;
+    const controllers: AbortController[] = [];
+    const timeouts: ReturnType<typeof setTimeout>[] = [];
+    void Promise.all(mealStops.map(async (venue) => {
+      const cached = plannerReservationLinkCache.get(venue.id);
+      if (cached && cached.expires > Date.now()) {
+        setReservationUrls((current) => ({ ...current, [venue.id]: cached.url }));
+        return;
+      }
+      const controller = new AbortController();
+      controllers.push(controller);
+      const timeout = setTimeout(() => controller.abort(), 8_000);
+      timeouts.push(timeout);
+      try {
+        const response = await fetch(
+          `${PANDA_RUNTIME_API}/api/partner/venues/${encodeURIComponent(venue.id)}/links?intent=reservation`,
+          { signal: controller.signal, headers: { Accept: 'application/json' } },
+        );
+        const payload = response.ok ? await response.json() as { reservationUrl?: unknown } : null;
+        if (!active || controller.signal.aborted) return;
+        const url = safePlannerReservationUrl(payload?.reservationUrl);
+        plannerReservationLinkCache.set(venue.id, { url, expires: Date.now() + 5 * 60_000 });
+        setReservationUrls((current) => ({ ...current, [venue.id]: url }));
+      } catch {
+        if (!active || controller.signal.aborted) return;
+        plannerReservationLinkCache.set(venue.id, { url: null, expires: Date.now() + 60_000 });
+        setReservationUrls((current) => ({ ...current, [venue.id]: null }));
+      } finally {
+        clearTimeout(timeout);
+      }
     }));
     return () => {
       active = false;
-      clearTimeout(timeout);
-      controller.abort();
+      timeouts.forEach(clearTimeout);
+      controllers.forEach((controller) => controller.abort());
     };
-  }, [open, routeLegs]);
-
-  const selectedRouteByLeg = useMemo(
-    () => choosePlannerItineraryLegs(routeLegs.map((leg) => leg.key), routeOptionsByLeg),
-    [routeLegs, routeOptionsByLeg],
-  );
-  const plan = displayPlanSlots.filter((venue): venue is Venue => Boolean(venue));
-  const quickReserveVenue = mode === 'lunch' || mode === 'night' ? planSlots[0] : null;
-
-  useEffect(() => {
-    if (!open || !quickReserveVenue) return undefined;
-    const cached = plannerReservationLinkCache.get(quickReserveVenue.id);
-    if (cached && cached.expires > Date.now()) {
-      setReservationUrls((current) => ({ ...current, [quickReserveVenue.id]: cached.url }));
-      return undefined;
-    }
-    const controller = new AbortController();
-    let active = true;
-    const timeout = setTimeout(() => controller.abort(), 8_000);
-    void fetch(
-      `${PANDA_RUNTIME_API}/api/partner/venues/${encodeURIComponent(quickReserveVenue.id)}/links?intent=reservation`,
-      { signal: controller.signal, headers: { Accept: 'application/json' } },
-    )
-      .then(async (response) => response.ok ? response.json() as Promise<{ reservationUrl?: unknown }> : null)
-      .then((payload) => {
-        if (!active || controller.signal.aborted) return;
-        const url = safePlannerReservationUrl(payload?.reservationUrl);
-        plannerReservationLinkCache.set(quickReserveVenue.id, { url, expires: Date.now() + 5 * 60_000 });
-        setReservationUrls((current) => ({ ...current, [quickReserveVenue.id]: url }));
-      })
-      .catch(() => {
-        if (!active || controller.signal.aborted) return;
-        plannerReservationLinkCache.set(quickReserveVenue.id, { url: null, expires: Date.now() + 60_000 });
-        setReservationUrls((current) => ({ ...current, [quickReserveVenue.id]: null }));
-      })
-      .finally(() => clearTimeout(timeout));
-    return () => {
-      active = false;
-      clearTimeout(timeout);
-      controller.abort();
-    };
-  }, [open, quickReserveVenue?.id]);
+  }, [mode, open, planSlots]);
 
   const openFirstStopInUber = async () => {
     const firstStop = displayPlanSlots[0];
     if (!firstStop) return;
-    const url = buildPlannerUberLink(firstStop, coordinates);
+    const url = buildPlannerUberLink(firstStop, locationOriginCoordinates);
     if (!url) {
       Alert.alert('Uber destination unavailable', 'This first stop does not have a usable address yet.');
       return;
@@ -563,12 +658,24 @@ export function PandaPlannerSheet({
       Alert.alert('Could not open Uber', 'Check your connection or open Uber and try again.');
     }
   };
+  const openStopDirections = async (venue: Venue, origin: { latitude: number; longitude: number } | null) => {
+    const url = origin ? buildPlannerWalkingLink(origin, venue) : venue.mapsUri || null;
+    if (!url) {
+      Alert.alert('Directions unavailable', 'Choose a Google place location or try again when the venue has map coordinates.');
+      return;
+    }
+    try {
+      await Linking.openURL(url);
+    } catch {
+      Alert.alert('Could not open directions', 'Check your connection and try again.');
+    }
+  };
   const displayedLocation = locationQuery
     ? locationQuery.replace(/\b\w/g, (letter) => letter.toUpperCase())
     : 'Current location';
-  const locationSuggestions = AREA_SUGGESTIONS.filter((area) =>
-    !locationQuery || area.toLowerCase().includes(locationQuery),
-  );
+  const serializedLockedStops = Object.entries(lockedStops)
+    .map(([index, venue]) => `${index}:${encodeURIComponent(venue.id)}`)
+    .join(',');
   const resetRemoteSearch = () => {
     setRemoteCandidates(null);
     setRemoteLocation('');
@@ -579,41 +686,87 @@ export function PandaPlannerSheet({
     setRemoteSearchState('idle');
     setSearchStage('near');
   };
-  const openUberForLeg = async (
-    destination: Venue,
-    origin: Pick<Venue, 'latitude' | 'longitude'> | { latitude: number; longitude: number },
-  ) => {
-    const pickup = typeof origin.latitude === 'number' && typeof origin.longitude === 'number'
-      ? { latitude: origin.latitude, longitude: origin.longitude }
-      : null;
-    const url = buildPlannerUberLink(destination, pickup);
-    if (!url) {
-      Alert.alert('Uber destination unavailable', 'This stop does not have a usable address yet.');
-      return;
-    }
+  const clearLockedStops = () => {
+    setLockedStopIds({});
+    setLockedStopVenues({});
+  };
+  const chooseLocationSuggestion = async (suggestion: PlannerLocationSuggestion) => {
+    locationDetailsController.current?.abort();
+    setLocationSearchState('loading');
+    const controller = new AbortController();
+    locationDetailsController.current = controller;
+    const timeout = setTimeout(() => controller.abort(), 10_000);
     try {
-      await Linking.openURL(url);
-      setOpen(false);
+      const response = await fetch(plannerLocationRequestUrl(PANDA_RUNTIME_API, {
+        placeId: suggestion.placeId,
+        sessionToken: locationSessionToken,
+        coordinates,
+      }), {
+        signal: controller.signal,
+        headers: { Accept: 'application/json' },
+      });
+      if (!response.ok) throw new Error('Location details unavailable');
+      const selection = parsePlannerLocationSelection(await response.json());
+      if (!selection) throw new Error('Google place details were incomplete');
+      setSelectedLocation(selection);
+      setLocation(selection.name);
+      setLocationSuggestions([]);
+      setLocationSearchState('idle');
+      setLocationFocused(false);
+      setLocationSessionToken(createPlannerLocationSessionToken());
+      clearLockedStops();
+      resetRemoteSearch();
+      Keyboard.dismiss();
     } catch {
-      Alert.alert('Could not open Uber', 'Check your connection or open Uber and try again.');
+      if (!controller.signal.aborted) setLocationSearchState('error');
+    } finally {
+      clearTimeout(timeout);
+      controller.abort();
+      if (locationDetailsController.current === controller) locationDetailsController.current = null;
     }
   };
-  const openTransitForLeg = async (
-    destination: Venue,
-    origin: Pick<Venue, 'latitude' | 'longitude'> | { latitude: number; longitude: number },
-  ) => {
-    const url = buildPlannerTransitLink(origin, destination);
-    if (!url) {
-      Alert.alert('Transit directions unavailable', 'These stops do not have usable map coordinates yet.');
-      return;
+
+  useEffect(() => {
+    const input = location.trim();
+    if (!open || !locationFocused || input.length < 3 || input === 'Current location') {
+      setLocationSuggestions([]);
+      setLocationSearchState('idle');
+      return undefined;
     }
-    try {
-      await Linking.openURL(url);
-      setOpen(false);
-    } catch {
-      Alert.alert('Could not open directions', 'Check your connection and try again.');
-    }
-  };
+    const controller = new AbortController();
+    let active = true;
+    setLocationSearchState('loading');
+    const timer = setTimeout(() => {
+      void fetch(plannerLocationRequestUrl(PANDA_RUNTIME_API, {
+        input,
+        sessionToken: locationSessionToken,
+        coordinates,
+      }), {
+        signal: controller.signal,
+        headers: { Accept: 'application/json' },
+      })
+        .then(async (response) => {
+          if (!response.ok) throw new Error('Location search unavailable');
+          return parsePlannerLocationSuggestions(await response.json());
+        })
+        .then((suggestions) => {
+          if (!active || controller.signal.aborted) return;
+          setLocationSuggestions(suggestions);
+          setLocationSearchState('idle');
+        })
+        .catch(() => {
+          if (active && !controller.signal.aborted) {
+            setLocationSuggestions([]);
+            setLocationSearchState('error');
+          }
+        });
+    }, 260);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [coordinates, location, locationFocused, locationSessionToken, open]);
 
   useEffect(() => {
     if (!open || restoredPlan || !needsSupplementalSearch) {
@@ -629,11 +782,11 @@ export function PandaPlannerSheet({
       }
       return undefined;
     }
-    if (needsSupplementalSearch && !locationQuery && !coordinates) {
+    if (needsSupplementalSearch && !locationQuery && !locationOriginCoordinates) {
       setRemoteSearchState('error');
       return undefined;
     }
-    const matchingPool = Boolean(remoteCandidates && remoteLocation === locationQuery
+    const matchingPool = Boolean(remoteCandidates && remoteLocation === locationKey
       && remoteMode === mode && remoteMorningOption === morningOption);
     if (matchingPool && remoteSearchStage === searchStage) return undefined;
 
@@ -648,8 +801,8 @@ export function PandaPlannerSheet({
       }, 15_000);
       const url = plannerSearchRequestUrl(PANDA_RUNTIME_API, {
         mode,
-        area: plannerLocationQuery(locationQuery),
-        coordinates,
+        area: selectedLocation ? '' : plannerLocationQuery(locationQuery),
+        coordinates: locationOriginCoordinates,
         morningOption,
         stage: searchStage,
       });
@@ -677,16 +830,17 @@ export function PandaPlannerSheet({
               servesLunch: candidate.servesLunch ?? candidate.plannerRoles?.includes('lunch'),
               servesDinner: candidate.servesDinner ?? candidate.plannerRoles?.includes('dinner'),
               servesCocktails: candidate.servesCocktails ?? candidate.plannerRoles?.includes('drinks'),
+              dineIn: candidate.dineIn,
             };
           }
           const areaCandidates = candidates
             .map((candidate) => venueFromSearchResult(candidate, locationQuery))
-            .filter((venue) => !locationQuery || plannerVenueMatchesArea(venue, locationQuery));
+            .filter((venue) => !locationQuery || selectedLocation || plannerVenueMatchesArea(venue, locationQuery));
           const combinedCandidates = matchingPool && searchStage === 'wide'
             ? [...new Map([...(remoteCandidates || []), ...areaCandidates].map((venue) => [venue.id, venue])).values()]
             : areaCandidates;
           setRemoteCandidates(combinedCandidates);
-          setRemoteLocation(locationQuery);
+          setRemoteLocation(locationKey);
           setRemoteMode(mode);
           setRemoteMorningOption(morningOption);
           setRemoteSearchStage(searchStage);
@@ -706,18 +860,22 @@ export function PandaPlannerSheet({
       clearTimeout(deadline);
       controller.abort();
     };
-  }, [locationQuery, mode, morningOption, open, needsSupplementalSearch, restoredPlan, coordinates, searchStage, remoteCandidates, remoteLocation, remoteMode, remoteMorningOption, remoteSearchStage]);
+  }, [locationKey, locationQuery, mode, morningOption, open, needsSupplementalSearch, restoredPlan, locationOriginCoordinates, searchStage, remoteCandidates, remoteLocation, remoteMode, remoteMorningOption, remoteSearchStage, selectedLocation]);
 
   useLayoutEffect(() => {
     if (!openRequest) return;
+    const returnContext = takePlannerReturnContext(String(initialPlanIds || ''));
     if (initialMode) setMode(initialMode);
-    setMorningOption(getDefaultPlannerMorningOption());
+    setMorningOption(returnContext?.morningOption ?? initialMorningOption ?? getDefaultPlannerMorningOption());
     if (initialLocation) setLocation(initialLocation);
+    setSelectedLocation(returnContext?.locationSelection ?? parseInitialPlannerLocation(initialLocationData));
+    setLockedStopIds(parseInitialPlannerLocks(returnContext?.lockedStops ?? initialLockedStops));
+    setLockedStopVenues({});
     const restoredPrice = normalizePlannerPrice(initialPrice);
     if (restoredPrice) setPrice(restoredPrice);
     if (initialPlanIds) setShuffle(0);
     setOpen(true);
-  }, [initialLocation, initialMode, initialPlanIds, initialPrice, openRequest]);
+  }, [initialLocation, initialLocationData, initialLockedStops, initialMode, initialMorningOption, initialPlanIds, initialPrice, openRequest]);
 
   return (
     <>
@@ -794,6 +952,7 @@ export function PandaPlannerSheet({
                     onPress={() => {
                       if (item !== mode) resetRemoteSearch();
                       setMode(item);
+                      clearLockedStops();
                       setShuffle(0);
                     }}
                     style={[
@@ -812,10 +971,33 @@ export function PandaPlannerSheet({
               ))}
             </View>
             {mode === 'morning' ? (
-              <View style={[styles.morningModeTag, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                <Text style={[styles.morningModeTagText, { color: colors.green800 }]}>
-                  {morningOption === 'proper-brekkie' ? '🥐 Proper breakfast' : '☕ On the go'}
-                </Text>
+              <View style={[styles.morningOptions, { backgroundColor: colors.secondary }]}>
+                {([
+                  { value: 'on-the-go' as const, label: '☕  On the go' },
+                  { value: 'proper-brekkie' as const, label: '🍳  Proper breakfast' },
+                ]).map((option) => (
+                  <Pressable
+                    key={option.value}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected: morningOption === option.value }}
+                    testID={`planner-morning-option-${option.value}`}
+                    onPress={() => {
+                      if (option.value !== morningOption) resetRemoteSearch();
+                      setMorningOption(option.value);
+                      clearLockedStops();
+                      setShuffle(0);
+                    }}
+                    style={[
+                      styles.morningOptionButton,
+                      morningOption === option.value && { backgroundColor: colors.honey },
+                    ]}
+                  >
+                    <Text style={[
+                      styles.morningOptionText,
+                      { color: morningOption === option.value ? colors.honeyInk : colors.foreground },
+                    ]}>{option.label}</Text>
+                  </Pressable>
+                ))}
               </View>
             ) : null}
             <View style={styles.filters}>
@@ -824,18 +1006,25 @@ export function PandaPlannerSheet({
                 <TextInput
                   accessibilityLabel="Planner location"
                   onChangeText={(value) => {
+                    locationDetailsController.current?.abort();
                     resetRemoteSearch();
+                    setSelectedLocation(null);
                     setLocation(value);
+                    clearLockedStops();
                   }}
                   onFocus={() => {
                     setLocationFocused(true);
                     if (location === 'Current location') setLocation('');
                   }}
                   onSubmitEditing={() => {
+                    if (locationSuggestions[0]) {
+                      void chooseLocationSuggestion(locationSuggestions[0]);
+                      return;
+                    }
                     Keyboard.dismiss();
                     setLocationFocused(false);
                   }}
-                  placeholder="Current location or search area"
+                  placeholder="Search an area or landmark"
                   placeholderTextColor={colors.mutedForeground}
                   returnKeyType="search"
                   style={[styles.locationInput, { color: colors.foreground }]}
@@ -845,7 +1034,14 @@ export function PandaPlannerSheet({
                   <Pressable
                     accessibilityLabel="Clear planner location"
                     accessibilityRole="button"
-                    onPress={() => setLocation('')}
+                    onPress={() => {
+                      locationDetailsController.current?.abort();
+                      resetRemoteSearch();
+                      setSelectedLocation(null);
+                      setLocation('');
+                      setLocationFocused(false);
+                      clearLockedStops();
+                    }}
                     style={styles.clearLocationButton}
                   >
                     <Ionicons name="close-circle" size={16} color={colors.mutedForeground} />
@@ -854,7 +1050,16 @@ export function PandaPlannerSheet({
                 <Pressable
                   accessibilityLabel="Use current location"
                   accessibilityRole="button"
-                  onPress={() => setLocation('Current location')}
+                  onPress={() => {
+                    locationDetailsController.current?.abort();
+                    resetRemoteSearch();
+                    setSelectedLocation(null);
+                    setLocation('Current location');
+                    setLocationFocused(false);
+                    setLocationSessionToken(createPlannerLocationSessionToken());
+                    clearLockedStops();
+                    Keyboard.dismiss();
+                  }}
                   style={styles.locateButton}
                 >
                   <MaterialCommunityIcons name="crosshairs-gps" size={18} color={colors.green700} />
@@ -865,41 +1070,53 @@ export function PandaPlannerSheet({
             {locationFocused && location.trim() && location !== 'Current location' ? (
               <View style={[styles.locationSuggestions, { backgroundColor: colors.secondary, borderColor: colors.border }]}>
                 <Text style={[styles.locationSuggestionsLabel, { color: colors.mutedForeground }]}>
-                  SEARCH A CITY OR AREA
+                  SEARCH A PLACE OR AREA
                 </Text>
                 <ScrollView
-                  horizontal
                   keyboardShouldPersistTaps="handled"
-                  showsHorizontalScrollIndicator={false}
-                  style={styles.locationSuggestionRail}
+                  showsVerticalScrollIndicator={false}
+                  style={styles.locationSuggestionList}
                 >
-                  {locationSuggestions.length ? locationSuggestions.map((area) => (
+                  {locationSearchState === 'loading' ? (
+                    <View style={styles.locationSearchStatus}>
+                      <ActivityIndicator size="small" color={colors.green700} />
+                      <Text style={[styles.noLocationSuggestion, { color: colors.mutedForeground }]}>Searching Google Places…</Text>
+                    </View>
+                  ) : null}
+                  {locationSuggestions.map((suggestion) => (
                     <Pressable
-                      key={area}
-                      accessibilityLabel={`Use ${area} as planner location`}
+                      key={suggestion.placeId}
+                      accessibilityLabel={`Use ${suggestion.description} as planner location`}
                       accessibilityRole="button"
-                      onPress={() => {
-                        resetRemoteSearch();
-                        setLocation(area);
-                        setLocationFocused(false);
-                        Keyboard.dismiss();
-                      }}
+                      onPress={() => void chooseLocationSuggestion(suggestion)}
                       style={[styles.locationSuggestion, { backgroundColor: colors.card, borderColor: colors.border }]}
                     >
                       <Ionicons name="location-outline" size={13} color={colors.green700} />
-                      <Text style={[styles.locationSuggestionText, { color: colors.foreground }]}>{area}</Text>
+                      <View style={styles.locationSuggestionCopy}>
+                        <Text numberOfLines={1} style={[styles.locationSuggestionText, { color: colors.foreground }]}>
+                          {suggestion.primaryText}
+                        </Text>
+                        {suggestion.secondaryText ? (
+                          <Text numberOfLines={1} style={[styles.locationSuggestionSecondary, { color: colors.mutedForeground }]}>
+                            {suggestion.secondaryText}
+                          </Text>
+                        ) : null}
+                      </View>
                     </Pressable>
-                  )) : (
-                    <Text style={[styles.noLocationSuggestion, { color: colors.mutedForeground }]}>
-                      Type a city or area, then press search
-                    </Text>
-                  )}
+                  ))}
+                  {locationSearchState === 'error' ? (
+                    <Text style={[styles.noLocationSuggestion, { color: colors.mutedForeground }]}>Google Places search is unavailable. You can still search the typed area.</Text>
+                  ) : null}
+                  {!locationSearchState && !locationSuggestions.length && location.trim().length < 3 ? (
+                    <Text style={[styles.noLocationSuggestion, { color: colors.mutedForeground }]}>Type at least 3 characters.</Text>
+                  ) : null}
+                  <Text style={[styles.googleAttribution, { color: colors.mutedForeground }]}>Powered by Google</Text>
                 </ScrollView>
               </View>
             ) : null}
 
             <Text style={[styles.filterStatus, { color: colors.mutedForeground }]}>
-              {displayedLocation} · All price levels, including unpriced · Walking capped at {PLANNER_TOTAL_WALK_MAX_MINUTES} minutes total
+              {displayedLocation} · All price levels, including unpriced · 25-minute walk between stops
               {remoteSearchState === 'loading' ? ` · Finding ${searchStage === 'wide' ? 'more ' : ''}Planner venues…` : ''}
               {remoteSearchState === 'ready' ? ' · Live Google Places results' : ''}
               {remoteSearchState === 'idle' && !locationQuery && liveVenues.length ? ' · Nearby venues' : ''}
@@ -922,7 +1139,7 @@ export function PandaPlannerSheet({
                 const venue = displayPlanSlots[index];
                 const nextVenue = displayPlanSlots[index + 1];
                 const previousVenue = index > 0 ? displayPlanSlots[index - 1] : null;
-                const routeOrigin = previousVenue || (!locationQuery ? coordinates : null);
+                const routeOrigin = previousVenue || locationOriginCoordinates;
                 const routeOriginCoordinates = routeOrigin
                   && Number.isFinite(routeOrigin.latitude) && Number.isFinite(routeOrigin.longitude)
                   ? { latitude: routeOrigin.latitude!, longitude: routeOrigin.longitude! }
@@ -930,16 +1147,15 @@ export function PandaPlannerSheet({
                 const legKey = venue && routeOriginCoordinates
                   ? plannerLegKey(routeOriginCoordinates, venue.id)
                   : null;
-                const legSelection = legKey ? selectedRouteByLeg[legKey] : null;
+                const walkingMinutes = legKey ? routeOptionsByLeg[legKey]?.walking : null;
                 const nextLegKey = venue && nextVenue
                   && Number.isFinite(venue.latitude) && Number.isFinite(venue.longitude)
                   ? plannerLegKey({ latitude: venue.latitude!, longitude: venue.longitude! }, nextVenue.id)
                   : null;
-                const nextLegSelection = nextLegKey ? selectedRouteByLeg[nextLegKey] : null;
-                const isUberLeg = legSelection?.mode === 'driving';
-                const isTransitLeg = legSelection?.mode === 'transit';
+                const nextWalkingMinutes = nextLegKey ? routeOptionsByLeg[nextLegKey]?.walking : null;
                 const isMealRestaurant = index === 0 && (mode === 'lunch' || mode === 'night');
                 const reservationUrl = isMealRestaurant ? reservationUrls[venue?.id || ''] : null;
+                const isLocked = Boolean(lockedStops[index]);
 
                 return (
                 <View key={`${mode}-${stop.label}-${shuffle}`} style={styles.timelineItem}>
@@ -975,127 +1191,130 @@ export function PandaPlannerSheet({
                           accessibilityLabel={`Open ${venue.name}`}
                           accessibilityRole="button"
                           onPress={() => {
+                            savePlannerReturnContext({
+                              planIds: plan.map((item) => item.id).join(','),
+                              lockedStops: serializedLockedStops,
+                              locationSelection: selectedLocation,
+                              morningOption,
+                            });
                             setOpen(false);
-                            onOpenVenue(venue, { plan, mode, price, location });
+                            onOpenVenue(venue, {
+                              plan,
+                              mode,
+                              morningOption,
+                              price,
+                              location,
+                              lockedStops: serializedLockedStops,
+                              locationSelection: selectedLocation,
+                            });
                           }}
-                          style={styles.venueCardPressable}
+                          style={styles.compactVenueCard}
                         >
-                          <View style={styles.heroPhoto}>
+                          <View style={[styles.compactPhoto, { backgroundColor: colors.secondary }]}>
                             <VenuePhoto
                               venue={venue}
                               venueId={venue.id}
                               venueName={venue.name}
-                              height={148}
-                              maxDimension={400}
-                              prefetchAdjacentPhotos
+                              height={88}
+                              maxDimension={320}
                               showPagination={false}
                             />
-                            <LinearGradient
-                              colors={['rgba(4, 31, 23, 0)', 'rgba(4, 31, 23, 0.78)']}
-                              pointerEvents="none"
-                              style={styles.heroScrim}
-                            >
-                              <View style={styles.heroLabels}>
-                                <Text numberOfLines={1} style={styles.heroNeighborhood}>
-                                  {(venue.neighborhood || 'LONDON').toUpperCase()}
-                                </Text>
-                                <View style={styles.heroFacts}>
-                                  <Text numberOfLines={1} style={styles.heroFactText}>
-                                    {(venue.type || stop.label).toUpperCase()}
-                                  </Text>
-                                  <Text style={styles.heroFactDivider}>·</Text>
-                                  <Text style={styles.heroFactText}>
-                                    {normalizePlannerPrice(venue.price) || 'PRICE UNLISTED'}
-                                  </Text>
-                                  <Text style={styles.heroFactDivider}>·</Text>
-                                  <Text style={styles.heroFactText}>
-                                    ⭐ {venue.rating && Number.isFinite(Number(venue.rating))
-                                      ? Number(venue.rating).toFixed(1)
-                                      : '—'}
-                                  </Text>
-                                </View>
-                              </View>
-                            </LinearGradient>
-                            <View style={styles.heroArrow}>
-                              <Feather name="arrow-up-right" size={16} color="#FFFFFF" />
-                            </View>
                           </View>
-                          <View style={styles.venueCopy}>
-                            <Text numberOfLines={1} style={[styles.venueName, { color: colors.foreground }]}>
+                          <View style={styles.compactVenueCopy}>
+                            <Text numberOfLines={2} style={[styles.compactVenueName, { color: colors.foreground }]}>
                               {venue.name}
                             </Text>
-                            <Text numberOfLines={1} style={[styles.venueAddress, { color: colors.mutedForeground }]}>
+                            <Text numberOfLines={2} style={[styles.compactVenueAddress, { color: colors.mutedForeground }]}>
                               {venue.fullAddress}
                             </Text>
-                            <Text numberOfLines={1} style={[styles.venueMeta, { color: colors.green700 }]}>
-                              {mode === 'morning'
-                                ? venue.openNow ? 'Open now' : 'Check opening hours'
-                                : `Planned ${plannerSlotTimeLabel(mode, stop.label, morningOption)}`}
-                              {venue.ratingCount ? ` · ${venue.ratingCount.toLocaleString()} reviews` : ''}
+                            <Text numberOfLines={1} style={[styles.compactVenueMeta, { color: colors.green700 }]}>
+                              {venue.openNow ? 'Open now' : 'Check hours'}
+                              {venue.rating ? ` · ★ ${Number(venue.rating).toFixed(1)}` : ''}
+                              {venue.ratingCount ? ` (${venue.ratingCount.toLocaleString()})` : ''}
+                              {venue.price ? ` · ${normalizePlannerPrice(venue.price) ?? venue.price}` : ''}
                             </Text>
-                            <Text style={[styles.googleSource, { color: colors.mutedForeground }]}>
+                            <Text numberOfLines={1} style={[styles.googleSource, { color: colors.mutedForeground }]}>
                               {venue.sourceAttribution || 'Google'}
                             </Text>
                           </View>
                         </Pressable>
                         <View style={[styles.stopActions, { borderTopColor: colors.border }]}>
-                          {isMealRestaurant
-                            ? reservationUrl ? (
+                          <View style={styles.compactActionsLeft}>
+                            {isMealRestaurant && reservationUrl ? (
                               <Pressable
                                 accessibilityLabel={`Quick Reserve at ${venue.name}`}
                                 accessibilityRole="button"
                                 testID={`planner-quick-reserve-${venue.id}`}
                                 onPress={() => {
-                                  void Linking.openURL(reservationUrl)
-                                    .then(() => setOpen(false))
-                                    .catch(() => Alert.alert(
-                                      'Could not open reservation',
-                                      'Please try the venue’s booking link again.',
-                                    ));
+                                  setReservationTarget({ venue, url: reservationUrl });
+                                  setOpen(false);
                                 }}
                                 style={[styles.quickReserveButton, { backgroundColor: colors.green800 }]}
                               >
-                                <Text style={[styles.quickReserveText, { color: colors.primaryForeground }]}>
-                                  🎟️ Quick Reserve
-                                </Text>
+                                <Ionicons name="calendar-outline" size={13} color={colors.primaryForeground} />
+                                <Text style={[styles.quickReserveText, { color: colors.primaryForeground }]}>Quick Reserve</Text>
                               </Pressable>
-                            ) : null
-                            : (
-                              <ReserveButton
-                                venue={venue}
-                                activitySurface="planner"
-                                compact
-                                onBeforeNavigate={() => setOpen(false)}
-                                style={styles.plannerReserveButton}
+                            ) : null}
+                            <Pressable
+                              accessibilityLabel={isLocked ? `Unlock ${venue.name} in the Planner` : `Lock ${venue.name} in the Planner`}
+                              accessibilityRole="button"
+                              accessibilityState={{ selected: isLocked }}
+                              testID={`planner-stop-lock-${index + 1}`}
+                              onPress={() => {
+                                if (isLocked) {
+                                  setLockedStopIds((current) => {
+                                    const next = { ...current };
+                                    delete next[index];
+                                    return next;
+                                  });
+                                  setLockedStopVenues((current) => {
+                                    const next = { ...current };
+                                    delete next[index];
+                                    return next;
+                                  });
+                                } else {
+                                  setLockedStopIds((current) => ({ ...current, [index]: venue.id }));
+                                  setLockedStopVenues((current) => ({ ...current, [index]: venue }));
+                                }
+                              }}
+                              style={[
+                                styles.lockButton,
+                                {
+                                  backgroundColor: isLocked ? colors.honey : colors.secondary,
+                                  borderColor: isLocked ? colors.goldLine : colors.border,
+                                },
+                              ]}
+                            >
+                              <Ionicons
+                                name={isLocked ? 'lock-closed' : 'lock-open-outline'}
+                                size={13}
+                                color={isLocked ? colors.honeyInk : colors.green800}
                               />
-                            )}
+                              <Text style={[styles.lockText, { color: isLocked ? colors.honeyInk : colors.green800 }]}>
+                                {isLocked ? 'Locked' : 'Lock'}
+                              </Text>
+                            </Pressable>
+                          </View>
                           <Pressable
-                            accessibilityLabel={isUberLeg
-                              ? `Get an Uber to ${venue.name}`
-                              : isTransitLeg
-                                ? `Get transit directions to ${venue.name}`
-                                : `Walking directions to ${venue.name}`}
+                            accessibilityLabel={`Directions to ${venue.name}${typeof walkingMinutes === 'number' ? `, ${Math.round(walkingMinutes)} minute walk` : ''}`}
                             accessibilityRole="button"
-                            onPress={() => isUberLeg && routeOrigin
-                              ? void openUberForLeg(venue, routeOrigin)
-                              : isTransitLeg && routeOrigin
-                                ? void openTransitForLeg(venue, routeOrigin)
-                                : (() => {
-                                  setOpen(false);
-                                  onOpenDirections(venue, { plan, mode, price, location });
-                                })()}
-                            style={[styles.walkingLink, { backgroundColor: colors.secondary, borderColor: colors.border }]}
+                            testID={`planner-stop-directions-${index + 1}`}
+                            onPress={() => {
+                              if (typeof walkingMinutes === 'number' && walkingMinutes <= PLANNER_LEG_MAX_WALK_MINUTES) {
+                                void openStopDirections(venue, routeOriginCoordinates);
+                              } else {
+                                setOpen(false);
+                                setRouteCardOpen(true);
+                              }
+                            }}
+                            style={[styles.directionsButton, { backgroundColor: colors.secondary, borderColor: colors.border }]}
                           >
-                            <Text style={[styles.walkingLinkText, { color: colors.goldDeep }]}>
-                              {isUberLeg
-                                ? `🖤 Uber · ~${legSelection?.durationMinutes ?? ''} min`
-                                : isTransitLeg
-                                  ? `🚇 Transit · ~${legSelection?.durationMinutes ?? ''} min`
-                                  : legSelection?.mode === 'walking'
-                                    ? `🚶 ${legSelection.durationMinutes ?? ''} min walk`
-                                    : legSelection?.pending
-                                      ? '🧭 Routes loading'
-                                      : '📍 Directions'}
+                            <Text style={[styles.directionsText, { color: colors.green800 }]}>
+                              {typeof walkingMinutes === 'number' && walkingMinutes > PLANNER_LEG_MAX_WALK_MINUTES
+                                ? 'Walk over 25 min · Options'
+                                : typeof walkingMinutes === 'number'
+                                  ? `${Math.round(walkingMinutes)} min · Directions`
+                                  : 'Directions'}
                             </Text>
                           </Pressable>
                         </View>
@@ -1128,15 +1347,9 @@ export function PandaPlannerSheet({
                         <View style={[styles.connectorLine, { backgroundColor: colors.goldLine }]} />
                         <View style={[styles.connectorPill, { backgroundColor: colors.secondary, borderColor: colors.border }]}>
                           <Text style={[styles.connectorText, { color: colors.foreground }]}>
-                            {nextLegSelection?.mode === 'driving'
-                              ? `🖤 Uber · ${nextLegSelection.durationMinutes} min`
-                              : nextLegSelection?.mode === 'transit'
-                                ? `🚇 ${nextLegSelection.durationMinutes} min transit`
-                                : nextLegSelection?.mode === 'walking'
-                                  ? `🚶 ${nextLegSelection.durationMinutes} min walk`
-                                  : nextLegSelection?.pending
-                                    ? '🧭 Checking route options'
-                                    : '📍 Route estimate unavailable'}
+                            {typeof nextWalkingMinutes === 'number'
+                              ? `🚶 ${Math.round(nextWalkingMinutes)} min walk`
+                              : '🚶 Checking walk'}
                           </Text>
                         </View>
                         <View style={[styles.connectorLine, { backgroundColor: colors.goldLine }]} />
@@ -1163,12 +1376,13 @@ export function PandaPlannerSheet({
                 <Text style={[styles.shuffleText, { color: colors.honeyInk }]}>Panda Shuffle</Text>
               </Pressable>
               <Pressable
-                accessibilityLabel="View planner route for walking, transit and Uber"
+                accessibilityLabel="View Planner route and transport options"
                 accessibilityRole="button"
                 disabled={!plan.length}
+                testID="planner-view-route"
                 onPress={() => {
                   setOpen(false);
-                  onOpenMap(plan, mode, { price, location });
+                  setRouteCardOpen(true);
                 }}
                 style={[styles.mapButton, { backgroundColor: colors.green800 }, !plan.length && styles.disabledButton]}
               >
@@ -1190,6 +1404,26 @@ export function PandaPlannerSheet({
           </View>
         </View>
       </Modal>
+      <PlannerRouteCard
+        visible={routeCardOpen}
+        plan={plan}
+        locationOrigin={locationOriginCoordinates}
+        locationName={displayedLocation}
+        initialOptions={routeOptionsByLeg}
+        onClose={() => {
+          setRouteCardOpen(false);
+          setOpen(true);
+        }}
+      />
+      <PlannerReservationModal
+        visible={Boolean(reservationTarget)}
+        venue={reservationTarget?.venue ?? null}
+        url={reservationTarget?.url ?? null}
+        onClose={() => {
+          setReservationTarget(null);
+          setOpen(true);
+        }}
+      />
     </>
   );
 }
@@ -1248,8 +1482,9 @@ const styles = StyleSheet.create({
   modeButton: { alignItems: 'center', borderRadius: 12, flex: 1, justifyContent: 'center', minHeight: 42 },
   modeDivider: { alignSelf: 'center', height: 22, width: StyleSheet.hairlineWidth },
   modeText: { fontFamily: 'Inter_700Bold', fontSize: 11, letterSpacing: 0.1 },
-  morningModeTag: { alignSelf: 'flex-start', borderRadius: 999, marginLeft: 4, marginTop: 7, paddingHorizontal: 10, paddingVertical: 4 },
-  morningModeTagText: { fontFamily: 'Inter_700Bold', fontSize: 9, letterSpacing: 0.35 },
+  morningOptions: { borderRadius: 14, flexDirection: 'row', gap: 4, marginTop: 7, padding: 4 },
+  morningOptionButton: { alignItems: 'center', borderRadius: 11, flex: 1, justifyContent: 'center', minHeight: 36, paddingHorizontal: 5 },
+  morningOptionText: { fontFamily: 'Inter_700Bold', fontSize: 9, letterSpacing: 0.1 },
   filters: { alignItems: 'center', flexDirection: 'row', gap: 8, marginTop: 11 },
   locationField: { alignItems: 'center', borderRadius: 13, borderWidth: 1, flex: 1, flexDirection: 'row', height: 43, paddingLeft: 10 },
   locationInput: { flex: 1, fontFamily: 'Inter_500Medium', fontSize: 11, paddingHorizontal: 7, paddingVertical: 0 },
@@ -1258,10 +1493,14 @@ const styles = StyleSheet.create({
   filterStatus: { fontFamily: 'Inter_500Medium', fontSize: 10, marginBottom: 7, marginTop: 5 },
   locationSuggestions: { borderRadius: 13, borderWidth: 1, marginTop: 7, padding: 9 },
   locationSuggestionsLabel: { fontFamily: 'Inter_700Bold', fontSize: 8, letterSpacing: 0.8, marginBottom: 7 },
-  locationSuggestionRail: { flexGrow: 0 },
-  locationSuggestion: { alignItems: 'center', borderRadius: 999, borderWidth: 1, flexDirection: 'row', gap: 4, marginRight: 6, paddingHorizontal: 10, paddingVertical: 7 },
+  locationSuggestionList: { flexGrow: 0, gap: 5, maxHeight: 180 },
+  locationSearchStatus: { alignItems: 'center', flexDirection: 'row', gap: 8 },
+  locationSuggestion: { alignItems: 'center', borderRadius: 11, borderWidth: 1, flexDirection: 'row', gap: 8, paddingHorizontal: 10, paddingVertical: 8 },
+  locationSuggestionCopy: { flex: 1, minWidth: 0 },
   locationSuggestionText: { fontFamily: 'Inter_600SemiBold', fontSize: 10 },
+  locationSuggestionSecondary: { fontFamily: 'Inter_500Medium', fontSize: 8, marginTop: 2 },
   noLocationSuggestion: { fontFamily: 'Inter_500Medium', fontSize: 10, paddingVertical: 6 },
+  googleAttribution: { alignSelf: 'flex-end', fontFamily: 'Inter_500Medium', fontSize: 8, marginTop: 2 },
   scrollContent: { paddingBottom: 18, paddingTop: 2 },
   greeting: { alignItems: 'center', borderLeftWidth: 3, borderRadius: 15, flexDirection: 'row', gap: 10, marginBottom: 13, padding: 11 },
   greetingText: { flex: 1, fontFamily: 'Inter_600SemiBold', fontSize: 12, lineHeight: 17 },
@@ -1285,26 +1524,21 @@ const styles = StyleSheet.create({
   slotTimePill: { borderRadius: 999, borderWidth: 1, marginLeft: 8, paddingHorizontal: 9, paddingVertical: 5 },
   slotTimeText: { fontFamily: 'Inter_700Bold', fontSize: 8, letterSpacing: 0.1 },
   venueCardShell: { borderRadius: 20, borderWidth: 1, overflow: 'hidden' },
-  venueCardPressable: { overflow: 'hidden' },
-  heroPhoto: { height: 148, overflow: 'hidden', position: 'relative', width: '100%' },
-  heroScrim: { bottom: 0, height: 76, justifyContent: 'flex-end', left: 0, paddingHorizontal: 13, paddingVertical: 11, position: 'absolute', right: 0 },
-  heroLabels: { gap: 4 },
-  heroNeighborhood: { color: '#FFFFFF', fontFamily: 'Inter_700Bold', fontSize: 8, letterSpacing: 1.1 },
-  heroFacts: { alignItems: 'center', flexDirection: 'row', gap: 5 },
-  heroFactText: { color: '#FFFFFF', fontFamily: 'Inter_700Bold', fontSize: 8, letterSpacing: 0.42 },
-  heroFactDivider: { color: 'rgba(255,255,255,0.72)', fontFamily: 'Inter_500Medium', fontSize: 10 },
-  heroArrow: { alignItems: 'center', backgroundColor: 'rgba(7, 40, 30, 0.48)', borderRadius: 999, height: 30, justifyContent: 'center', position: 'absolute', right: 11, top: 11, width: 30 },
-  venueCopy: { paddingHorizontal: 13, paddingTop: 12, paddingBottom: 11 },
-  venueName: { fontFamily: 'Inter_700Bold', fontSize: 16, letterSpacing: -0.25 },
-  venueAddress: { fontFamily: 'Inter_500Medium', fontSize: 10, marginTop: 4 },
-  venueMeta: { fontFamily: 'Inter_600SemiBold', fontSize: 9, marginTop: 7 },
+  compactVenueCard: { alignItems: 'center', flexDirection: 'row', gap: 10, padding: 8 },
+  compactPhoto: { borderRadius: 13, height: 88, overflow: 'hidden', width: 88 },
+  compactVenueCopy: { flex: 1, minWidth: 0, paddingRight: 3 },
+  compactVenueName: { fontFamily: 'Inter_700Bold', fontSize: 13, lineHeight: 17 },
+  compactVenueAddress: { fontFamily: 'Inter_500Medium', fontSize: 9, lineHeight: 13, marginTop: 4 },
+  compactVenueMeta: { fontFamily: 'Inter_600SemiBold', fontSize: 8, marginTop: 5 },
   googleSource: { fontFamily: 'Inter_500Medium', fontSize: 8, marginTop: 3 },
-  stopActions: { alignItems: 'center', borderTopWidth: StyleSheet.hairlineWidth, flexDirection: 'row', gap: 8, justifyContent: 'space-between', minHeight: 48, paddingHorizontal: 11, paddingVertical: 7 },
-  plannerReserveButton: { height: 34, marginTop: 0, minHeight: 34, paddingHorizontal: 9 },
-  quickReserveButton: { alignItems: 'center', borderRadius: 999, flexDirection: 'row', gap: 5, height: 34, justifyContent: 'center', paddingHorizontal: 12 },
+  stopActions: { alignItems: 'center', borderTopWidth: StyleSheet.hairlineWidth, flexDirection: 'row', gap: 6, justifyContent: 'space-between', minHeight: 47, paddingHorizontal: 8, paddingVertical: 6 },
+  compactActionsLeft: { alignItems: 'center', flexDirection: 'row', flex: 1, gap: 5, minWidth: 0 },
+  quickReserveButton: { alignItems: 'center', borderRadius: 999, flexDirection: 'row', gap: 4, height: 32, justifyContent: 'center', paddingHorizontal: 9 },
   quickReserveText: { fontFamily: 'Inter_700Bold', fontSize: 9, letterSpacing: 0.15 },
-  walkingLink: { alignItems: 'center', borderRadius: 999, borderWidth: 1, flexDirection: 'row', justifyContent: 'center', minHeight: 32, paddingHorizontal: 11, paddingVertical: 6 },
-  walkingLinkText: { fontFamily: 'Inter_700Bold', fontSize: 9, letterSpacing: 0.1 },
+  lockButton: { alignItems: 'center', borderRadius: 999, borderWidth: 1, flexDirection: 'row', gap: 4, height: 32, justifyContent: 'center', paddingHorizontal: 8 },
+  lockText: { fontFamily: 'Inter_700Bold', fontSize: 8 },
+  directionsButton: { alignItems: 'center', borderRadius: 999, borderWidth: 1, justifyContent: 'center', minHeight: 32, paddingHorizontal: 9 },
+  directionsText: { fontFamily: 'Inter_700Bold', fontSize: 8 },
   connector: { alignItems: 'center', flexDirection: 'row', gap: 7, marginBottom: 11, marginTop: 13, paddingHorizontal: 4 },
   connectorLine: { flex: 1, height: StyleSheet.hairlineWidth },
   connectorPill: { alignItems: 'center', borderRadius: 999, borderWidth: 1, paddingHorizontal: 11, paddingVertical: 6 },

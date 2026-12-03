@@ -9,7 +9,7 @@ const built = await build({
   format: 'esm',
   write: false,
 });
-const { choosePlannerItineraryLegs, loadPlannerLegOptions, loadPlannerRouteMatrix, selectPlannerLegCandidate } = await import(
+const { choosePlannerItineraryLegs, loadPlannerLegOptions, loadPlannerRouteMatrix, PLANNER_LEG_MAX_TRANSIT_MINUTES, PLANNER_LEG_MAX_WALK_MINUTES, PLANNER_LEG_MAX_UBER_MINUTES, selectPlannerLegCandidate } = await import(
   `data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString('base64')}`
 );
 
@@ -25,7 +25,7 @@ const venue = (id, latitude, longitude) => ({
   distanceMeters: 0,
 });
 
-test('Planner selects the nearest verified walking venue under 40 minutes', () => {
+test('Planner selects the nearest verified walking venue under 25 minutes', () => {
   const nearest = venue('near', 51.5010, -0.1);
   const farther = venue('far', 51.5030, -0.1);
   const result = selectPlannerLegCandidate(
@@ -43,7 +43,7 @@ test('Planner selects the nearest verified walking venue under 40 minutes', () =
   assert.equal(result.confirmed, true);
 });
 
-test('Planner uses transit before a drive when walks exceed 40 minutes', () => {
+test('Planner uses transit before Uber when walking exceeds 25 and transit fits', () => {
   const near = venue('near', 51.5010, -0.1);
   const farther = venue('far', 51.5030, -0.1);
   const result = selectPlannerLegCandidate(
@@ -51,13 +51,13 @@ test('Planner uses transit before a drive when walks exceed 40 minutes', () => {
     origin,
     {
       walking: { near: 43, far: 55 },
-      transit: { near: 28, far: 38 },
+      transit: { near: 22, far: 24 },
       driving: { near: 5, far: 8 },
     },
   );
   assert.equal(result.venue.id, 'near');
   assert.equal(result.mode, 'transit');
-  assert.equal(result.durationMinutes, 28);
+  assert.equal(result.durationMinutes, 22);
 });
 
 test('Planner only falls back to a drive within 35 minutes after walking and transit are exhausted', () => {
@@ -141,20 +141,23 @@ test('route matrix requests carry only bounded candidate IDs and normalize resul
   assert.deepEqual(routes, { ChIone: null, ChItwo: 35 });
 });
 
-test('Planner applies one 30-minute walking allowance across the full itinerary', () => {
+test('Planner applies a 25-minute walking limit to each leg, not the sum', () => {
   const selected = choosePlannerItineraryLegs(
     ['origin|coffee', 'coffee|breakfast', 'breakfast|lunch'],
     {
       'origin|coffee': { walking: 17, transit: 12, driving: 5 },
-      'coffee|breakfast': { walking: 12, transit: 18, driving: 6 },
-      'breakfast|lunch': { walking: 6, transit: 20, driving: 7 },
+      'coffee|breakfast': { walking: 19, transit: 18, driving: 6 },
+      'breakfast|lunch': { walking: 23, transit: 20, driving: 7 },
     },
   );
   assert.deepEqual(selected, {
     'origin|coffee': { mode: 'walking', durationMinutes: 17, pending: false },
-    'coffee|breakfast': { mode: 'walking', durationMinutes: 12, pending: false },
-    'breakfast|lunch': { mode: 'transit', durationMinutes: 20, pending: false },
+    'coffee|breakfast': { mode: 'walking', durationMinutes: 19, pending: false },
+    'breakfast|lunch': { mode: 'walking', durationMinutes: 23, pending: false },
   });
+  assert.equal(PLANNER_LEG_MAX_WALK_MINUTES, 25);
+  assert.equal(PLANNER_LEG_MAX_TRANSIT_MINUTES, 25);
+  assert.equal(PLANNER_LEG_MAX_UBER_MINUTES, 35);
 });
 
 test('pending route checks stay pending without removing their already-selected venue', () => {
