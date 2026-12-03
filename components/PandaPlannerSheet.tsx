@@ -25,7 +25,7 @@ import type { Venue } from '@/data/venues';
 import { useColors } from '@/hooks/useColors';
 import { restorePlannerSnapshot } from '@/utils/planner-snapshot';
 import { createPlannerProfileLoader, hasVerifiedPlannerFacts, retainPlannerSelection, verifyPlannerCandidates, type PlannerSelection } from '@/utils/planner-candidates';
-import { comparePlannerVenues, filterPlannerCandidatesByPrice, plannerLiveSearchQuery, plannerLocationQuery, plannerVenueIsOpen, plannerVenueMatchesArea, plannerVenueMatchesStop, plannerVenueWithinBudget } from '@/utils/planner-rules';
+import { comparePlannerVenues, filterPlannerCandidatesByPrice, PLANNER_CURRENT_LOCATION_RADIUS_METERS, plannerLiveSearchQuery, plannerLocationQuery, plannerVenueIsOpen, plannerVenueMatchesArea, plannerVenueMatchesStop, plannerVenueWithinBudget, plannerVenueWithinCurrentLocationRadius } from '@/utils/planner-rules';
 import { fetchPlannerSearchPages, plannerSearchRequestBody } from '@/utils/planner-live-search';
 import { buildPlannerUberLink } from '@/utils/planner-uber-link';
 
@@ -200,16 +200,18 @@ function getPlan(
   location: string,
   offset: number,
   currentLocationVenues: Venue[],
+  currentLocationCoordinates: { latitude: number; longitude: number } | null,
 ): Array<Venue | null> {
   const used = new Set<string>();
   const locationQuery = plannerLocationQuery(location);
-  const sourceVenues = locationQuery ? [] : currentLocationVenues.filter((venue) =>
+  const sourceVenues = locationQuery || !currentLocationCoordinates ? [] : currentLocationVenues.filter((venue) =>
     !venue.id.startsWith('osm:') && venue.source !== 'openstreetmap');
   const nearby = sourceVenues.filter((venue) => {
     const withinPrice = hasVerifiedPlannerFacts(venue) && plannerVenueWithinBudget(venue, price);
     const isOpen = plannerVenueIsOpen(venue);
     const withinArea = plannerVenueMatchesArea(venue, locationQuery);
-    return withinPrice && isOpen && withinArea;
+    const withinCurrentRadius = locationQuery || plannerVenueWithinCurrentLocationRadius(venue, currentLocationCoordinates);
+    return withinPrice && isOpen && withinArea && withinCurrentRadius;
   });
   if (locationQuery && !nearby.length) return [];
 
@@ -299,8 +301,8 @@ export function PandaPlannerSheet({
   const config = PLAN_MODES[mode];
   const locationQuery = plannerLocationQuery(location);
   const localPlan = useMemo(
-    () => restoredPlan ?? getPlan(mode, price, locationQuery || location, shuffle, liveVenues),
-    [liveVenues, location, locationQuery, mode, price, restoredPlan, shuffle],
+    () => restoredPlan ?? getPlan(mode, price, locationQuery || location, shuffle, liveVenues, coordinates),
+    [coordinates, liveVenues, location, locationQuery, mode, price, restoredPlan, shuffle],
   );
   const needsNearbyDetails = !locationQuery && !restoredPlan && (
     liveVenues.length === 0
@@ -313,9 +315,9 @@ export function PandaPlannerSheet({
   // candidate set. They must not restart an identical area search.
   const remotePlan = useMemo(
     () => remoteCandidates && remoteMode === mode && remotePrice === price
-      ? getPlan(mode, price, 'Current location', shuffle, remoteCandidates)
+      ? getPlan(mode, price, 'Current location', shuffle, remoteCandidates, coordinates)
       : null,
-    [mode, price, remoteCandidates, remoteLocation, remoteMode, remotePrice, shuffle],
+    [coordinates, mode, price, remoteCandidates, remoteLocation, remoteMode, remotePrice, shuffle],
   );
   const proposedSlots = remotePlan && remoteLocation === locationQuery && remoteMode === mode && remotePrice === price
     ? remotePlan
@@ -405,7 +407,10 @@ export function PandaPlannerSheet({
           const candidates = payload.venues ?? [];
           const areaCandidates = candidates
             .map((candidate) => venueFromSearchResult(candidate))
-            .filter((venue) => !locationQuery || plannerVenueMatchesArea(venue, locationQuery));
+            .filter((venue) =>
+              (!locationQuery || plannerVenueMatchesArea(venue, locationQuery))
+              && Boolean(locationQuery || plannerVenueWithinCurrentLocationRadius(venue, coordinates)),
+            );
           const priceCandidates = filterPlannerCandidatesByPrice(areaCandidates, price);
           const verified = await verifyPlannerCandidates(
             priceCandidates,
@@ -638,7 +643,7 @@ export function PandaPlannerSheet({
             ) : null}
 
             <Text style={[styles.filterStatus, { color: colors.mutedForeground }]}>
-              {displayedLocation} · Price level {price}
+              {displayedLocation}{!locationQuery ? ` · within ${(PLANNER_CURRENT_LOCATION_RADIUS_METERS / 1000).toFixed(1)} km` : ''} · Price level {price}
               {remoteSearchState === 'loading' ? ' · Searching live Google Places…' : ''}
               {remoteSearchState === 'ready' ? ' · Live Google Places results' : ''}
               {remoteSearchState === 'error' ? ' · Live Google Places search unavailable' : ''}
