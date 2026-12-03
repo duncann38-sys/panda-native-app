@@ -30,7 +30,6 @@ test('the detail hero prepares adjacent high-resolution viewer photos in memory'
 
 test('photo gestures capture only horizontal movement and leave vertical movement to the parent', () => {
   assert.match(carousel, /onMoveShouldSetPanResponderCapture/);
-  assert.match(carousel, /onMoveShouldSetPanResponderCapture/);
   assert.match(
     carousel,
     /Math\.abs\(gesture\.dx\) > 18 && Math\.abs\(gesture\.dx\) > Math\.abs\(gesture\.dy\) \* 1\.2/,
