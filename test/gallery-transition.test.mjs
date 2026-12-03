@@ -72,13 +72,13 @@ test('failed selected photos leave the previous photo visible and can be retried
   assert.equal(requestGalleryPhoto(failed, 1, 3).pendingSlot, 1);
 
   const gallery = readFileSync(new URL('../components/VenueGallery.tsx', import.meta.url), 'utf8');
-  assert.match(gallery, /cachePolicy="none"/);
-  assert.doesNotMatch(gallery, /Image\.prefetch|prefetch\(/);
+  assert.match(gallery, /cachePolicy="memory"/);
+  assert.match(gallery, /Image\.prefetch\(uri, 'memory'\)/);
   assert.match(gallery, /photoViewerBackground/);
   assert.doesNotMatch(gallery, /Loading next photo/);
 });
 
-test('opening the full-screen viewer expands the mounted no-cache hero image', () => {
+test('opening the full-screen viewer expands the mounted memory-cached hero image', () => {
   const detail = readFileSync(new URL('../app/venue/[id].tsx', import.meta.url), 'utf8');
   const gallery = readFileSync(new URL('../components/VenueGallery.tsx', import.meta.url), 'utf8');
 
@@ -89,8 +89,9 @@ test('opening the full-screen viewer expands the mounted no-cache hero image', (
   assert.doesNotMatch(gallery, /<Modal\b/);
   assert.match(gallery, /photoUriAtSize\(sourceUri, 1200\)/);
   assert.match(gallery, /contentFit=\{expanded \? 'contain' : 'cover'\}/);
-  assert.match(gallery, /cachePolicy="none"/);
-  assert.doesNotMatch(gallery, /Image\.prefetch|prefetch\(/);
+  assert.match(gallery, /cachePolicy="memory"/);
+  assert.match(gallery, /Image\.prefetch\(uri, 'memory'\)/);
+  assert.match(gallery, /photoUriAtSize\(photo\.uri, 1200\)/);
   assert.match(gallery, /if \(photoIndex === null\) return null;/);
   assert.match(gallery, /if \(!visible && slot !== transitionState\.visibleSlot\) return null;/);
 });

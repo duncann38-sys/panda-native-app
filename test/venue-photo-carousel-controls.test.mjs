@@ -11,9 +11,25 @@ test('card photo navigation uses pagination dots without side arrows or a numeri
   assert.doesNotMatch(carousel, /chevron-left|chevron-right|arrow-left|arrow-right/);
 });
 
-test('photo carousel keeps no-cache on-demand loading and leaves vertical gestures to the parent', () => {
-  assert.match(carousel, /cachePolicy="none"/);
-  assert.doesNotMatch(carousel, /Image\.prefetch|ActivityIndicator/);
+test('card-only adjacent images use the memory cache and never touch disk', () => {
+  assert.match(carousel, /cachePolicy=\{prefetchAdjacentPhotos \? 'memory' : 'none'\}/);
+  assert.match(carousel, /Image\.prefetch\(uri, 'memory'\)/);
+  assert.match(carousel, /prefetchAdjacentPhotos = false/);
+  assert.doesNotMatch(carousel, /ActivityIndicator/);
+  assert.match(carousel, /prefetchedPhotoUris\.current\.clear\(\)/);
+  assert.match(carousel, /photoIndex - 1, photoIndex \+ 1/);
+});
+
+test('the detail hero prepares adjacent high-resolution viewer photos in memory', () => {
+  const gallery = readFileSync(new URL('../components/VenueGallery.tsx', import.meta.url), 'utf8');
+  assert.match(gallery, /cachePolicy="memory"/);
+  assert.match(gallery, /Image\.prefetch\(uri, 'memory'\)/);
+  assert.match(gallery, /photoUriAtSize\(photo\.uri, 1200\)/);
+  assert.match(gallery, /prefetchedPhotoUris\.current\.clear\(\)/);
+});
+
+test('photo gestures capture only horizontal movement and leave vertical movement to the parent', () => {
+  assert.match(carousel, /onMoveShouldSetPanResponderCapture/);
   assert.match(carousel, /onMoveShouldSetPanResponderCapture/);
   assert.match(
     carousel,

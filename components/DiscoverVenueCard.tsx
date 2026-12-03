@@ -60,7 +60,15 @@ export function DiscoverVenueCard({
         style={styles.open}
       >
         <View style={styles.photo}>
-          <VenuePhoto venue={venue} venueId={venue.id} venueName={venue.name} height={86} />
+          <VenuePhoto
+            venue={venue}
+            venueId={venue.id}
+            venueName={venue.name}
+            height={86}
+            maxDimension={400}
+            photoVisibilitySurface={activitySurface === 'discovery' ? 'discovery' : undefined}
+            prefetchAdjacentPhotos={activitySurface === 'discovery'}
+          />
           {photoCredit ? (
             <View pointerEvents="none" style={[styles.photoCredit, { backgroundColor: cardColors.photoCreditBackground }]}>
               <Text numberOfLines={1} style={[styles.photoCreditText, { color: cardColors.photoCreditForeground, fontFamily: fonts.medium }]}>{photoCredit}</Text>

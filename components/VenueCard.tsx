@@ -76,7 +76,8 @@ export function VenueCard({
           photoBackgroundColor={editorial ? colors.green900 : colors.secondary}
           transition={compactPreview ? 0 : undefined}
           placeholderMode={compactPreview ? 'clean' : 'initial'}
-          photoVisibilitySurface={presentation === 'banging' ? 'banging' : undefined}
+          photoVisibilitySurface={activitySurface}
+          prefetchAdjacentPhotos={Boolean(activitySurface)}
           preferDirectPhotoNames={editorial && venue.banging && !venue.promoted && !venue.premium}
         />
         {editorial && !compactPreview ? (

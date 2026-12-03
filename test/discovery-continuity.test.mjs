@@ -41,22 +41,25 @@ test('Banging uses measured drawer geometry and a bounded horizontal venue list'
   const carousel = readFileSync(new URL('../components/VenuePhotoCarousel.tsx', import.meta.url), 'utf8');
   assert.match(photo, /useVenuePhotoVisibility/);
   assert.match(photo, /<VenuePhotoCarousel/);
-  assert.match(carousel, /cachePolicy="none"/);
+  assert.match(carousel, /cachePolicy=\{prefetchAdjacentPhotos \? 'memory' : 'none'\}/);
+  assert.match(carousel, /Image\.prefetch\(uri, 'memory'\)/);
   assert.match(photo, /transition=\{preferDirectPhotoNames \? 0 : transition\}/);
   assert.doesNotMatch(photo, /requestedPhotoUris/);
   assert.doesNotMatch(photo, /firstPartyGallery = Boolean\(venue.promoted \|\| venue.banging/);
 });
 
-test('discovery keeps recently viewed rows mounted without preloading their photos', () => {
+test('discovery keeps rows mounted and preloads adjacent photos only for visible cards', () => {
   const screen = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
   const photo = readFileSync(new URL('../components/VenuePhoto.tsx', import.meta.url), 'utf8');
   const carousel = readFileSync(new URL('../components/VenuePhotoCarousel.tsx', import.meta.url), 'utf8');
+  const discoveryCard = readFileSync(new URL('../components/DiscoverVenueCard.tsx', import.meta.url), 'utf8');
   assert.match(screen, /removeClippedSubviews=\{false\}[\s\S]{0,80}windowSize=\{9\}/);
   assert.match(photo, /photoVisibilitySurface/);
-  assert.match(carousel, /cachePolicy="none"/);
+  assert.match(carousel, /cachePolicy=\{prefetchAdjacentPhotos \? 'memory' : 'none'\}/);
+  assert.match(discoveryCard, /prefetchAdjacentPhotos=\{activitySurface === 'discovery'\}/);
 });
 
-test('Banging, Discovery and Planner share the same user-driven photo carousel', () => {
+test('Banging, Discovery and Planner share the memory-ready photo carousel', () => {
   const card = readFileSync(new URL('../components/VenueCard.tsx', import.meta.url), 'utf8');
   const discoveryCard = readFileSync(new URL('../components/DiscoverVenueCard.tsx', import.meta.url), 'utf8');
   const planner = readFileSync(new URL('../components/PandaPlannerSheet.tsx', import.meta.url), 'utf8');
@@ -67,5 +70,8 @@ test('Banging, Discovery and Planner share the same user-driven photo carousel',
   assert.match(carousel, /onMoveShouldSetPanResponderCapture/);
   assert.match(carousel, /gallerySwipeTargetIndex/);
   assert.match(carousel, /Photo \$\{selectedIndex \+ 1\} of \$\{photos\.length\}/);
-  assert.doesNotMatch(carousel, /Image\.prefetch|prefetch\(/);
+  assert.match(carousel, /Image\.prefetch\(uri, 'memory'\)/);
+  assert.match(card, /prefetchAdjacentPhotos=\{Boolean\(activitySurface\)\}/);
+  assert.match(discoveryCard, /prefetchAdjacentPhotos=\{activitySurface === 'discovery'\}/);
+  assert.match(planner, /prefetchAdjacentPhotos/);
 });
