@@ -28,13 +28,14 @@ test('card and viewer photo bytes stay in memory while photo references stay tra
   assert.ok(gallery.includes("Image.prefetch(uri, 'memory')"));
   assert.ok(gallery.includes('photoUriAtSize(photo.uri, 1200)'));
   assert.ok(venue.includes('cachePolicy="none"'));
-  assert.ok(photo.includes('transition={preferDirectPhotoNames ? 0 : transition}'));
+  assert.ok(photo.includes('transition = 160'));
+  assert.ok(photo.includes('transition={transition}'));
 });
 
 test('venue cards use a 400px image and matching placeholder', () => {
   assert.ok(card.includes('maxDimension={400}'));
-  assert.ok(card.includes('photoBackgroundColor={editorial ? colors.green900 : colors.secondary}'));
-  assert.ok(photo.includes('const photoBackground = photoBackgroundColor ?? colors.card'));
+  assert.ok(card.includes("backgroundColor: 'transparent'"));
+  assert.ok(photo.includes("const photoBackground = 'transparent'"));
 });
 
 test('client discovery limit matches the server allowance', () => {
@@ -47,11 +48,12 @@ test('the live venue route expands the mounted hero into the full-screen gallery
   assert.ok(venue.includes('photos={photos}'));
   assert.ok(venue.includes('onOpen={openGallery}'));
   assert.ok(venue.includes('key={venue.id}'));
-  assert.ok(gallery.includes('backgroundColor: expanded ? colors.photoViewerBackground : colors.green950'));
+  assert.ok(gallery.includes("backgroundColor: 'transparent'"));
   assert.ok(gallery.includes('cachePolicy="memory"'));
   assert.ok(gallery.includes("Image.prefetch(uri, 'memory')"));
   assert.ok(gallery.includes('photoUriAtSize(photo.uri, 400)'));
-  assert.ok(gallery.includes('contentFit="cover"'));
+  assert.ok(gallery.includes("contentFit={expanded ? 'contain' : 'cover'}"));
+  assert.ok(gallery.includes('testID="gallery-photo-underlay"'));
   assert.ok(gallery.includes('pagingEnabled'));
   assert.ok(!gallery.includes('expandProgress'));
   assert.ok(!gallery.includes('<Modal'));

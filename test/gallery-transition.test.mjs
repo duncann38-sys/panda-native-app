@@ -16,10 +16,13 @@ test('card photos use a native horizontal paging track like the August WAP', () 
 test('the detail hero and clean viewer share the same swipe track without zoom animation', () => {
   assert.match(gallery, /<ScrollView[\s\S]{0,260}horizontal[\s\S]{0,80}pagingEnabled/);
   assert.match(gallery, /onScroll=\{selectPageFromOffset\}/);
-  assert.match(gallery, /contentFit="cover"/);
+  assert.match(gallery, /contentFit=\{contentFit\}/);
+  assert.match(gallery, /contentFit=\{expanded \? 'contain' : 'cover'\}/);
   assert.doesNotMatch(gallery, /expandProgress|withTiming|interpolate|Animated\.View/);
   assert.doesNotMatch(gallery, /gallery-previous|gallery-next|styles\.venueName|styles\.counter/);
-  assert.match(gallery, /backgroundColor: expanded \? colors\.photoViewerBackground : colors\.green950/);
+  assert.match(gallery, /backgroundColor: 'transparent'/);
+  assert.match(gallery, /testID="gallery-photo-underlay"/);
+  assert.match(gallery, /transition=\{160\}/);
 });
 
 test('cached 400px card photos stay visible beneath the high-resolution detail image', () => {

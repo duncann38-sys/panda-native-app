@@ -43,7 +43,8 @@ test('Banging uses measured drawer geometry and a bounded horizontal venue list'
   assert.match(photo, /<VenuePhotoCarousel/);
   assert.match(carousel, /cachePolicy="memory"/);
   assert.match(carousel, /Image\.prefetch\(uri, 'memory'\)/);
-  assert.match(photo, /transition=\{preferDirectPhotoNames \? 0 : transition\}/);
+  assert.match(photo, /transition = 160/);
+  assert.match(photo, /transition=\{transition\}/);
   assert.doesNotMatch(photo, /requestedPhotoUris/);
   assert.doesNotMatch(photo, /firstPartyGallery = Boolean\(venue.promoted \|\| venue.banging/);
 });
