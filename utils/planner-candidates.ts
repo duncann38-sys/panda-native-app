@@ -83,7 +83,7 @@ export async function verifyPlannerCandidates(
   }
   const selected: Venue[] = [];
   const seen = new Set<string>();
-  for (let round = 0; selected.length < 12; round += 1) {
+  for (let round = 0; selected.length < 24; round += 1) {
     let found = false;
     for (const bucket of buckets.values()) {
       const venue = bucket[round];
@@ -91,7 +91,7 @@ export async function verifyPlannerCandidates(
         selected.push(venue);
         seen.add(venue.id);
         found = true;
-        if (selected.length === 12) break;
+        if (selected.length === 24) break;
       }
     }
     if (!found) break;

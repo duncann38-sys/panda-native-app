@@ -1,8 +1,10 @@
 import { Feather, Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
+  Alert,
   Keyboard,
+  Linking,
   Modal,
   Pressable,
   ScrollView,
@@ -23,7 +25,9 @@ import type { Venue } from '@/data/venues';
 import { useColors } from '@/hooks/useColors';
 import { restorePlannerSnapshot } from '@/utils/planner-snapshot';
 import { createPlannerProfileLoader, hasVerifiedPlannerFacts, retainPlannerSelection, verifyPlannerCandidates, type PlannerSelection } from '@/utils/planner-candidates';
-import { comparePlannerVenues, plannerLiveSearchQuery, plannerLocationQuery, plannerVenueIsOpen, plannerVenueMatchesStop, plannerVenueWithinBudget } from '@/utils/planner-rules';
+import { comparePlannerVenues, plannerLiveSearchQuery, plannerLocationQuery, plannerVenueIsOpen, plannerVenueMatchesArea, plannerVenueMatchesStop, plannerVenueWithinBudget } from '@/utils/planner-rules';
+import { fetchPlannerSearchPages, plannerSearchRequestBody } from '@/utils/planner-live-search';
+import { buildPlannerUberLink } from '@/utils/planner-uber-link';
 
 const loadPlannerProfile = createPlannerProfileLoader(PANDA_DISCOVERY_API);
 
@@ -49,6 +53,7 @@ export type PlannerSearchResult = {
   detailsDeferred?: boolean;
   openingHours?: string[];
   phone?: string;
+  neighborhood?: string;
   website?: string;
   menuLink?: string;
   mapsUri?: string;
@@ -85,7 +90,7 @@ const PLAN_MODES: Record<PlannerMode, { emoji: string; title: string; stops: Pla
     ],
     stops: [
       { icon: '🥗', label: 'Lunch' },
-      { icon: '☕', label: 'Coffee' },
+      { icon: '🍸', label: 'Drinks' },
     ],
   },
   night: {
@@ -130,7 +135,7 @@ function plannerCategory(category: string): Venue['category'] {
 
 export function venueFromSearchResult(
   result: PlannerSearchResult,
-  location: string,
+  location = '',
 ): Venue {
   const classification = classifyGooglePlace({
     primaryType: result.primaryType,
@@ -158,7 +163,7 @@ export function venueFromSearchResult(
   return {
     id: result.id,
     name: result.name,
-    neighborhood: location,
+    neighborhood: result.neighborhood || (location === 'Nearby' ? location : ''),
     category,
     type: result.type,
     distance: 'Live route',
@@ -167,7 +172,7 @@ export function venueFromSearchResult(
     ratingCount: result.ratingCount ?? 0,
     price: result.price ?? '',
     distanceMeters: result.distanceMeters ?? 0,
-    description: `${result.type} in ${location}.`,
+    description: result.fullAddress || result.address || result.type,
     hours: todayHours ?? 'Live hours unavailable',
     feature: result.type,
     fullAddress: result.fullAddress || result.address,
@@ -203,9 +208,7 @@ function getPlan(
   const nearby = sourceVenues.filter((venue) => {
     const withinPrice = hasVerifiedPlannerFacts(venue) && plannerVenueWithinBudget(venue, price);
     const isOpen = plannerVenueIsOpen(venue);
-    const withinArea =
-      !locationQuery ||
-      [venue.neighborhood, venue.fullAddress].join(' ').toLowerCase().includes(locationQuery);
+    const withinArea = plannerVenueMatchesArea(venue, locationQuery);
     return withinPrice && isOpen && withinArea;
   });
   if (locationQuery && !nearby.length) return [];
@@ -278,6 +281,7 @@ export function PandaPlannerSheet({
   const [remoteLocation, setRemoteLocation] = useState('');
   const [remoteMode, setRemoteMode] = useState<PlannerMode | null>(null);
   const [remoteSearchState, setRemoteSearchState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
+  const [remoteAreaUnavailable, setRemoteAreaUnavailable] = useState(false);
   const stableSelection = useRef<PlannerSelection | null>(null);
   const restoredPlan = useMemo(() => {
     const ids = String(initialPlanIds || '').split(',').filter(Boolean);
@@ -302,13 +306,15 @@ export function PandaPlannerSheet({
     || localPlan.length !== config.stops.length
     || localPlan.some((venue) => !venue)
   );
+  const gpsLatitude = locationQuery ? undefined : coordinates?.latitude;
+  const gpsLongitude = locationQuery ? undefined : coordinates?.longitude;
   // Price, shuffle and day/night choices only reselect from the same returned
   // candidate set. They must not restart an identical area search.
   const remotePlan = useMemo(
     () => remoteCandidates && remoteMode === mode
       ? getPlan(mode, price, 'Current location', shuffle, remoteCandidates)
       : null,
-    [mode, price, remoteCandidates, remoteMode, shuffle],
+    [mode, price, remoteCandidates, remoteLocation, remoteMode, shuffle],
   );
   const proposedSlots = remotePlan && remoteLocation === locationQuery && remoteMode === mode
     ? remotePlan
@@ -322,6 +328,21 @@ export function PandaPlannerSheet({
     stableSelection.current = open ? selection : null;
   }, [open, selection]);
   const plan = planSlots.filter((venue): venue is Venue => Boolean(venue));
+  const openFirstStopInUber = async () => {
+    const firstStop = planSlots[0];
+    if (!firstStop) return;
+    const url = buildPlannerUberLink(firstStop, coordinates);
+    if (!url) {
+      Alert.alert('Uber destination unavailable', 'This first stop does not have a usable address yet.');
+      return;
+    }
+    try {
+      await Linking.openURL(url);
+      setOpen(false);
+    } catch {
+      Alert.alert('Could not open Uber', 'Check your connection or open Uber and try again.');
+    }
+  };
   const displayedLocation = locationQuery
     ? locationQuery.replace(/\b\w/g, (letter) => letter.toUpperCase())
     : 'Current location';
@@ -332,6 +353,7 @@ export function PandaPlannerSheet({
   useEffect(() => {
     if (!open || restoredPlan || (!locationQuery && !needsNearbyDetails)) {
       setRemoteSearchState('idle');
+      setRemoteAreaUnavailable(false);
       if (!open) {
         setRemoteCandidates(null);
         setRemoteLocation('');
@@ -352,38 +374,37 @@ export function PandaPlannerSheet({
     setRemoteCandidates(null);
     setRemoteLocation(locationQuery);
     setRemoteMode(mode);
+    setRemoteAreaUnavailable(false);
     setRemoteSearchState('loading');
     const timer = setTimeout(() => {
       deadline = setTimeout(() => {
         controller.abort();
         if (active) setRemoteSearchState('error');
       }, 15_000);
-      void fetch(
+      const requestBody = plannerSearchRequestBody(
+        plannerLiveSearchQuery(mode, locationQuery),
+        plannerLocationQuery(locationQuery),
+        coordinates,
+      );
+      void fetchPlannerSearchPages<PlannerSearchResult>(
         `${PANDA_DISCOVERY_API}/api/panda-ai`,
-        {
-          method: 'POST',
-          signal: controller.signal,
-          headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            venuesOnly: true,
-            // The normal venuesOnly query path calls Google Places Text Search;
-            // never route Planner area searches through Panda's stored ID feed.
-            query: plannerLiveSearchQuery(mode, locationQuery),
-            ...(coordinates ? { location: { lat: coordinates.latitude, lng: coordinates.longitude } } : {}),
-          }),
-        },
+        requestBody,
+        controller.signal,
       )
-        .then(async (response) => {
-          const payload = (await response.json()) as { venues?: PlannerSearchResult[]; error?: string };
-          if (!response.ok) throw new Error(payload.error || 'Planner venue search failed');
-          if (!Array.isArray(payload.venues)) throw new Error('Live venue search returned no venue list');
-          return payload;
-        })
         .then(async (payload) => {
           if (!active) return;
+          if (payload.areaUnavailable) {
+            setRemoteCandidates([]);
+            setRemoteAreaUnavailable(true);
+            setRemoteSearchState('error');
+            return;
+          }
           const candidates = payload.venues ?? [];
+          const areaCandidates = candidates
+            .map((candidate) => venueFromSearchResult(candidate))
+            .filter((venue) => !locationQuery || plannerVenueMatchesArea(venue, locationQuery));
           const verified = await verifyPlannerCandidates(
-            candidates.map((candidate) => venueFromSearchResult(candidate, locationQuery || 'Current location')),
+            areaCandidates,
             loadPlannerProfile,
             controller.signal,
           );
@@ -391,6 +412,7 @@ export function PandaPlannerSheet({
           setRemoteCandidates(verified);
           setRemoteLocation(locationQuery);
           setRemoteMode(mode);
+          setRemoteAreaUnavailable(false);
           setRemoteSearchState('ready');
         })
         .catch(() => {
@@ -398,6 +420,7 @@ export function PandaPlannerSheet({
           setRemoteCandidates(null);
           setRemoteLocation('');
           setRemoteMode(null);
+          setRemoteAreaUnavailable(false);
           setRemoteSearchState('error');
         })
         .finally(() => clearTimeout(deadline));
@@ -409,9 +432,9 @@ export function PandaPlannerSheet({
       clearTimeout(deadline);
       controller.abort();
     };
-  }, [locationQuery, mode, open, needsNearbyDetails, restoredPlan, coordinates?.latitude, coordinates?.longitude]);
+  }, [locationQuery, mode, open, needsNearbyDetails, restoredPlan, gpsLatitude, gpsLongitude]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!openRequest) return;
     if (initialMode) setMode(initialMode);
     if (initialLocation) setLocation(initialLocation);
@@ -428,6 +451,7 @@ export function PandaPlannerSheet({
           accessibilityHint="Opens Panda's day and night planner"
           accessibilityRole="button"
           accessibilityState={{ expanded: open }}
+          hitSlop={8}
           testID="planner-pull-handle"
           onPress={() => setOpen(true)}
           style={({ pressed }) => [
@@ -442,9 +466,9 @@ export function PandaPlannerSheet({
             style={StyleSheet.absoluteFill}
           />
           <View style={[styles.pullHandleAccent, { backgroundColor: colors.honey }]} />
-          <MaterialCommunityIcons name="calendar-month-outline" size={18} color={colors.honey} />
+          <MaterialCommunityIcons name="calendar-month-outline" size={14} color={colors.honey} />
           <Text style={[styles.pullHandleText, { color: colors.honeySoft }]}>Plan</Text>
-          <Feather name="chevron-right" size={16} color={colors.honey} />
+          <Feather name="chevron-right" size={12} color={colors.honey} />
         </Pressable>
       </View>
 
@@ -608,7 +632,7 @@ export function PandaPlannerSheet({
             ) : null}
 
             <Text style={[styles.filterStatus, { color: colors.mutedForeground }]}>
-              {displayedLocation} · Up to {price}
+              {displayedLocation} · Price level {price}
               {remoteSearchState === 'loading' ? ' · Searching live Google Places…' : ''}
               {remoteSearchState === 'ready' ? ' · Live Google Places results' : ''}
               {remoteSearchState === 'error' ? ' · Live Google Places search unavailable' : ''}
@@ -652,6 +676,7 @@ export function PandaPlannerSheet({
                             height={88}
                             maxDimension={400}
                             prefetchAdjacentPhotos
+                            showPagination={false}
                           />
                         </View>
                         <View style={styles.venueCopy}>
@@ -708,11 +733,15 @@ export function PandaPlannerSheet({
                           {remoteSearchState === 'loading'
                             ? `Checking live ${stop.label.toLowerCase()} venues and prices…`
                             : remoteSearchState === 'error'
-                              ? 'Live venue and price checks unavailable'
+                              ? remoteAreaUnavailable
+                                ? 'Could not verify this area'
+                                : 'Live venue and price checks unavailable'
                               : `No verified open ${stop.label.toLowerCase()} venue within this budget`}
                         </Text>
                         <Text style={[styles.emptySlotBody, { color: colors.mutedForeground }]}>
-                          Panda checks current venue availability, ratings and listed prices. Unknown prices are not treated as affordable.
+                          {remoteAreaUnavailable
+                            ? 'Try a nearby area or postcode. Planner will not substitute venues from somewhere else.'
+                            : 'Panda checks current venue availability, ratings and listed prices. Unknown prices are not treated as affordable.'}
                         </Text>
                       </View>
                     </View>
@@ -742,7 +771,7 @@ export function PandaPlannerSheet({
                 <Text style={[styles.shuffleText, { color: colors.honeyInk }]}>Panda Shuffle</Text>
               </Pressable>
               <Pressable
-                accessibilityLabel="View planner route on map"
+                accessibilityLabel="View planner route for walking and transit"
                 accessibilityRole="button"
                 disabled={!plan.length}
                 onPress={() => {
@@ -751,8 +780,19 @@ export function PandaPlannerSheet({
                 }}
                 style={[styles.mapButton, { backgroundColor: colors.green800 }, !plan.length && styles.disabledButton]}
               >
-                <Ionicons name="map-outline" size={18} color={colors.primaryForeground} />
+                <Ionicons name="map-outline" size={17} color={colors.primaryForeground} />
                 <Text style={[styles.mapText, { color: colors.primaryForeground }]}>View route</Text>
+              </Pressable>
+              <Pressable
+                accessibilityLabel={planSlots[0] ? `Get an Uber from your location to ${planSlots[0].name}` : 'Uber to the first Planner stop'}
+                accessibilityHint="Opens Uber with the first venue as your destination."
+                accessibilityRole="button"
+                disabled={!planSlots[0]}
+                onPress={() => void openFirstStopInUber()}
+                style={[styles.uberButton, { backgroundColor: colors.green800 }, !planSlots[0] && styles.disabledButton]}
+              >
+                <MaterialCommunityIcons name="taxi" size={19} color={colors.primaryForeground} />
+                <Text style={[styles.uberText, { color: colors.primaryForeground }]}>Uber</Text>
               </Pressable>
             </View>
           </View>
@@ -771,26 +811,26 @@ const styles = StyleSheet.create({
   },
   pullHandle: {
     alignItems: 'center',
-    borderBottomRightRadius: 21,
-    borderTopRightRadius: 21,
+    borderBottomRightRadius: 15,
+    borderTopRightRadius: 15,
     borderWidth: 1,
     elevation: 12,
-    height: 82,
+    height: 56,
     justifyContent: 'center',
     overflow: 'hidden',
-    width: 54,
+    width: 40,
   },
   pullHandleAccent: {
     borderRadius: 2,
     height: 2,
-    marginBottom: 5,
-    width: 24,
+    marginBottom: 3,
+    width: 18,
   },
   pullHandleText: {
     fontFamily: 'Inter_700Bold',
-    fontSize: 9,
+    fontSize: 8,
     letterSpacing: 0.3,
-    marginTop: 2,
+    marginTop: 1,
   },
   modalRoot: { flex: 1, justifyContent: 'flex-end' },
   scrim: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(5, 26, 20, 0.48)' },
@@ -859,17 +899,19 @@ const styles = StyleSheet.create({
   venueMeta: { fontFamily: 'Inter_600SemiBold', fontSize: 10, marginTop: 7 },
   googleSource: { fontFamily: 'Inter_500Medium', fontSize: 9, marginTop: 3 },
   stopActions: { alignItems: 'center', flexDirection: 'row', gap: 8, justifyContent: 'space-between', marginTop: 6 },
-  plannerReserveButton: { height: 30, marginTop: 0, minHeight: 30, paddingHorizontal: 9 },
+  plannerReserveButton: { height: 28, marginTop: 0, minHeight: 28, paddingHorizontal: 7 },
   walkingLink: { alignItems: 'center', flexDirection: 'row', gap: 5, paddingHorizontal: 7, paddingVertical: 7 },
   walkingLinkText: { fontFamily: 'Inter_700Bold', fontSize: 10 },
   connector: { alignItems: 'center', flexDirection: 'row', marginBottom: 8, marginTop: -2, paddingHorizontal: 20 },
   connectorLine: { height: 1, marginRight: 8, width: 19 },
   connectorText: { fontFamily: 'Inter_600SemiBold', fontSize: 9 },
   actions: { flexDirection: 'row', gap: 9, paddingTop: 9 },
-  shuffleButton: { alignItems: 'center', borderRadius: 14, flex: 1.1, flexDirection: 'row', gap: 7, justifyContent: 'center', minHeight: 48 },
-  shuffleText: { fontFamily: 'Inter_700Bold', fontSize: 12 },
-  mapButton: { alignItems: 'center', borderRadius: 14, flex: 1, flexDirection: 'row', gap: 7, justifyContent: 'center', minHeight: 48 },
-  mapText: { fontFamily: 'Inter_700Bold', fontSize: 12 },
+  shuffleButton: { alignItems: 'center', borderRadius: 14, flex: 1.1, flexDirection: 'row', gap: 5, justifyContent: 'center', minHeight: 48 },
+  shuffleText: { fontFamily: 'Inter_700Bold', fontSize: 10 },
+  mapButton: { alignItems: 'center', borderRadius: 14, flex: 1, flexDirection: 'row', gap: 5, justifyContent: 'center', minHeight: 48 },
+  mapText: { fontFamily: 'Inter_700Bold', fontSize: 10 },
+  uberButton: { alignItems: 'center', borderRadius: 14, flex: 0.78, flexDirection: 'row', gap: 5, justifyContent: 'center', minHeight: 48 },
+  uberText: { fontFamily: 'Inter_700Bold', fontSize: 11 },
   disabledButton: { opacity: 0.45 },
   pressed: { opacity: 0.8, transform: [{ scale: 0.96 }] },
 });

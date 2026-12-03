@@ -1,4 +1,5 @@
 import { BlurView } from 'expo-blur';
+import { Feather } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -481,6 +482,7 @@ export default function VenueDetailScreen() {
       pathname: '/' as const,
       params: {
         openPlanner: plannerMode || 'night',
+        plannerRequest: String(Date.now()),
         plannerIds: plannerIds || '',
         plannerVenues: String(plannerVenueData || ''),
         plannerLocation: plannerLocation || 'Current location',
@@ -797,6 +799,7 @@ export default function VenueDetailScreen() {
           onPress={closeVenue}
           colors={colors}
           testID="venue-close"
+          showBack={plannerOpen}
           round
           containerStyle={[styles.floatingClose, { top: Math.max(16, insets.top + 8) }]}
         />
@@ -1518,6 +1521,7 @@ function BoutiqueCloseButton({
   testID,
   containerStyle,
   round = false,
+  showBack = false,
 }: {
   accessibilityLabel: string;
   onPress: () => void;
@@ -1525,6 +1529,7 @@ function BoutiqueCloseButton({
   testID?: string;
   containerStyle?: StyleProp<ViewStyle>;
   round?: boolean;
+  showBack?: boolean;
 }) {
   return (
     <Pressable
@@ -1536,7 +1541,9 @@ function BoutiqueCloseButton({
     >
       <View style={[styles.boutiqueCloseInner, round && styles.editorialClose, { backgroundColor: colors.ivory, borderColor: colors.goldLine }]}>
         {!round && <BlurView intensity={46} tint="light" style={StyleSheet.absoluteFill} />}
-        <PandaIcon name="x" size={21} color={colors.green900} />
+        {showBack
+          ? <Feather name="arrow-left" size={19} color={colors.green900} />
+          : <PandaIcon name="x" size={21} color={colors.green900} />}
       </View>
     </Pressable>
   );

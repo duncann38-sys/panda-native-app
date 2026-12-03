@@ -56,12 +56,13 @@ test('simple list keeps its tap/save controls; full card keeps clock, gallery an
 test('Planner uses a live Google Places query for typed areas and current-location gaps',async()=>{
   const planner = await readFile(new URL('../components/PandaPlannerSheet.tsx',import.meta.url),'utf8');
   assert.match(planner,/liveVenues\.length === 0/);
-  assert.match(planner,/query: plannerLiveSearchQuery\(mode, locationQuery\)/);
-  assert.match(planner,/location: \{ lat: coordinates\.latitude, lng: coordinates\.longitude \}/);
+  assert.match(planner,/plannerLiveSearchQuery\(mode, locationQuery\)/);
+  assert.match(planner,/plannerSearchRequestBody/);
+  assert.match(planner,/fetchPlannerSearchPages/);
+  assert.match(planner,/plannerVenueMatchesArea/);
   assert.match(planner,/Searching live Google Places/);
   assert.match(planner,/Live Google Places results/);
   assert.doesNotMatch(planner,/discoveryMode: 'indexed-feed'/);
-  assert.doesNotMatch(planner,/area: locationQuery/);
   assert.match(planner,/localPlan\.some\(\(venue\) => !venue\)/);
   assert.match(planner,/plannerVenueIsOpen\(venue\)/);
   assert.match(planner,/plannerVenueMatchesStop\(venue, mode, stop\.label\)/);
@@ -76,5 +77,8 @@ test('Planner sheet keeps a polished visible handle and compact actions on sage'
   assert.match(planner,/backgroundColor: colors\.mint100/);
   assert.match(planner,/styles\.stopActions/);
   assert.match(planner,/styles\.plannerReserveButton/);
+  assert.match(planner,/height: 56/);
+  assert.match(planner,/width: 40/);
+  assert.match(planner,/height: 28, marginTop: 0, minHeight: 28/);
   assert.doesNotMatch(planner,/Animated\.loop|pullHint/);
 });

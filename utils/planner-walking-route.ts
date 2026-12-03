@@ -1,7 +1,19 @@
 import type { Venue } from '@/data/venues';
 import { decodeRoutePolyline } from './route-geometry';
 
-export type PlannerWalkingLeg = { encoded: string; mode: 'walking'; durationMinutes: number; distanceMeters: number };
+export const PLANNER_MAX_WALK_MINUTES = 40;
+
+export function plannerWalkWithinLimit(durationMinutes: number, limit = PLANNER_MAX_WALK_MINUTES) {
+  return Number.isFinite(durationMinutes) && durationMinutes >= 0 && durationMinutes <= limit;
+}
+
+export type PlannerWalkingLeg = {
+  encoded: string;
+  mode: 'walking';
+  durationMinutes: number;
+  distanceMeters: number;
+  overLimit: boolean;
+};
 
 export async function loadPlannerWalkingRoute(
   stops: Venue[],
@@ -29,6 +41,12 @@ export async function loadPlannerWalkingRoute(
       || typeof data.distanceMeters !== 'number' || !Number.isFinite(data.distanceMeters) || data.distanceMeters < 0) {
       throw new Error('A verified walking path was not returned');
     }
-    return { encoded: data.polyline, mode: 'walking' as const, durationMinutes: data.durationMinutes, distanceMeters: data.distanceMeters };
+    return {
+      encoded: data.polyline,
+      mode: 'walking' as const,
+      durationMinutes: data.durationMinutes,
+      distanceMeters: data.distanceMeters,
+      overLimit: !plannerWalkWithinLimit(data.durationMinutes),
+    };
   }));
 }

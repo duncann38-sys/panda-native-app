@@ -29,7 +29,7 @@ import { mergeGoogleMapSearchResults, normalizeGoogleMapSearchVenue } from '@/ut
 import { findTflRouteDisruption } from '@/utils/tfl-disruptions';
 import { describeTransitRouteChange } from '@/utils/route-watch';
 import { recordVenueActivity } from '@/utils/record-venue-activity';
-import { loadPlannerWalkingRoute, type PlannerWalkingLeg } from '@/utils/planner-walking-route';
+import { loadPlannerWalkingRoute, PLANNER_MAX_WALK_MINUTES, type PlannerWalkingLeg } from '@/utils/planner-walking-route';
 import { decodeRoutePolyline, distanceBetweenCoordinates, distanceFromCoordinateToSegment } from '@/utils/route-geometry';
 
 type Percentage = `${number}%`;
@@ -362,6 +362,12 @@ export default function MapScreen() {
     : navigationActive && directionsVenue && walkingRouteResult?.key.startsWith(`${directionsVenue.id}:`)
       ? walkingRouteResult.route
       : null;
+  const plannerWalkingRouteOverLimit = Boolean(
+    plannerContextAvailable
+    && directionsVenue
+    && walkingRouteResult?.key.startsWith(`${directionsVenue.id}:`)
+    && walkingRouteResult.route.durationMinutes > PLANNER_MAX_WALK_MINUTES,
+  );
   const selectedVenue = mapVenues[selectedIndex % mapVenues.length];
   const parsedTransitSteps = useMemo(
     () => parseTransitSteps(String(transitSteps || '')),
@@ -432,10 +438,14 @@ export default function MapScreen() {
     return () => { active = false; clearTimeout(deadline); controller.abort(); };
   }, [plannerWalkingKey]);
   const plannerWalkingLegs = plannerWalking.key === plannerWalkingKey && plannerWalking.state === 'ready' ? plannerWalking.legs : [];
+  const plannerOverLimitWalks = plannerWalkingLegs.filter((leg) => leg.overLimit).length;
   const routeSegments = useMemo(() => {
-    if (!directionsVenue) return plannerActive ? plannerWalkingLegs : [];
+    if (!directionsVenue) {
+      return plannerActive ? plannerWalkingLegs.filter((leg) => !leg.overLimit && Boolean(leg.encoded)) : [];
+    }
     if (routeMode === 'walking') {
       return walkingRoute?.polyline
+        && (!plannerContextAvailable || walkingRoute.durationMinutes <= PLANNER_MAX_WALK_MINUTES)
         ? [{ encoded: walkingRoute.polyline, mode: 'walking' as const }]
         : [];
     }
@@ -449,7 +459,7 @@ export default function MapScreen() {
       { encoded: transitRoute.polyline, mode: 'transit' as const },
       { encoded: transitRoute.destinationPolyline, mode: 'walking' as const },
     ].filter((segment) => Boolean(segment.encoded));
-  }, [directionsVenue?.id, routeMode, walkingRoute?.polyline, plannerActive, plannerWalkingLegs,
+  }, [directionsVenue?.id, routeMode, walkingRoute?.polyline, walkingRoute?.durationMinutes, plannerActive, plannerContextAvailable, plannerWalkingLegs,
     transitRoute?.originPolyline, transitRoute?.polyline, transitRoute?.destinationPolyline, transitRoute?.steps]);
   const hasMappedRoute = Platform.OS !== 'web'
     && routeSegments.some((segment) => decodeRoutePolyline(segment.encoded).length > 1);
@@ -1198,7 +1208,9 @@ export default function MapScreen() {
               {plannerMode === 'morning' ? 'Your morning' : plannerMode === 'lunch' ? 'Your lunch' : 'Your night'} · {plannerVenues.length} stops
             </Text>
             <Text style={{ color: colors.mint300, fontSize: 11, marginTop: 4 }}>
-              {plannerWalkingLegs.length
+              {plannerOverLimitWalks
+                ? `${plannerOverLimitWalks} walk${plannerOverLimitWalks === 1 ? '' : 's'} exceed the ${PLANNER_MAX_WALK_MINUTES}-minute limit · choose transit`
+                : plannerWalkingLegs.length
                 ? `${Math.ceil(plannerWalkingLegs.reduce((total, leg) => total + leg.durationMinutes, 0))} min walking between stops`
                 : plannerWalking.key === plannerWalkingKey && plannerWalking.state === 'error'
                   ? 'Walking paths unavailable · numbered stop order shown'
@@ -1247,6 +1259,8 @@ export default function MapScreen() {
           closeLabel={directionsReturn === 'back' ? 'Back to venue' : 'Close directions'}
           transitRoute={transitRoute}
           walkingRoute={walkingRoute}
+          walkingLimitMinutes={plannerContextAvailable ? PLANNER_MAX_WALK_MINUTES : undefined}
+          walkingLimitExceeded={plannerWalkingRouteOverLimit}
           mode={routeMode}
           onModeChange={changeRouteMode}
           hasMappedRoute={hasMappedRoute}
@@ -1261,6 +1275,14 @@ export default function MapScreen() {
           navigationStepIndex={navigationStepIndex}
           navigationError={routeUpdateError ?? navigationError}
           onStartNavigation={() => {
+            if (
+              plannerContextAvailable
+              && walkingRoute
+              && walkingRoute.durationMinutes > PLANNER_MAX_WALK_MINUTES
+            ) {
+              setNavigationError(`Planner walks are limited to ${PLANNER_MAX_WALK_MINUTES} minutes. Choose transit or Uber.`);
+              return;
+            }
             if (!walkingRoute?.steps?.length) {
               setNavigationError('Step-by-step walking directions are unavailable for this route.');
               return;

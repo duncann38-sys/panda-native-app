@@ -27,6 +27,19 @@ test('Planner venue taps use the shared full card and its close action restores 
   assert.match(venueDetail, /plannerVenues:\s*String\(plannerVenueData \|\| ''\)/);
 });
 
+test('Planner venue details use a dedicated back arrow and avoid the home-screen transition flash', async () => {
+  const planner = await source('components/PandaPlannerSheet.tsx');
+  const appLayout = await source('app/_layout.tsx');
+  const venueDetail = await source('app/venue/[id].tsx');
+  assert.match(planner,/useLayoutEffect\(\(\) => \{\s*if \(!openRequest\) return/);
+  assert.match(appLayout,/const fromPlanner = String\(params\?\.fromPlanner/);
+  assert.match(appLayout,/presentation: fromPlanner \? 'card' : 'transparentModal'/);
+  assert.match(appLayout,/animation: fromPlanner \? 'none' : 'slide_from_bottom'/);
+  assert.match(venueDetail,/showBack=\{plannerOpen\}/);
+  assert.match(venueDetail,/Feather name="arrow-left"/);
+  assert.match(venueDetail,/plannerRequest: String\(Date\.now\(\)\)/);
+});
+
 test('Banging keeps the APK 90 header and reserves the compact preview photo height', () => {
   assert.match(drawer, /fontSize: 22,\s*lineHeight: 26/);
   assert.match(drawer, /fontSize: 18,\s*lineHeight: 22/);
