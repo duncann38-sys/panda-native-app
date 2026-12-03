@@ -44,6 +44,7 @@ function slotTime(
     return [
       { day: (today + planDayOffset) % 7, minute, dayOffset: planDayOffset },
       { day: (today + planDayOffset + 1) % 7, minute: 30, dayOffset: planDayOffset + 1 },
+      { day: (today + planDayOffset + 1) % 7, minute: 2 * 60 + 59, dayOffset: planDayOffset + 1 },
     ];
   }
   const dayOffset = planDayOffset + Math.floor(minute / MINUTES_PER_DAY);
@@ -115,7 +116,7 @@ export function plannerSlotTimeLabel(
   const times: Record<PlannerRuleMode, Record<string, string>> = {
     morning: {},
     lunch: { Lunch: '1:00 PM', Drinks: '1:30 PM' },
-    night: { Dinner: '7:30 PM', Drinks: '9:30 PM', 'Late night': '10:30 PM and 12:30 AM' },
+    night: { Dinner: '7:30 PM', Drinks: '9:30 PM', 'Late night': '10:30 PM, 12:30 AM and open until 3:00 AM' },
   };
   return times[mode][label] || 'Planned opening time';
 }
