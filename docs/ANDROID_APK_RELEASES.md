@@ -16,6 +16,8 @@
       | 121 | Finished; venue photo continuity fix | `panda-build-119` · `0e1587b015720d6c0b27a24786584ae25f760d04` | Wed 2 Dec 2026, 15:07:37 | `3155782e-92a5-42c5-8cef-7c15b94e96f8` · 15:07:53–15:29:15 Wed 2 Dec | [Panda Android APK 121](https://expo.dev/artifacts/eas/0wEUyyK9yt9cxvBHkESsbw-S2gG1y3VRZqTsLUtW77Q.apk) |
     | 122 | Canceled; superseded before completion — do not distribute | `panda-build-119` · `a67813375185e1c213ceddc20392595dca8501d7` | Wed 2 Dec 2026, 17:02:20 | `3652b67e-25af-40b3-9a4c-73ae9e7c4626` · 17:03:15–17:18:33 Wed 2 Dec | No artifact |
     | 122 | Finished; October-style photo swiping | `panda-build-119` · `84a4d294880aec4aa5bbb5692456140d9502ea86` | Wed 2 Dec 2026, 17:35:04 | `9acdc68a-77eb-45a1-b88c-a8b9938901e5` · 17:35:33–17:56:21 Wed 2 Dec | [Panda Android APK 122](https://expo.dev/artifacts/eas/_DV1367wV6XmpbVG_SPxewKRTy1YJc0r1sIZ0OcIUhk.apk) |
+    | 123 | Canceled; superseded before completion — do not distribute | `panda-build-119` · `885d1707dba2b09651ba90ce37fe43ae1783057c` | Thu 3 Dec 2026, 04:29:21 | `226f168c-82f7-4f01-b7e9-af557da02dfe` · 04:29:42–04:35:19 Thu 3 Dec | No artifact |
+    | 123 | Finished; memory-only adjacent photo preloading | `panda-build-119` · `2e455e71ce4da67159b624f6fbc347de9849a7f6` | Thu 3 Dec 2026, 04:48:36 | `968bb569-dec0-4fd7-a1fe-acd35dbbea44` · 04:48:59–05:11:17 Thu 3 Dec | [Panda Android APK 123](https://expo.dev/artifacts/eas/-FqJFtJOFRrgv910Urop460xHrlPk6IVEF5W-Y-JG2A.apk) |
 
     APK 114 was downloaded and verified: HTTP 200, 100,604,948 bytes. SHA-256: `6ef2695dae19d2e6c86d7cd1c440b7164368ddae9b854725c513624ede1b223c`.
 
@@ -32,3 +34,5 @@ APK 120's artifact URL returned HTTP 200 with a reported size of 100,619,988 byt
 APK 121 artifact verified: HTTP 200, 100,620,040 bytes; SHA-256 `85eeb0045efe98a9966eb219e5fb7d9b18baab87a01d306dc859914986aaf3d2`. It has not been installed on a device in this task.
 
 APK 122 artifact verified: HTTP 200, 100,625,464 bytes; SHA-256 `6afac2a131bbe69bc9f5762c57a8dd559a0beeb31dfa82df2f940ca50b1cd02a`. Internal preview only; not installed on a device or submitted to a store in this task.
+
+APK 123 artifact verified: HTTP 200, 100,627,192 bytes; SHA-256 `ab845f199fd1e499a3eced98b9bd176bc80691cc5c23e1bfcd46a4849e368835`. Internal preview only; not installed on a physical device or submitted to a store in this task.
