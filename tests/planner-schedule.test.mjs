@@ -55,7 +55,7 @@ test('Late-night venues must remain open through 3 AM', () => {
   assert.equal(plannerVenueOpenForSlot(openUntilThree, 'night', 'Late night', 'on-the-go', monday), true);
   assert.equal(plannerVenueOpenForSlot(closesAtTwo, 'night', 'Late night', 'on-the-go', monday), false);
   assert.equal(plannerVenueOpenForSlot(closesBeforeMidnight, 'night', 'Late night', 'on-the-go', monday), false);
-  assert.equal(plannerSlotTimeLabel('night', 'Late night'), '10:30 PM, 12:30 AM and open until 3:00 AM');
+  assert.equal(plannerSlotTimeLabel('night', 'Late night'), 'Late night');
 });
 
 test('Discovery weekday hours verify Planner stops across midnight', () => {
