@@ -14,6 +14,7 @@ export type PlannerSearchResults<T> = {
 
 export const PLANNER_SEARCH_MAX_PAGES = 3;
 export const PLANNER_SEARCH_TARGET_VENUES = 60;
+export const PLANNER_SEARCH_QUERY_LIMIT = 3;
 
 export function plannerSearchRequestBody(
   query: string,
@@ -42,12 +43,14 @@ export async function fetchPlannerSearchPages<T extends { id: string }>(
   baseBody: ReturnType<typeof plannerSearchRequestBody>,
   signal: AbortSignal,
   fetchImpl: typeof fetch = fetch,
+  maxPages = PLANNER_SEARCH_MAX_PAGES,
 ): Promise<PlannerSearchResults<T>> {
   const venues: T[] = [];
   const seen = new Set<string>();
   let pageToken: string | undefined;
 
-  for (let pageIndex = 0; pageIndex < PLANNER_SEARCH_MAX_PAGES; pageIndex += 1) {
+  const pageLimit = Math.max(1, Math.min(PLANNER_SEARCH_MAX_PAGES, Math.trunc(maxPages)));
+  for (let pageIndex = 0; pageIndex < pageLimit; pageIndex += 1) {
     if (signal.aborted) throw new Error('Planner venue search was cancelled');
     const response = await fetchImpl(endpoint, {
       method: 'POST',
@@ -73,6 +76,37 @@ export async function fetchPlannerSearchPages<T extends { id: string }>(
     }
     if (!payload.nextPageToken || seen.size >= PLANNER_SEARCH_TARGET_VENUES) break;
     pageToken = payload.nextPageToken;
+  }
+  return { venues, areaUnavailable: false };
+}
+
+/** Search distinct Planner roles in parallel, then interleave their nearest results. */
+export async function fetchPlannerSearchQueries<T extends { id: string }>(
+  endpoint: string,
+  requestBodies: ReturnType<typeof plannerSearchRequestBody>[],
+  signal: AbortSignal,
+  fetchImpl: typeof fetch = fetch,
+): Promise<PlannerSearchResults<T>> {
+  const bodies = requestBodies.slice(0, PLANNER_SEARCH_QUERY_LIMIT);
+  const resultGroups = await Promise.all(
+    bodies.map((body) => fetchPlannerSearchPages<T>(endpoint, body, signal, fetchImpl, 1)),
+  );
+  if (signal.aborted) throw new Error('Planner venue search was cancelled');
+  if (resultGroups.some((result) => result.areaUnavailable)) {
+    return { venues: [], areaUnavailable: true };
+  }
+
+  const venues: T[] = [];
+  const seen = new Set<string>();
+  const maxGroupSize = Math.max(0, ...resultGroups.map((result) => result.venues.length));
+  for (let index = 0; index < maxGroupSize && venues.length < PLANNER_SEARCH_TARGET_VENUES; index += 1) {
+    for (const result of resultGroups) {
+      const venue = result.venues[index];
+      if (!venue?.id || seen.has(venue.id)) continue;
+      seen.add(venue.id);
+      venues.push(venue);
+      if (venues.length >= PLANNER_SEARCH_TARGET_VENUES) break;
+    }
   }
   return { venues, areaUnavailable: false };
 }
