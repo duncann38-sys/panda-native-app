@@ -16,7 +16,7 @@ test('Banging cards replace closed and unavailable-travel labels with distance a
     category: 'Restaurant',
   };
 
-  assert.equal(bangingCardTravelLabel(venue), '1.4 km');
+  assert.equal(bangingCardTravelLabel(venue), 'Approx. 1.4 km');
   assert.equal(bangingCardCuisineLabel(venue), 'Italian Restaurant');
   assert.match(card, /activitySurface === 'banging'[\s\S]{0,120}bangingPreviewDetails/);
   assert.match(card, /activitySurface === 'banging'[\s\S]{0,180}bangingCardCuisineLabel\(venue\)/);
@@ -50,4 +50,16 @@ test('Banging card metadata never presents the unavailable travel placeholder', 
 
   assert.equal(bangingCardTravelLabel(venue), '');
   assert.equal(bangingCardCuisineLabel(venue), 'Cocktail Bar');
+});
+
+test('Banging cards do not label public-transport time as walking distance', () => {
+  const venue = {
+    walkingTime: '14 min by public transport',
+    distance: '1.2 km',
+    distanceMeters: 1200,
+    type: 'Italian Restaurant',
+    category: 'Restaurant',
+  };
+
+  assert.equal(bangingCardTravelLabel(venue), 'Approx. 1.2 km');
 });
