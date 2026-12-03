@@ -25,7 +25,7 @@ import type { Venue } from '@/data/venues';
 import { useColors } from '@/hooks/useColors';
 import { restorePlannerSnapshot } from '@/utils/planner-snapshot';
 import { createPlannerProfileLoader, hasVerifiedPlannerFacts, retainPlannerSelection, verifyPlannerCandidates, type PlannerSelection } from '@/utils/planner-candidates';
-import { comparePlannerVenues, plannerLiveSearchQuery, plannerLocationQuery, plannerVenueIsOpen, plannerVenueMatchesArea, plannerVenueMatchesStop, plannerVenueWithinBudget } from '@/utils/planner-rules';
+import { comparePlannerVenues, filterPlannerCandidatesByPrice, plannerLiveSearchQuery, plannerLocationQuery, plannerVenueIsOpen, plannerVenueMatchesArea, plannerVenueMatchesStop, plannerVenueWithinBudget } from '@/utils/planner-rules';
 import { fetchPlannerSearchPages, plannerSearchRequestBody } from '@/utils/planner-live-search';
 import { buildPlannerUberLink } from '@/utils/planner-uber-link';
 
@@ -232,7 +232,7 @@ function getPlan(
 }
 
 function walkBetween(first: Venue, second: Venue) {
-  return first.id !== second.id ? 'View route for walking time' : '';
+  return first.id !== second.id ? 'Check route to the next stop' : '';
 }
 
 export function PandaPlannerSheet({
@@ -280,6 +280,7 @@ export function PandaPlannerSheet({
   const [remoteCandidates, setRemoteCandidates] = useState<Venue[] | null>(null);
   const [remoteLocation, setRemoteLocation] = useState('');
   const [remoteMode, setRemoteMode] = useState<PlannerMode | null>(null);
+  const [remotePrice, setRemotePrice] = useState<string | null>(null);
   const [remoteSearchState, setRemoteSearchState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const [remoteAreaUnavailable, setRemoteAreaUnavailable] = useState(false);
   const stableSelection = useRef<PlannerSelection | null>(null);
@@ -311,12 +312,12 @@ export function PandaPlannerSheet({
   // Price, shuffle and day/night choices only reselect from the same returned
   // candidate set. They must not restart an identical area search.
   const remotePlan = useMemo(
-    () => remoteCandidates && remoteMode === mode
+    () => remoteCandidates && remoteMode === mode && remotePrice === price
       ? getPlan(mode, price, 'Current location', shuffle, remoteCandidates)
       : null,
-    [mode, price, remoteCandidates, remoteLocation, remoteMode, shuffle],
+    [mode, price, remoteCandidates, remoteLocation, remoteMode, remotePrice, shuffle],
   );
-  const proposedSlots = remotePlan && remoteLocation === locationQuery && remoteMode === mode
+  const proposedSlots = remotePlan && remoteLocation === locationQuery && remoteMode === mode && remotePrice === price
     ? remotePlan
     : needsNearbyDetails
       ? config.stops.map(() => null)
@@ -358,6 +359,7 @@ export function PandaPlannerSheet({
         setRemoteCandidates(null);
         setRemoteLocation('');
         setRemoteMode(null);
+        setRemotePrice(null);
         setRemoteSearchState('idle');
       }
       return undefined;
@@ -366,7 +368,7 @@ export function PandaPlannerSheet({
       setRemoteSearchState('error');
       return undefined;
     }
-    if (remoteCandidates && remoteLocation === locationQuery && remoteMode === mode) return undefined;
+    if (remoteCandidates && remoteLocation === locationQuery && remoteMode === mode && remotePrice === price) return undefined;
 
     let active = true;
     const controller = new AbortController();
@@ -374,6 +376,7 @@ export function PandaPlannerSheet({
     setRemoteCandidates(null);
     setRemoteLocation(locationQuery);
     setRemoteMode(mode);
+    setRemotePrice(price);
     setRemoteAreaUnavailable(false);
     setRemoteSearchState('loading');
     const timer = setTimeout(() => {
@@ -403,8 +406,9 @@ export function PandaPlannerSheet({
           const areaCandidates = candidates
             .map((candidate) => venueFromSearchResult(candidate))
             .filter((venue) => !locationQuery || plannerVenueMatchesArea(venue, locationQuery));
+          const priceCandidates = filterPlannerCandidatesByPrice(areaCandidates, price);
           const verified = await verifyPlannerCandidates(
-            areaCandidates,
+            priceCandidates,
             loadPlannerProfile,
             controller.signal,
           );
@@ -412,6 +416,7 @@ export function PandaPlannerSheet({
           setRemoteCandidates(verified);
           setRemoteLocation(locationQuery);
           setRemoteMode(mode);
+          setRemotePrice(price);
           setRemoteAreaUnavailable(false);
           setRemoteSearchState('ready');
         })
@@ -420,6 +425,7 @@ export function PandaPlannerSheet({
           setRemoteCandidates(null);
           setRemoteLocation('');
           setRemoteMode(null);
+          setRemotePrice(null);
           setRemoteAreaUnavailable(false);
           setRemoteSearchState('error');
         })
@@ -432,7 +438,7 @@ export function PandaPlannerSheet({
       clearTimeout(deadline);
       controller.abort();
     };
-  }, [locationQuery, mode, open, needsNearbyDetails, restoredPlan, gpsLatitude, gpsLongitude]);
+  }, [locationQuery, mode, open, needsNearbyDetails, restoredPlan, gpsLatitude, gpsLongitude, price]);
 
   useLayoutEffect(() => {
     if (!openRequest) return;
@@ -750,7 +756,7 @@ export function PandaPlannerSheet({
                     <View style={styles.connector}>
                       <View style={[styles.connectorLine, { backgroundColor: colors.goldLine }]} />
                       <Text style={[styles.connectorText, { color: colors.foreground }]}>
-                        ↓ {walkBetween(venue, nextVenue)} to the next stop
+                        ↓ {walkBetween(venue, nextVenue)}
                       </Text>
                     </View>
                   ) : null}
