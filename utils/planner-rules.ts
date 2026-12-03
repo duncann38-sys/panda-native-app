@@ -118,6 +118,36 @@ export function plannerVenueWithinBudget(venue: Pick<Venue, 'price'>, selectedPr
   return selectedLevel > 0 && level === selectedLevel;
 }
 
+export const PLANNER_CURRENT_LOCATION_RADIUS_METERS = 2500;
+
+/** Keep current-location Planner results nearby using live venue and phone coordinates. */
+export function plannerVenueWithinCurrentLocationRadius(
+  venue: Pick<Venue, 'latitude' | 'longitude'>,
+  origin?: { latitude: number; longitude: number } | null,
+) {
+  const venueLatitudeValue = venue.latitude;
+  const venueLongitudeValue = venue.longitude;
+  if (
+    !origin
+    || !Number.isFinite(origin.latitude)
+    || !Number.isFinite(origin.longitude)
+    || typeof venueLatitudeValue !== 'number'
+    || !Number.isFinite(venueLatitudeValue)
+    || typeof venueLongitudeValue !== 'number'
+    || !Number.isFinite(venueLongitudeValue)
+  ) return false;
+
+  const radians = (degrees: number) => degrees * (Math.PI / 180);
+  const latitudeDelta = radians(venueLatitudeValue - origin.latitude);
+  const longitudeDelta = radians(venueLongitudeValue - origin.longitude);
+  const originLatitude = radians(origin.latitude);
+  const venueLatitude = radians(venueLatitudeValue);
+  const haversine = Math.sin(latitudeDelta / 2) ** 2
+    + Math.cos(originLatitude) * Math.cos(venueLatitude) * Math.sin(longitudeDelta / 2) ** 2;
+  const distanceMeters = 6_371_000 * 2 * Math.atan2(Math.sqrt(haversine), Math.sqrt(1 - haversine));
+  return distanceMeters <= PLANNER_CURRENT_LOCATION_RADIUS_METERS;
+}
+
 /** Apply the exact selected tier before Planner trims the candidate pool. */
 export function filterPlannerCandidatesByPrice<T extends Pick<Venue, 'price'>>(
   venues: T[],
