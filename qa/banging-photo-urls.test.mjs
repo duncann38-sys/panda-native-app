@@ -32,7 +32,7 @@ test('expired photo references fall back without duplicate image requests', () =
   );
 });
 
-test('card previews cache only in memory and prefetch adjacent photos when enabled', () => {
+test('card previews use memory cache and prefetch adjacent photos when enabled', () => {
   const card = readFileSync(new URL('../components/VenueCard.tsx', import.meta.url), 'utf8');
   const photo = readFileSync(new URL('../components/VenuePhoto.tsx', import.meta.url), 'utf8');
   const carousel = readFileSync(new URL('../components/VenuePhotoCarousel.tsx', import.meta.url), 'utf8');
@@ -41,7 +41,7 @@ test('card previews cache only in memory and prefetch adjacent photos when enabl
   assert.match(photo, /safeVenuePhotoRequestLimit\(venue\)/);
   assert.match(photo, /getBangingPhotoFallbackUris\(PANDA_PRODUCTION_API, venue\.id/);
   assert.match(photo, /<VenuePhotoCarousel/);
-  assert.match(carousel, /cachePolicy=\{prefetchAdjacentPhotos \? 'memory' : 'none'\}/);
+  assert.match(carousel, /cachePolicy="memory"/);
   assert.match(carousel, /Image\.prefetch\(uri, 'memory'\)/);
   assert.match(carousel, /prefetchAdjacentPhotos = false/);
   assert.match(card, /prefetchAdjacentPhotos=\{Boolean\(activitySurface\)\}/);
@@ -107,7 +107,7 @@ test('Banging snap keeps card photos attached without applying press scale', () 
   assert.match(drawer, /removeClippedSubviews=\{false\}/);
   assert.match(card, /pressed && !compactPreview && styles\.pressed/);
   assert.match(carousel, /source=\{\{ uri \}\}/);
-  assert.match(carousel, /recyclingKey=\{`\$\{venueName\}-\$\{photoIndex\}`\}/);
+  assert.match(carousel, /recyclingKey=\{`\$\{venueName\}-\$\{index\}`\}/);
 });
 
 
@@ -120,11 +120,13 @@ test('AI and detail viewer photos use high resolution without disk caching', () 
   assert.match(detail, /const dimension = contentFit === 'contain' \? 1600 : 1200/);
   assert.match(detail, /photoUriAtSize\(sourceUri, dimension\)/);
   assert.match(detail, /cachePolicy="none"/);
-  assert.match(gallery, /photoUriAtSize\(sourceUri, 1200\)/);
+  assert.match(gallery, /photoUriAtSize\(photo\.uri, 1200\)/);
+  assert.match(gallery, /photoUriAtSize\(photo\.uri, 400\)/);
   assert.match(gallery, /cachePolicy="memory"/);
   assert.match(gallery, /Image\.prefetch\(uri, 'memory'\)/);
-  assert.match(gallery, /backgroundColor: visible \? colors\.photoViewerBackground : colors\.green950/);
-  assert.match(gallery, /transitionState\.photoIndexes\.map/);
+  assert.match(gallery, /backgroundColor: expanded \? colors\.photoViewerBackground : colors\.green950/);
+  assert.match(gallery, /pagingEnabled/);
+  assert.doesNotMatch(gallery, /expandProgress|withTiming|interpolate/);
   assert.match(gallery, /Photo by \$\{credit\}/);
   assert.doesNotMatch(gallery, /requestedPhotoUris|cachePolicy="disk"|memory-disk/);
   assert.doesNotMatch(gallery, /blurRadius/);

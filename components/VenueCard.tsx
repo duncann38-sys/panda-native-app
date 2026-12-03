@@ -8,6 +8,7 @@ import { VenuePhoto } from '@/components/VenuePhoto';
 import { ReserveButton } from '@/components/ReserveButton';
 import { NonHospitalityCard } from '@/components/NonHospitalityCard';
 import { isNonHospitalityVenue } from '@/utils/non-hospitality-actions';
+import { bangingCardCuisineLabel, bangingCardTravelLabel } from '@/utils/banging-card-metadata';
 import { venueCardPalette } from '@/constants/venue-card-design';
 import { VENUE_PREVIEW_CARD_HEIGHT, VENUE_PREVIEW_PHOTO_HEIGHT } from '@/constants/venue-preview-layout';
 
@@ -45,6 +46,9 @@ export function VenueCard({
     : null;
   const premiumBanging = editorial && !!venue.premium;
   const previewRating = Number.parseFloat(venue.rating);
+  const bangingPreviewDetails = activitySurface === 'banging'
+    ? [bangingCardTravelLabel(venue), bangingCardCuisineLabel(venue)].filter(Boolean).join(' · ')
+    : '';
 
   return (
     <Pressable
@@ -78,7 +82,7 @@ export function VenueCard({
           placeholderMode={compactPreview ? 'clean' : 'initial'}
           photoVisibilitySurface={activitySurface}
           prefetchAdjacentPhotos={Boolean(activitySurface)}
-          showPagination={activitySurface !== 'banging'}
+          showPagination={activitySurface !== 'banging' && !venue.banging}
           preferDirectPhotoNames={editorial && venue.banging && !venue.promoted && !venue.premium}
         />
         {editorial && !compactPreview ? (
@@ -173,17 +177,23 @@ export function VenueCard({
                 ellipsizeMode="tail"
                 style={[
                   styles.previewStatus,
-                  { color: premiumBanging
-                    ? colors.mint300
-                    : venue.source === 'openstreetmap' || venue.cached
-                      ? colors.mutedForeground
-                      : venue.openNow ? colors.openForeground : colors.closedForeground },
+                  { color: activitySurface === 'banging'
+                    ? premiumBanging ? colors.mint300 : colors.mutedForeground
+                    : premiumBanging
+                      ? colors.mint300
+                      : venue.source === 'openstreetmap' || venue.cached
+                        ? colors.mutedForeground
+                        : venue.openNow ? colors.openForeground : colors.closedForeground },
                 ]}
               >
-                {venue.source === 'openstreetmap'
-                  ? 'Hours unverified'
-                  : venue.cached ? 'Hours unverified' : venue.openNow ? 'Open' : 'Closed'}
-                {(venue.walkingTime || venue.distance) ? ` • ${venue.walkingTime || venue.distance}` : ''}
+                {activitySurface === 'banging'
+                  ? bangingPreviewDetails || bangingCardCuisineLabel(venue)
+                  : venue.source === 'openstreetmap'
+                    ? 'Hours unverified'
+                    : venue.cached ? 'Hours unverified' : venue.openNow ? 'Open' : 'Closed'}
+                {activitySurface !== 'banging' && (venue.walkingTime || venue.distance)
+                  ? ` • ${venue.walkingTime || venue.distance}`
+                  : ''}
               </Text>
             </View>
             <ReserveButton
