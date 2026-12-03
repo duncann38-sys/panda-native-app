@@ -56,9 +56,9 @@ test('simple list keeps its tap/save controls; full card keeps clock, gallery an
 test('Planner uses a live Google Places query for typed areas and current-location gaps',async()=>{
   const planner = await readFile(new URL('../components/PandaPlannerSheet.tsx',import.meta.url),'utf8');
   assert.match(planner,/const needsNearbyDetails = !restoredPlan/);
-  assert.match(planner,/plannerLiveSearchQuery\(mode, locationQuery, morningOption\)/);
+  assert.match(planner,/plannerLiveSearchQueries\(mode, locationQuery, morningOption, price\)/);
   assert.match(planner,/plannerSearchRequestBody/);
-  assert.match(planner,/fetchPlannerSearchPages/);
+  assert.match(planner,/fetchPlannerSearchQueries/);
   assert.match(planner,/plannerVenueMatchesArea/);
   assert.match(planner,/Searching live Google Places/);
   assert.match(planner,/Live Google Places results/);
