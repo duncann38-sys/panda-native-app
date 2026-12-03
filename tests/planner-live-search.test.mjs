@@ -118,6 +118,11 @@ test('price changes refresh the pool and exact-tier filtering precedes verificat
   );
 });
 
+test('Planner shows descending price buttons and migrates the retired four-pound choice', () => {
+  assert.match(plannerSource, /const PRICE_OPTIONS = \['£££', '££', '£'\]/);
+  assert.match(plannerSource, /if \(value === '££££'\) return '£££'/);
+});
+
 test('Morning exposes the automatic On the go and Proper brekkie choices', () => {
   assert.match(plannerSource, /testID=\{`planner-morning-\$\{option\.value\}`\}/);
   assert.match(plannerSource, /setMorningOption\(getDefaultPlannerMorningOption\(\)\)/);
