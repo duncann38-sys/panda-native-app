@@ -1557,6 +1557,18 @@ export default function DiscoverScreen() {
         initialPlanIds={typeof plannerIds === 'string' ? plannerIds : undefined}
         initialPlanVenues={typeof plannerVenues === 'string' ? plannerVenues : undefined}
         initialPrice={plannerPrice}
+        onOpenMap={(plan, mode: PlannerMode, context) =>
+          router.push({
+            pathname: '/map',
+            params: {
+              plannerIds: plan.map((venue) => venue.id).join(','),
+              plannerMode: mode,
+              plannerVenues: JSON.stringify(plan),
+              plannerLocation: context.location,
+              plannerPrice: context.price,
+            },
+          })
+        }
         onOpenDirections={(venue, context) => {
           recordVenueActivity('directions_click', venue);
           return venue.source === 'openstreetmap'
