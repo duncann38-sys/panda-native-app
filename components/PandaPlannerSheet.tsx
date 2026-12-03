@@ -2,7 +2,9 @@ import { Feather, Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
+  Alert,
   Keyboard,
+  Linking,
   Modal,
   Pressable,
   ScrollView,
@@ -25,6 +27,7 @@ import { restorePlannerSnapshot } from '@/utils/planner-snapshot';
 import { createPlannerProfileLoader, hasVerifiedPlannerFacts, retainPlannerSelection, verifyPlannerCandidates, type PlannerSelection } from '@/utils/planner-candidates';
 import { comparePlannerVenues, plannerLiveSearchQuery, plannerLocationQuery, plannerVenueIsOpen, plannerVenueMatchesArea, plannerVenueMatchesStop, plannerVenueWithinBudget } from '@/utils/planner-rules';
 import { fetchPlannerSearchPages, plannerSearchRequestBody } from '@/utils/planner-live-search';
+import { buildPlannerUberLink } from '@/utils/planner-uber-link';
 
 const loadPlannerProfile = createPlannerProfileLoader(PANDA_DISCOVERY_API);
 
@@ -238,7 +241,6 @@ export function PandaPlannerSheet({
   initialPlanIds,
   initialPlanVenues,
   initialPrice,
-  onOpenMap,
   onOpenDirections,
   onOpenVenue,
   openRequest,
@@ -248,11 +250,6 @@ export function PandaPlannerSheet({
   initialPlanIds?: string;
   initialPlanVenues?: string;
   initialPrice?: string;
-  onOpenMap: (
-    plan: Venue[],
-    mode: PlannerMode,
-    context: { price: string; location: string },
-  ) => void;
   onOpenDirections: (
     venue: Venue,
     context: { plan: Venue[]; mode: PlannerMode; price: string; location: string },
@@ -325,6 +322,21 @@ export function PandaPlannerSheet({
     stableSelection.current = open ? selection : null;
   }, [open, selection]);
   const plan = planSlots.filter((venue): venue is Venue => Boolean(venue));
+  const openFirstStopInUber = async () => {
+    const firstStop = planSlots[0];
+    if (!firstStop) return;
+    const url = buildPlannerUberLink(firstStop, coordinates);
+    if (!url) {
+      Alert.alert('Uber destination unavailable', 'This first stop does not have a usable address yet.');
+      return;
+    }
+    try {
+      await Linking.openURL(url);
+      setOpen(false);
+    } catch {
+      Alert.alert('Could not open Uber', 'Check your connection or open Uber and try again.');
+    }
+  };
   const displayedLocation = locationQuery
     ? locationQuery.replace(/\b\w/g, (letter) => letter.toUpperCase())
     : 'Current location';
@@ -752,17 +764,15 @@ export function PandaPlannerSheet({
                 <Text style={[styles.shuffleText, { color: colors.honeyInk }]}>Panda Shuffle</Text>
               </Pressable>
               <Pressable
-                accessibilityLabel="View planner route on map"
+                accessibilityLabel={planSlots[0] ? `Get an Uber from your location to ${planSlots[0].name}` : 'Uber to the first Planner stop'}
+                accessibilityHint="Opens Uber with the first venue as your destination."
                 accessibilityRole="button"
-                disabled={!plan.length}
-                onPress={() => {
-                  setOpen(false);
-                  onOpenMap(plan, mode, { price, location });
-                }}
-                style={[styles.mapButton, { backgroundColor: colors.green800 }, !plan.length && styles.disabledButton]}
+                disabled={!planSlots[0]}
+                onPress={() => void openFirstStopInUber()}
+                style={[styles.uberButton, { backgroundColor: colors.green800 }, !planSlots[0] && styles.disabledButton]}
               >
-                <Ionicons name="map-outline" size={18} color={colors.primaryForeground} />
-                <Text style={[styles.mapText, { color: colors.primaryForeground }]}>View route</Text>
+                <MaterialCommunityIcons name="taxi" size={19} color={colors.primaryForeground} />
+                <Text style={[styles.uberText, { color: colors.primaryForeground }]}>Uber</Text>
               </Pressable>
             </View>
           </View>
@@ -878,8 +888,8 @@ const styles = StyleSheet.create({
   actions: { flexDirection: 'row', gap: 9, paddingTop: 9 },
   shuffleButton: { alignItems: 'center', borderRadius: 14, flex: 1.1, flexDirection: 'row', gap: 7, justifyContent: 'center', minHeight: 48 },
   shuffleText: { fontFamily: 'Inter_700Bold', fontSize: 12 },
-  mapButton: { alignItems: 'center', borderRadius: 14, flex: 1, flexDirection: 'row', gap: 7, justifyContent: 'center', minHeight: 48 },
-  mapText: { fontFamily: 'Inter_700Bold', fontSize: 12 },
+  uberButton: { alignItems: 'center', borderRadius: 14, flex: 1, flexDirection: 'row', gap: 7, justifyContent: 'center', minHeight: 48 },
+  uberText: { fontFamily: 'Inter_700Bold', fontSize: 12 },
   disabledButton: { opacity: 0.45 },
   pressed: { opacity: 0.8, transform: [{ scale: 0.96 }] },
 });
