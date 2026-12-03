@@ -47,11 +47,11 @@ test('every card uses the current photo service and avoids stale image caching',
   assert.doesNotMatch(photo, /PANDA_PARTNER_ACTIVITY_API/);
 });
 
-test('compact cards use 400px photos and the detail hero uses live photo names directly', () => {
+test('venue cards use 400px photos and the detail hero uses live photo names directly', () => {
   const card = readFileSync(new URL('../components/VenueCard.tsx', import.meta.url), 'utf8');
   const photo = readFileSync(new URL('../components/VenuePhoto.tsx', import.meta.url), 'utf8');
   const detail = readFileSync(new URL('../app/venue/[id].tsx', import.meta.url), 'utf8');
-  assert.match(card, /maxDimension=\{compact \? 400 : 900\}/);
+  assert.match(card, /maxDimension=\{400\}/);
   assert.match(photo, /venuePhotosFor\(venue \?\? venueId, preferDirectPhotoNames, maxDimension\)/);
   assert.match(detail, /venuePhotosFor\(venue, true, 1200\)/);
 });

@@ -2,6 +2,7 @@ import { Image } from 'expo-image';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useColors } from '@/hooks/useColors';
 import type { VenuePhotoItem } from './VenuePhoto';
 import {
   completeGalleryPhotoLoad,
@@ -47,8 +48,8 @@ function PhotoLayer({
   const animatedStyle = useAnimatedStyle(() => ({ opacity: opacity.value }));
 
   useEffect(() => {
-    opacity.value = withTiming(visible ? 1 : 0, { duration: 170 });
-  }, [opacity, visible]);
+    opacity.value = withTiming(visible ? 1 : 0, { duration: visible ? transition : 0 });
+  }, [opacity, transition, visible]);
 
   return (
     <Animated.View
@@ -60,7 +61,7 @@ function PhotoLayer({
         cachePolicy="none"
         priority="high"
         contentFit="cover"
-        transition={visible ? transition : 0}
+        transition={0}
         recyclingKey={`${venueName}-${photoIndex}`}
         accessibilityLabel={`${venueName} photo ${photoIndex + 1} of ${photoCount}`}
         onLoad={onLoad}
@@ -87,6 +88,7 @@ export function VenuePhotoCarousel({
   transition?: number;
 }) {
   const photoSignature = useMemo(() => photos.map(photo => photo.uri).join('|'), [photos]);
+  const colors = useColors();
   const [transitionState, setTransitionState] = useState(() =>
     createGalleryTransition(photos.length ? 0 : null));
   const transitionRef = useRef(transitionState);
@@ -294,11 +296,34 @@ export function VenuePhotoCarousel({
       ) : null}
       {photos.length > 1 && selectedIndex !== null ? (
         <View
-          pointerEvents="none"
           accessibilityLabel={`Photo ${selectedIndex + 1} of ${photos.length}`}
-          style={styles.counter}
+          style={[styles.pagination, { backgroundColor: colors.photoOverlay }]}
         >
-          <Text style={styles.counterText}>{selectedIndex + 1}/{photos.length}</Text>
+          {photos.map((_, index) => (
+            <Pressable
+              key={`photo-dot-${index}`}
+              testID={`venue-photo-dot-${venueId}-${index}`}
+              accessibilityRole="button"
+              accessibilityLabel={`Show photo ${index + 1} of ${photos.length}`}
+              accessibilityState={{ selected: index === selectedIndex }}
+              onPress={event => {
+                event.stopPropagation();
+                movePhoto(index);
+              }}
+              style={styles.dotTarget}
+            >
+              <View
+                style={[
+                  styles.dot,
+                  index === selectedIndex && styles.activeDot,
+                  {
+                    backgroundColor: colors.primaryForeground,
+                    opacity: index === selectedIndex ? 1 : 0.56,
+                  },
+                ]}
+              />
+            </Pressable>
+          ))}
         </View>
       ) : null}
     </View>
@@ -324,18 +349,29 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
     paddingVertical: 4,
   },
-  counter: {
-    position: 'absolute',
-    right: 5,
+  pagination: {
+    alignItems: 'center',
+    alignSelf: 'center',
+    borderRadius: 999,
     bottom: 5,
-    backgroundColor: '#0009',
-    borderRadius: 8,
-    paddingHorizontal: 5,
-    paddingVertical: 2,
+    flexDirection: 'row',
+    gap: 1,
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+    position: 'absolute',
   },
-  counterText: {
-    color: '#fff',
-    fontSize: 10,
-    fontWeight: '600',
+  dotTarget: {
+    alignItems: 'center',
+    height: 22,
+    justifyContent: 'center',
+    width: 14,
+  },
+  dot: {
+    borderRadius: 99,
+    height: 4,
+    width: 4,
+  },
+  activeDot: {
+    width: 10,
   },
 });
