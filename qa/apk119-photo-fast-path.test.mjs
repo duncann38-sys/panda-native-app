@@ -28,8 +28,8 @@ test('photo references are not persisted and image bytes remain uncached', () =>
   assert.ok(photo.includes('transition={preferDirectPhotoNames ? 0 : transition}'));
 });
 
-test('compact Banging cards use a 400px image and matching placeholder', () => {
-  assert.ok(card.includes('maxDimension={compact ? 400 : 900}'));
+test('venue cards use a 400px image and matching placeholder', () => {
+  assert.ok(card.includes('maxDimension={400}'));
   assert.ok(card.includes('photoBackgroundColor={editorial ? colors.green900 : colors.secondary}'));
   assert.ok(photo.includes('const photoBackground = photoBackgroundColor ?? colors.card'));
 });
