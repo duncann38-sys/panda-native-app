@@ -53,14 +53,16 @@ test('simple list keeps its tap/save controls; full card keeps clock, gallery an
   assert.match(card,/const travelDistanceLabel = \[venue\.distance, venue\.walkingTime\]/);
   assert.doesNotMatch(card,/\$\{venue\.distance\}\s*·\s*\$\{venue\.walkingTime\}/);
 });
-test('Planner uses a live Google Places query for typed areas and current-location gaps',async()=>{
+test('Planner reuses Discovery results and supplements only missing stops',async()=>{
   const planner = await readFile(new URL('../components/PandaPlannerSheet.tsx',import.meta.url),'utf8');
-  assert.match(planner,/const needsNearbyDetails = !restoredPlan/);
-  assert.match(planner,/plannerLiveSearchQuery\(mode, locationQuery, morningOption\)/);
+  assert.match(planner,/plannerCandidateFactsFromDiscovery/);
+  assert.match(planner,/const needsSupplementalSearch = !restoredPlan/);
+  assert.match(planner,/plannerLiveSearchQueries\(mode, locationQuery, morningOption, price\)/);
+  assert.match(planner,/mergePlannerVenueSources\(locationQuery \? \[\] : liveVenues, remoteCandidates\)/);
   assert.match(planner,/plannerSearchRequestBody/);
-  assert.match(planner,/fetchPlannerSearchPages/);
+  assert.match(planner,/fetchPlannerSearchQueries/);
   assert.match(planner,/plannerVenueMatchesArea/);
-  assert.match(planner,/Searching live Google Places/);
+  assert.match(planner,/Checking Discovery and nearby places/);
   assert.match(planner,/Live Google Places results/);
   assert.doesNotMatch(planner,/discoveryMode: 'indexed-feed'/);
   assert.match(planner,/plannerVenueOpenForSlot\(candidate, mode, stop\.label, morningOption\)/);

@@ -16,6 +16,7 @@ export type Venue = {
   distanceMeters: number;
   description: string;
   hours: string;
+  openingHours?: string[];
   feature: string;
   fullAddress: string;
   latitude?: number;

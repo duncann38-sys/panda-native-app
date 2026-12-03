@@ -9,6 +9,7 @@ export type PlannerSchedule = {
   openNow?: boolean | null;
   regularOpeningPeriods?: PlannerOpeningPeriod[] | null;
   currentOpeningPeriods?: PlannerOpeningPeriod[] | null;
+  openingHours?: string[] | null;
   utcOffsetMinutes?: number | null;
 };
 
@@ -16,6 +17,59 @@ type PlannerSlotTime = { day: number; minute: number; dayOffset: number };
 
 const MINUTES_PER_DAY = 24 * 60;
 const MINUTES_PER_WEEK = 7 * MINUTES_PER_DAY;
+const WEEKDAY_INDEX: Record<string, number> = {
+  sun: 0, sunday: 0,
+  mon: 1, monday: 1,
+  tue: 2, tues: 2, tuesday: 2,
+  wed: 3, wednesday: 3,
+  thu: 4, thur: 4, thurs: 4, thursday: 4,
+  fri: 5, friday: 5,
+  sat: 6, saturday: 6,
+};
+
+function parseOpeningTime(hourValue: string, minuteValue: string | undefined, meridiem: string | undefined) {
+  const hour = Number(hourValue);
+  const minute = Number(minuteValue || 0);
+  if (!Number.isInteger(hour) || !Number.isInteger(minute) || minute > 59) return null;
+  if (meridiem) {
+    if (hour < 1 || hour > 12) return null;
+    return ((hour % 12) + (meridiem.toLowerCase() === 'pm' ? 12 : 0)) * 60 + minute;
+  }
+  if (hour < 0 || hour > 24 || (hour === 24 && minute !== 0)) return null;
+  return hour * 60 + minute;
+}
+
+/** Convert Discovery's formatted Google weekday hours into the same schedule format as Planner search. */
+export function plannerOpeningPeriodsFromText(openingHours: string[] = []): PlannerOpeningPeriod[] {
+  const periods: PlannerOpeningPeriod[] = [];
+  for (const line of openingHours) {
+    const dayMatch = line.match(/^\s*([a-z]+)\s*:\s*(.*?)\s*$/i);
+    if (!dayMatch) continue;
+    const day = WEEKDAY_INDEX[dayMatch[1].toLowerCase()];
+    if (day === undefined || /\bclosed\b/i.test(dayMatch[2])) continue;
+    if (/open\s+24\s+hours/i.test(dayMatch[2])) {
+      periods.push({ open: { day, hour: 0, minute: 0 }, close: { day, hour: 24, minute: 0 } });
+      continue;
+    }
+    const ranges = [...dayMatch[2].matchAll(/(\d{1,2})(?::(\d{2}))?\s*(AM|PM)?\s*(?:-|–|—|to)\s*(\d{1,2})(?::(\d{2}))?\s*(AM|PM)?/gi)];
+    for (const range of ranges) {
+      const openMinute = parseOpeningTime(range[1], range[2], range[3]);
+      const closeMinute = parseOpeningTime(range[4], range[5], range[6]);
+      if (openMinute === null || closeMinute === null) continue;
+      const closeDayOffset = closeMinute <= openMinute ? 1 : Math.floor(closeMinute / MINUTES_PER_DAY);
+      const normalizedCloseMinute = closeMinute % MINUTES_PER_DAY;
+      periods.push({
+        open: { day, hour: Math.floor(openMinute / 60), minute: openMinute % 60 },
+        close: {
+          day: (day + closeDayOffset) % 7,
+          hour: Math.floor(normalizedCloseMinute / 60),
+          minute: normalizedCloseMinute % 60,
+        },
+      });
+    }
+  }
+  return periods;
+}
 
 function slotTime(
   mode: PlannerRuleMode,
@@ -44,6 +98,7 @@ function slotTime(
     return [
       { day: (today + planDayOffset) % 7, minute, dayOffset: planDayOffset },
       { day: (today + planDayOffset + 1) % 7, minute: 30, dayOffset: planDayOffset + 1 },
+      { day: (today + planDayOffset + 1) % 7, minute: 2 * 60 + 59, dayOffset: planDayOffset + 1 },
     ];
   }
   const dayOffset = planDayOffset + Math.floor(minute / MINUTES_PER_DAY);
@@ -97,10 +152,13 @@ export function plannerVenueOpenForSlot(
     : -now.getTimezoneOffset();
   const targets = slotTime(mode, label, now, offsetMinutes);
   if (!targets) return false;
+  const regularOpeningPeriods = schedule.regularOpeningPeriods?.length
+    ? schedule.regularOpeningPeriods
+    : plannerOpeningPeriodsFromText(schedule.openingHours ?? []);
   return targets.every((target) => {
     const periods = target.dayOffset === 0 && schedule.currentOpeningPeriods?.length
       ? schedule.currentOpeningPeriods
-      : schedule.regularOpeningPeriods;
+      : regularOpeningPeriods;
     return Array.isArray(periods) && periods.length > 0
       && isOpenAt(periods, target.day, target.minute);
   });
@@ -115,7 +173,7 @@ export function plannerSlotTimeLabel(
   const times: Record<PlannerRuleMode, Record<string, string>> = {
     morning: {},
     lunch: { Lunch: '1:00 PM', Drinks: '1:30 PM' },
-    night: { Dinner: '7:30 PM', Drinks: '9:30 PM', 'Late night': '10:30 PM and 12:30 AM' },
+    night: { Dinner: '7:30 PM', Drinks: '9:30 PM', 'Late night': '10:30 PM, 12:30 AM and open until 3:00 AM' },
   };
   return times[mode][label] || 'Planned opening time';
 }

@@ -9,7 +9,7 @@ const built = await build({
   format: 'esm',
   write: false,
 });
-const { plannerSlotTimeLabel, plannerVenueOpenForSlot } = await import(
+const { plannerOpeningPeriodsFromText, plannerSlotTimeLabel, plannerVenueOpenForSlot } = await import(
   `data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString('base64')}`
 );
 
@@ -33,8 +33,14 @@ test('Lunch and post-lunch drinks are checked at their planned hours', () => {
   assert.equal(plannerSlotTimeLabel('lunch', 'Drinks'), '1:30 PM');
 });
 
-test('Late-night venues must still be open after midnight', () => {
-  const throughLateHours = {
+test('Late-night venues must remain open through 3 AM', () => {
+  const openUntilThree = {
+    utcOffsetMinutes: 0,
+    regularOpeningPeriods: [
+      { open: { day: 1, hour: 22, minute: 0 }, close: { day: 2, hour: 3, minute: 0 } },
+    ],
+  };
+  const closesAtTwo = {
     utcOffsetMinutes: 0,
     regularOpeningPeriods: [
       { open: { day: 1, hour: 22, minute: 0 }, close: { day: 2, hour: 2, minute: 0 } },
@@ -46,9 +52,32 @@ test('Late-night venues must still be open after midnight', () => {
       { open: { day: 1, hour: 22, minute: 0 }, close: { day: 1, hour: 23, minute: 45 } },
     ],
   };
-  assert.equal(plannerVenueOpenForSlot(throughLateHours, 'night', 'Late night', 'on-the-go', monday), true);
+  assert.equal(plannerVenueOpenForSlot(openUntilThree, 'night', 'Late night', 'on-the-go', monday), true);
+  assert.equal(plannerVenueOpenForSlot(closesAtTwo, 'night', 'Late night', 'on-the-go', monday), false);
   assert.equal(plannerVenueOpenForSlot(closesBeforeMidnight, 'night', 'Late night', 'on-the-go', monday), false);
-  assert.equal(plannerSlotTimeLabel('night', 'Late night'), '10:30 PM and 12:30 AM');
+  assert.equal(plannerSlotTimeLabel('night', 'Late night'), '10:30 PM, 12:30 AM and open until 3:00 AM');
+});
+
+test('Discovery weekday hours verify Planner stops across midnight', () => {
+  const hours = ['Monday: 10:00 PM – 3:00 AM', 'Tuesday: Closed'];
+  const periods = plannerOpeningPeriodsFromText(hours);
+  assert.equal(periods.length, 1);
+  assert.equal(periods[0].open.day, 1);
+  assert.equal(periods[0].close.day, 2);
+  assert.equal(
+    plannerVenueOpenForSlot({ openingHours: hours }, 'night', 'Late night', 'on-the-go', monday),
+    true,
+  );
+  assert.equal(
+    plannerVenueOpenForSlot(
+      { openingHours: ['Monday: 10:00 PM – 2:00 AM', 'Tuesday: Closed'] },
+      'night',
+      'Late night',
+      'on-the-go',
+      monday,
+    ),
+    false,
+  );
 });
 
 test('Missing opening periods fail closed for planned future-time stops', () => {

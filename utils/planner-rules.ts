@@ -28,20 +28,50 @@ export function plannerLocationQuery(location: string) {
     .trim();
 }
 
-export function plannerLiveSearchQuery(
+export function plannerLiveSearchQueries(
   mode: PlannerRuleMode,
   location: string,
   morningOption: PlannerMorningOption = 'on-the-go',
+  price = '££',
 ) {
-  const baseQuery = mode === 'morning'
+  const pricePrefix = price === '£££' ? 'luxury ' : price === '£' ? 'affordable ' : '';
+  const queries = mode === 'morning'
     ? morningOption === 'on-the-go'
-      ? 'grab and go breakfast, Pret and Starbucks, independent coffee shops, bakeries, breakfast sandwiches and food trucks'
-      : 'sit down breakfast cafes, brunch restaurants and restaurants serving breakfast'
+      ? price === '£££'
+        ? [
+            'luxury hotel coffee lounges and lobby cafes',
+            'five-star hotel cafes, patisseries and bakeries',
+            'upscale independent coffee shops',
+          ]
+        : [
+            `${pricePrefix}coffee shops and cafes`,
+            `${pricePrefix}bakeries and grab-and-go breakfast sandwiches`,
+            `${pricePrefix}Starbucks, Pret and Black Sheep Coffee`,
+          ]
+      : price === '£££'
+        ? [
+            'luxury hotel breakfast restaurants',
+            'five-star hotel breakfast and brunch',
+            'upscale sit-down breakfast cafes',
+          ]
+        : [
+            `${pricePrefix}sit-down breakfast cafes serving breakfast`,
+            `${pricePrefix}breakfast restaurants and brunch restaurants`,
+            `${pricePrefix}independent cafes serving a full breakfast`,
+          ]
     : mode === 'lunch'
-      ? 'casual lunch restaurants serving lunch, quality fast casual grab and go like Pret, walk in pubs and bars open for afternoon drinks'
-      : 'upscale dinner restaurants, cocktail bars, wine bars, hotel bars, exclusive members bars, pubs, nightclubs and late night lounges';
+      ? [
+          `${pricePrefix}restaurants serving lunch`,
+          `${pricePrefix}pubs, bars and wine bars for afternoon drinks`,
+          `${pricePrefix}cafes and restaurants serving lunch`,
+        ]
+      : [
+          `${pricePrefix}fine dining restaurants`,
+          `${pricePrefix}cocktail bars, wine bars and hotel bars`,
+          `${pricePrefix}nightclubs, swanky bars, exclusive bars and members clubs open until 3am`,
+        ];
   const area = plannerLocationQuery(location);
-  return `${baseQuery}${area ? ` in ${area}` : ''}`.slice(0, 160);
+  return queries.map((query) => `${query}${area ? ` in ${area}` : ''}`.slice(0, 160));
 }
 
 const PLANNER_AREA_TERMS: Record<string, string[]> = {
@@ -106,31 +136,37 @@ export function plannerVenueMatchesStop(
     || /\b(?:coffee|caf[eé]|bakery|bakeries)\b/.test(text);
   const isDining = venue.category === 'Restaurant' || venue.category === 'Pub'
     || /\b(?:restaurant|pub|gastropub)\b/.test(text);
-  const isBarOrPub = venue.category === 'Bar' || venue.category === 'Pub'
-    || /\b(?:bar|pub|cocktail|lounge|night ?club)\b/.test(text);
+  const venueType = `${venue.type} ${venue.feature}`.toLowerCase();
+  const explicitDrinkType = /\b(?:pub|bar|wine bar|cocktail bar|lounge|night ?club|members'? club|tavern|brewery|taproom)\b/.test(venueType);
+  const restaurantType = /\b(?:tapas|restaurant|brasserie|bistro|pizzeria|steakhouse)\b/.test(venueType);
+  const isDrinkVenue = explicitDrinkType && !restaurantType;
+  const hasSitDownBreakfastType = /\b(?:restaurant|cafe|brunch|bistro)\b/.test(venueType);
+  const quickServiceVenue = /\b(?:sandwich|meal takeaway|takeaway|fast food|fast casual|food truck|food cart|deli|bakery|coffee shop)\b/.test(text)
+    || /\b(?:pret|starbucks|black sheep coffee)\b/.test(text);
   const servesBreakfast = serviceFacts.servesBreakfast === true || serviceFacts.servesBrunch === true;
-  const quickBreakfast = /\b(?:coffee|caf[eé]|bakery|bakeries|breakfast|sandwich|food truck|food cart|meal takeaway|fast food)\b/.test(text);
+  const quickBreakfast = /\b(?:coffee|caf[eé]|bakery|bakeries|breakfast|sandwich|food truck|food cart|meal takeaway|fast food|deli)\b/.test(text);
   const lunchVenue = isDining
     || /\b(?:fast casual|sandwich|meal takeaway|food court|food truck|deli|caf[eé]|restaurant)\b/.test(text);
 
   if (mode === 'morning' && label === 'Coffee') {
-    return isCoffee && (morningOption === 'on-the-go' || servesBreakfast);
+    return (isCoffee || (morningOption === 'on-the-go' && quickBreakfast))
+      && (morningOption === 'on-the-go' || servesBreakfast);
   }
   if (mode === 'morning' && label === 'Breakfast') {
-    if (morningOption === 'proper-brekkie') return servesBreakfast && (isDining || isCoffee);
-    return tags.has('Breakfast') || tags.has('Brunch') || quickBreakfast;
+    return servesBreakfast && hasSitDownBreakfastType && !quickServiceVenue;
   }
   if (mode === 'lunch' && label === 'Lunch') {
     return serviceFacts.servesLunch !== false && lunchVenue
       && (serviceFacts.servesLunch === true || tags.has('Lunch') || isDining);
   }
   if (mode === 'lunch' && label === 'Drinks') {
-    return isBarOrPub && (tags.has('Drinks') || tags.has('Bar') || tags.has('Pubs'));
+    return isDrinkVenue;
   }
   if (mode === 'night' && label === 'Dinner') return serviceFacts.servesDinner !== false && isDining;
-  if (mode === 'night' && label === 'Drinks') return isBarOrPub && (tags.has('Drinks') || tags.has('Bar') || tags.has('Pubs'));
+  if (mode === 'night' && label === 'Drinks') return isDrinkVenue;
   if (mode === 'night' && label === 'Late night') {
-    return isBarOrPub && (tags.has('Nightlife') || tags.has('Drinks') || tags.has('Bar') || tags.has('Pubs'));
+    const nightlifeType = /\b(?:night ?club|members'? club|late[- ]?night)\b/.test(venueType);
+    return isDrinkVenue && (nightlifeType || tags.has('Nightlife') || tags.has('Drinks') || tags.has('Bar') || tags.has('Pubs'));
   }
   return false;
 }
@@ -148,17 +184,8 @@ export function plannerPriceLevel(value: unknown) {
 export function plannerVenueWithinBudget(venue: Pick<Venue, 'price'>, selectedPrice: string) {
   const level = plannerPriceLevel(venue.price);
   const selectedLevel = plannerPriceLevel(selectedPrice);
-  return selectedLevel > 0 && level === selectedLevel;
-}
-
-export const PLANNER_CURRENT_LOCATION_RADIUS_METERS = 2500;
-
-/** Keep current-location Planner results nearby using live venue and phone coordinates. */
-export function plannerVenueWithinCurrentLocationRadius(
-  venue: Pick<Venue, 'latitude' | 'longitude'>,
-  origin?: { latitude: number; longitude: number } | null,
-) {
-  return plannerDistanceMeters(origin, venue) <= PLANNER_CURRENT_LOCATION_RADIUS_METERS;
+  if (selectedLevel < 1 || selectedLevel > 3) return false;
+  return selectedLevel === 3 ? level === 3 || level === 4 : level === selectedLevel;
 }
 
 export function plannerDistanceMeters(
@@ -197,4 +224,11 @@ export function comparePlannerVenues(first: Venue, second: Venue) {
     Number(second.rating || 0) * Math.log(second.ratingCount + 10)
     - Number(first.rating || 0) * Math.log(first.ratingCount + 10);
   return ratingOrder || first.distanceMeters - second.distanceMeters;
+}
+
+/** Lists arrive nearest-first; Shuffle advances from that nearest pick. */
+export function plannerShuffleCandidate<T>(candidates: T[], offset: number): T | null {
+  if (!candidates.length) return null;
+  const normalizedOffset = Number.isFinite(offset) ? Math.max(0, Math.trunc(offset)) : 0;
+  return candidates[normalizedOffset % candidates.length] ?? null;
 }

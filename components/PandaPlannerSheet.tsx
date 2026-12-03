@@ -25,10 +25,11 @@ import type { Venue } from '@/data/venues';
 import { useColors } from '@/hooks/useColors';
 import { restorePlannerSnapshot } from '@/utils/planner-snapshot';
 import { createPlannerProfileLoader, hasVerifiedPlannerFacts, retainPlannerSelection, verifyPlannerCandidates, type PlannerSelection } from '@/utils/planner-candidates';
-import { comparePlannerVenues, filterPlannerCandidatesByPrice, getDefaultPlannerMorningOption, PLANNER_CURRENT_LOCATION_RADIUS_METERS, plannerDistanceMeters, plannerLiveSearchQuery, plannerLocationQuery, plannerVenueMatchesArea, plannerVenueMatchesStop, plannerVenueWithinBudget, plannerVenueWithinCurrentLocationRadius, type PlannerMorningOption, type PlannerServiceFacts } from '@/utils/planner-rules';
-import { fetchPlannerSearchPages, plannerSearchRequestBody } from '@/utils/planner-live-search';
+import { mergePlannerVenueSources, plannerCandidateFactsFromDiscovery, type PlannerCandidateFacts } from '@/utils/planner-discovery-pool';
+import { comparePlannerVenues, filterPlannerCandidatesByPrice, getDefaultPlannerMorningOption, plannerDistanceMeters, plannerLiveSearchQueries, plannerLocationQuery, plannerShuffleCandidate, plannerVenueMatchesArea, plannerVenueMatchesStop, plannerVenueWithinBudget, type PlannerMorningOption } from '@/utils/planner-rules';
+import { fetchPlannerSearchQueries, plannerSearchRequestBody } from '@/utils/planner-live-search';
 import { buildPlannerUberLink } from '@/utils/planner-uber-link';
-import { loadPlannerOriginWalkingRoute, plannerWalkWithinLimit } from '@/utils/planner-walking-route';
+import { loadPlannerOriginWalkingRoute, PLANNER_MAX_WALK_MINUTES, plannerWalkWithinLimit } from '@/utils/planner-walking-route';
 import { plannerSlotTimeLabel, plannerVenueOpenForSlot, type PlannerOpeningPeriod } from '@/utils/planner-schedule';
 
 const loadPlannerProfile = createPlannerProfileLoader(PANDA_DISCOVERY_API);
@@ -38,6 +39,7 @@ export type PlannerMode = 'morning' | 'lunch' | 'night';
 type PlannerStop = {
   icon: string;
   label: string;
+  displayLabel?: string;
 };
 
 export type PlannerSearchResult = {
@@ -78,7 +80,6 @@ export type PlannerSearchResult = {
   categories?: DiscoveryCategory[];
 };
 
-type PlannerCandidateFacts = PlannerServiceFacts & { openByStop: Record<string, boolean> };
 type PlannerOriginWalkStatus = 'checking' | 'reachable' | 'tooLong' | 'unavailable' | 'limitReached';
 
 function plannerOriginKey(coordinates: { latitude: number; longitude: number } | null) {
@@ -92,12 +93,12 @@ const PLAN_MODES: Record<PlannerMode, { emoji: string; title: string; stops: Pla
     emoji: '🌅',
     title: 'Plan my morning',
     greetings: [
-      'Coffee first, excellent choices next — Panda has mapped out a lovely little morning adventure.',
+      'A quick morning stop and a proper breakfast — Panda has found both nearby.',
       'Rise and shine — your easy-going morning is ready to roll. 🐼',
     ],
     stops: [
-      { icon: '☕', label: 'Coffee' },
-      { icon: '🍳', label: 'Breakfast' },
+      { icon: '☕', label: 'Coffee', displayLabel: 'On the go' },
+      { icon: '🍳', label: 'Breakfast', displayLabel: 'Proper breakfast' },
     ],
   },
   lunch: {
@@ -127,7 +128,13 @@ const PLAN_MODES: Record<PlannerMode, { emoji: string; title: string; stops: Pla
   },
 };
 
-const PRICE_OPTIONS = ['££', '£££', '££££'] as const;
+const PRICE_OPTIONS = ['£££', '££', '£'] as const;
+const PLANNER_ORIGIN_ROUTE_CHECK_LIMIT = 16;
+function normalizePlannerPrice(value?: string): (typeof PRICE_OPTIONS)[number] | null {
+  if (value === '££££') return '£££';
+  if (value === '£££' || value === '££' || value === '£') return value;
+  return null;
+}
 const AREA_SUGGESTIONS = [
   'Chelsea',
   'Soho',
@@ -193,6 +200,7 @@ export function venueFromSearchResult(
     distanceMeters: result.distanceMeters ?? 0,
     description: result.fullAddress || result.address || result.type,
     hours: todayHours ?? 'Live hours unavailable',
+    openingHours: result.openingHours,
     feature: result.type,
     fullAddress: result.fullAddress || result.address,
     latitude: result.lat,
@@ -235,10 +243,9 @@ function getPlan(
   const nearby = sourceVenues.filter((venue) => {
     const withinPrice = hasVerifiedPlannerFacts(venue) && plannerVenueWithinBudget(venue, price);
     const withinArea = plannerVenueMatchesArea(venue, locationQuery);
-    const withinCurrentRadius = locationQuery || plannerVenueWithinCurrentLocationRadius(venue, currentLocationCoordinates);
-    return withinPrice && withinArea && withinCurrentRadius;
+    return withinPrice && withinArea;
   });
-  if (locationQuery && !nearby.length) return [];
+  if (locationQuery && !nearby.length) return PLAN_MODES[mode].stops.map(() => null);
 
   const source = nearby;
   const selected: Array<Venue | null> = [];
@@ -270,9 +277,7 @@ function getPlan(
           : Number.isFinite(second.distanceMeters) ? second.distanceMeters : Number.POSITIVE_INFINITY;
         return firstDistance - secondDistance || comparePlannerVenues(first, second);
       });
-    const venue = candidates.length
-      ? candidates[(offset + stopIndex) % candidates.length]
-      : null;
+    const venue = plannerShuffleCandidate(candidates, offset);
     if (!venue) {
       selected.push(null);
       return;
@@ -324,7 +329,7 @@ export function PandaPlannerSheet({
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<PlannerMode>(initialMode ?? defaultMode);
   const [price, setPrice] = useState<(typeof PRICE_OPTIONS)[number]>(
-    initialPrice === '££' || initialPrice === '£££' || initialPrice === '££££' ? initialPrice : '££',
+    normalizePlannerPrice(initialPrice) ?? '££',
   );
   const [morningOption, setMorningOption] = useState<PlannerMorningOption>(getDefaultPlannerMorningOption);
   const [location, setLocation] = useState(initialLocation || 'Current location');
@@ -342,10 +347,11 @@ export function PandaPlannerSheet({
   const stableSelection = useRef<PlannerSelection | null>(null);
   const restoredPlan = useMemo(() => {
     const ids = String(initialPlanIds || '').split(',').filter(Boolean);
+    const normalizedInitialPrice = normalizePlannerPrice(initialPrice);
     if (
       ids.length !== PLAN_MODES[mode].stops.length || shuffle !== 0
       || (initialMode && mode !== initialMode)
-      || (initialPrice && price !== initialPrice)
+      || (normalizedInitialPrice && price !== normalizedInitialPrice)
       || location !== (initialLocation || 'Current location')
     ) return null;
     const snapshot = restorePlannerSnapshot(initialPlanVenues, ids);
@@ -361,32 +367,53 @@ export function PandaPlannerSheet({
       .map(([key]) => key.slice(currentOriginKey.length + 1))),
     [currentOriginKey, originWalkingStates],
   );
+  const discoveryCandidateFacts = useMemo(
+    () => Object.fromEntries(liveVenues.map((venue) => [
+      venue.id,
+      plannerCandidateFactsFromDiscovery(
+        venue,
+        mode,
+        PLAN_MODES[mode].stops.map((stop) => stop.label),
+        morningOption,
+      ),
+    ])),
+    [liveVenues, mode, morningOption],
+  );
   const localPlan = useMemo(
     () => restoredPlan ?? getPlan(
-      mode, price, locationQuery || location, shuffle, liveVenues, coordinates,
-      morningOption, {}, rejectedFirstStopIds, locationQuery,
+      mode, price, locationQuery || location, shuffle, locationQuery ? [] : liveVenues, coordinates,
+      morningOption, discoveryCandidateFacts, rejectedFirstStopIds, locationQuery,
     ),
-    [coordinates, liveVenues, location, locationQuery, mode, morningOption, price, rejectedFirstStopIds, restoredPlan, shuffle],
+    [coordinates, discoveryCandidateFacts, liveVenues, location, locationQuery, mode, morningOption, price, rejectedFirstStopIds, restoredPlan, shuffle],
   );
-  const needsNearbyDetails = !restoredPlan;
+  const needsSupplementalSearch = !restoredPlan
+    && (Boolean(locationQuery) || localPlan.some((venue) => !venue));
   const gpsLatitude = locationQuery ? undefined : coordinates?.latitude;
   const gpsLongitude = locationQuery ? undefined : coordinates?.longitude;
+  const supplementalSourceVenues = useMemo(
+    () => remoteCandidates
+      ? mergePlannerVenueSources(locationQuery ? [] : liveVenues, remoteCandidates)
+      : null,
+    [liveVenues, locationQuery, remoteCandidates],
+  );
+  const supplementalCandidateFacts = useMemo(
+    () => locationQuery ? remoteCandidateFacts : { ...discoveryCandidateFacts, ...remoteCandidateFacts },
+    [discoveryCandidateFacts, locationQuery, remoteCandidateFacts],
+  );
   const remotePlan = useMemo(
     () => remoteCandidates && remoteMode === mode && remotePrice === price && remoteMorningOption === morningOption
       ? getPlan(
-        mode, price, 'Current location', shuffle, remoteCandidates,
-        locationQuery ? null : coordinates, morningOption, remoteCandidateFacts,
+        mode, price, locationQuery || 'Current location', shuffle, supplementalSourceVenues ?? remoteCandidates,
+        locationQuery ? null : coordinates, morningOption, supplementalCandidateFacts,
         rejectedFirstStopIds, remoteLocation,
       )
       : null,
-    [coordinates, locationQuery, mode, morningOption, price, remoteCandidateFacts, remoteCandidates, remoteLocation, remoteMode, remoteMorningOption, remotePrice, rejectedFirstStopIds, shuffle],
+    [coordinates, locationQuery, mode, morningOption, price, remoteCandidateFacts, remoteCandidates, remoteLocation, remoteMode, remoteMorningOption, remotePrice, rejectedFirstStopIds, shuffle, supplementalCandidateFacts, supplementalSourceVenues],
   );
   const proposedSlots = remotePlan && remoteLocation === locationQuery && remoteMode === mode
       && remotePrice === price && remoteMorningOption === morningOption
     ? remotePlan
-    : needsNearbyDetails
-      ? config.stops.map(() => null)
-      : localPlan;
+    : localPlan;
   const selectionKey = JSON.stringify([mode, price, locationQuery, morningOption, shuffle, [...rejectedFirstStopIds].sort(), openRequest]);
   const selection = retainPlannerSelection(stableSelection.current, selectionKey, proposedSlots, config.stops.length);
   const planSlots = selection.venues;
@@ -408,7 +435,7 @@ export function PandaPlannerSheet({
       return undefined;
     }
     if (originWalkingStatesRef.current[firstOriginWalkingKey]) return undefined;
-    if (originWalkAttempts >= 8) {
+    if (originWalkAttempts >= PLANNER_ORIGIN_ROUTE_CHECK_LIMIT) {
       setOriginWalkingStates((current) => ({ ...current, [firstOriginWalkingKey]: 'limitReached' }));
       return undefined;
     }
@@ -487,7 +514,7 @@ export function PandaPlannerSheet({
   );
 
   useEffect(() => {
-    if (!open || restoredPlan || (!locationQuery && !needsNearbyDetails)) {
+    if (!open || restoredPlan || !needsSupplementalSearch) {
       setRemoteSearchState('idle');
       setRemoteAreaUnavailable(false);
       if (!open) {
@@ -501,7 +528,7 @@ export function PandaPlannerSheet({
       }
       return undefined;
     }
-    if (needsNearbyDetails && !locationQuery && !coordinates) {
+    if (needsSupplementalSearch && !locationQuery && !coordinates) {
       setRemoteSearchState('error');
       return undefined;
     }
@@ -524,14 +551,15 @@ export function PandaPlannerSheet({
         controller.abort();
         if (active) setRemoteSearchState('error');
       }, 15_000);
-      const requestBody = plannerSearchRequestBody(
-        plannerLiveSearchQuery(mode, locationQuery, morningOption),
-        plannerLocationQuery(locationQuery),
-        coordinates,
-      );
-      void fetchPlannerSearchPages<PlannerSearchResult>(
+      const requestBodies = plannerLiveSearchQueries(mode, locationQuery, morningOption, price)
+        .map((query) => plannerSearchRequestBody(
+          query,
+          plannerLocationQuery(locationQuery),
+          coordinates,
+        ));
+      void fetchPlannerSearchQueries<PlannerSearchResult>(
         `${PANDA_DISCOVERY_API}/api/panda-ai`,
-        requestBody,
+        requestBodies,
         controller.signal,
       )
         .then(async (payload) => {
@@ -559,10 +587,7 @@ export function PandaPlannerSheet({
           }
           const areaCandidates = candidates
             .map((candidate) => venueFromSearchResult(candidate))
-            .filter((venue) =>
-              (!locationQuery || plannerVenueMatchesArea(venue, locationQuery))
-              && Boolean(locationQuery || plannerVenueWithinCurrentLocationRadius(venue, coordinates)),
-            );
+            .filter((venue) => !locationQuery || plannerVenueMatchesArea(venue, locationQuery));
           const priceCandidates = filterPlannerCandidatesByPrice(areaCandidates, price);
           const verified = await verifyPlannerCandidates(
             priceCandidates,
@@ -597,14 +622,15 @@ export function PandaPlannerSheet({
       clearTimeout(deadline);
       controller.abort();
     };
-  }, [locationQuery, mode, morningOption, open, needsNearbyDetails, restoredPlan, gpsLatitude, gpsLongitude, price]);
+  }, [locationQuery, mode, morningOption, open, needsSupplementalSearch, restoredPlan, gpsLatitude, gpsLongitude, price]);
 
   useLayoutEffect(() => {
     if (!openRequest) return;
     if (initialMode) setMode(initialMode);
     setMorningOption(getDefaultPlannerMorningOption());
     if (initialLocation) setLocation(initialLocation);
-    if (initialPrice === '££' || initialPrice === '£££' || initialPrice === '££££') setPrice(initialPrice);
+    const restoredPrice = normalizePlannerPrice(initialPrice);
+    if (restoredPrice) setPrice(restoredPrice);
     if (initialPlanIds) setShuffle(0);
     setOpen(true);
   }, [initialLocation, initialMode, initialPlanIds, initialPrice, openRequest]);
@@ -834,10 +860,15 @@ export function PandaPlannerSheet({
             ) : null}
 
             <Text style={[styles.filterStatus, { color: colors.mutedForeground }]}>
-              {displayedLocation}{!locationQuery ? ` · within ${(PLANNER_CURRENT_LOCATION_RADIUS_METERS / 1000).toFixed(1)} km direct` : ''} · Price level {price}
-              {remoteSearchState === 'loading' ? ' · Searching live Google Places…' : ''}
-              {remoteSearchState === 'ready' ? ' · Live Google Places results' : ''}
-              {remoteSearchState === 'error' ? ' · Live Google Places search unavailable' : ''}
+              {displayedLocation}{!locationQuery ? ` · first stop max ${PLANNER_MAX_WALK_MINUTES}-minute verified walk` : ''} · Price level {price}
+              {remoteSearchState === 'loading' ? ' · Checking Discovery and nearby places…' : ''}
+              {remoteSearchState === 'ready' ? locationQuery ? ' · Live Google Places results' : ' · Discovery + nearby results' : ''}
+              {remoteSearchState === 'idle' && !locationQuery && liveVenues.length ? ' · Discovery results' : ''}
+              {remoteSearchState === 'error'
+                ? locationQuery || !liveVenues.length
+                  ? ' · Live Google Places search unavailable'
+                  : ' · Using Discovery results; live search unavailable'
+                : ''}
             </Text>
 
             <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
@@ -861,7 +892,7 @@ export function PandaPlannerSheet({
                   <View style={styles.stopHeading}>
                     <View style={styles.stopBadge}>
                       <Text style={[styles.stopBadgeText, { color: colors.green800 }]}>
-                        {stop.icon} {stop.label}
+                        {stop.icon} {stop.displayLabel || stop.label}
                       </Text>
                     </View>
                     <Text style={[styles.slotTimeText, { color: colors.mutedForeground }]}>
