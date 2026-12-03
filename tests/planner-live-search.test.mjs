@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { build } from 'esbuild';
 
@@ -9,9 +10,10 @@ const built = await build({
   format: 'esm',
   write: false,
 });
-const { fetchPlannerSearchPages, plannerSearchRequestBody } = await import(
+const { fetchPlannerSearchPages, plannerSearchRequestBody, PLANNER_SEARCH_TARGET_VENUES } = await import(
   `data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString('base64')}`
 );
+const plannerSource = await readFile(new URL('../components/PandaPlannerSheet.tsx', import.meta.url), 'utf8');
 
 test('typed-area requests use the area and never include the phone GPS location', () => {
   assert.deepEqual(
@@ -27,7 +29,8 @@ test('current-location searches retain their GPS coordinates', () => {
   );
 });
 
-test('Planner loads a bounded number of pages and deduplicates Place IDs', async () => {
+test('Planner loads all three bounded pages and deduplicates Place IDs', async () => {
+  assert.equal(PLANNER_SEARCH_TARGET_VENUES, 60);
   const requests = [];
   const pages = [
     { venues: Array.from({ length: 20 }, (_, index) => ({ id: `place-${index}` })), nextPageToken: 'page-2' },
@@ -35,6 +38,7 @@ test('Planner loads a bounded number of pages and deduplicates Place IDs', async
       ...Array.from({ length: 8 }, (_, index) => ({ id: `place-${index + 12}` })),
       ...Array.from({ length: 12 }, (_, index) => ({ id: `extra-${index}` })),
     ], nextPageToken: 'page-3' },
+    { venues: Array.from({ length: 20 }, (_, index) => ({ id: `extra-${index + 12}` })), nextPageToken: 'page-4' },
   ];
   const fetchImpl = async (_url, options) => {
     requests.push(JSON.parse(options.body));
@@ -48,9 +52,19 @@ test('Planner loads a bounded number of pages and deduplicates Place IDs', async
     controller.signal,
     fetchImpl,
   );
-  assert.equal(requests.length, 2);
+  assert.equal(requests.length, 3);
   assert.equal(requests[0].pageToken, undefined);
   assert.equal(requests[1].pageToken, 'page-2');
-  assert.equal(result.venues.length, 32);
-  assert.equal(new Set(result.venues.map((venue) => venue.id)).size, 32);
+  assert.equal(requests[2].pageToken, 'page-3');
+  assert.equal(result.venues.length, 52);
+  assert.equal(new Set(result.venues.map((venue) => venue.id)).size, 52);
+});
+
+test('price changes refresh the pool and exact-tier filtering precedes verification', () => {
+  assert.match(plannerSource, /remotePrice === price/);
+  assert.match(plannerSource, /\[locationQuery, mode, open, needsNearbyDetails, restoredPlan, gpsLatitude, gpsLongitude, price\]/);
+  assert.match(
+    plannerSource,
+    /filterPlannerCandidatesByPrice\(areaCandidates, price\);\s*const verified = await verifyPlannerCandidates\(\s*priceCandidates/s,
+  );
 });
