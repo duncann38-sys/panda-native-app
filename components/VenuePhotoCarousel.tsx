@@ -125,6 +125,7 @@ export function VenuePhotoCarousel({
   const colors = useColors();
   const scrollRef = useRef<ScrollView>(null);
   const prefetchedPhotoUris = useRef(new Set<string>());
+  const loadedPhotoUris = useRef(new Set<string>());
   const photoSignature = photos.map(photo => photo.uri).join('|');
   const [containerWidth, setContainerWidth] = useState(0);
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -143,12 +144,23 @@ export function VenuePhotoCarousel({
 
   useEffect(() => {
     prefetchedPhotoUris.current.clear();
+    loadedPhotoUris.current.clear();
     setSelectedIndex(0);
   }, [venueId, photoSignature]);
 
   useEffect(() => {
-    preloadAdjacentPhotos(selectedIndex);
-  }, [preloadAdjacentPhotos, selectedIndex]);
+    const currentUri = photos[selectedIndex]?.uri;
+    if (currentUri && loadedPhotoUris.current.has(currentUri)) {
+      preloadAdjacentPhotos(selectedIndex);
+    }
+  }, [photos, preloadAdjacentPhotos, selectedIndex]);
+
+  const handlePhotoLoad = useCallback((index: number) => {
+    const uri = photos[index]?.uri;
+    if (!uri) return;
+    loadedPhotoUris.current.add(uri);
+    if (index === selectedIndex) preloadAdjacentPhotos(index);
+  }, [photos, preloadAdjacentPhotos, selectedIndex]);
 
   const selectPageFromOffset = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
     if (!containerWidth || !photos.length) return;
@@ -162,11 +174,10 @@ export function VenuePhotoCarousel({
   const goToPhoto = useCallback((index: number) => {
     const target = Math.max(0, Math.min(photos.length - 1, index));
     setSelectedIndex(target);
-    preloadAdjacentPhotos(target);
     if (containerWidth) {
       scrollRef.current?.scrollTo({ x: target * containerWidth, y: 0, animated: true });
     }
-  }, [containerWidth, photos.length, preloadAdjacentPhotos]);
+  }, [containerWidth, photos.length]);
 
   return (
     <View
@@ -208,7 +219,7 @@ export function VenuePhotoCarousel({
                   active={index === selectedIndex}
                   backgroundColor={backgroundColor}
                   cachePolicy="memory"
-                  onLoad={() => preloadAdjacentPhotos(index)}
+                  onLoad={() => handlePhotoLoad(index)}
                 />
               ) : null}
             </View>
