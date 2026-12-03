@@ -58,7 +58,7 @@ test('Morning, lunch and night searches target distinct venue roles in the chose
   assert.match(luxuryBreakfast.join(' '), /luxury hotel breakfast restaurants.*five-star hotel breakfast and brunch.*upscale sit-down breakfast cafes.*in chelsea/i);
   const luxuryLunch = plannerLiveSearchQueries('lunch', 'Chelsea', 'on-the-go', '£££');
   assert.match(luxuryLunch.join(' '), /luxury restaurants serving lunch.*luxury pubs, bars and wine bars.*luxury cafes and restaurants.*in chelsea/i);
-  assert.match(night.join(' '), /luxury fine dining.*luxury cocktail bars.*wine bars.*luxury late-night.*in chelsea/i);
+  assert.match(night.join(' '), /luxury fine dining.*luxury cocktail bars.*wine bars.*luxury nightclubs.*swanky bars.*exclusive bars.*members clubs open until 3am.*in chelsea/i);
 });
 
 test('Morning smart default is commuter-friendly on weekday mornings', () => {
@@ -131,10 +131,14 @@ test('nearest Planner results use live coordinates instead of stale cached dista
 test('night stops keep dinner, drinks and late-night venues in their own roles', () => {
   const restaurant = venue('restaurant', 'Restaurant', 'Restaurant', { discoveryCategories: ['Dinner'] });
   const cocktailBar = venue('cocktail', 'Bar', 'Cocktail Bar', { discoveryCategories: ['Bar', 'Drinks'] });
+  const nightclub = venue('club', 'Bar', 'Nightclub');
+  const membersClub = venue('members', 'Bar', "Private Members' Club");
   assert.equal(plannerVenueMatchesStop(restaurant, 'night', 'Dinner'), true);
   assert.equal(plannerVenueMatchesStop(restaurant, 'night', 'Drinks'), false);
   assert.equal(plannerVenueMatchesStop(cocktailBar, 'night', 'Drinks'), true);
   assert.equal(plannerVenueMatchesStop(cocktailBar, 'night', 'Late night'), true);
+  assert.equal(plannerVenueMatchesStop(nightclub, 'night', 'Late night'), true);
+  assert.equal(plannerVenueMatchesStop(membersClub, 'night', 'Late night'), true);
 });
 
 test('£££ combines Google price levels 3 and 4 without downgrading other tiers', () => {
