@@ -5,6 +5,7 @@ export const venueCardPalette = {
   row: '#FFFCF7',
   premiumSurface: '#FCF5E6',
   ink: '#173B30',
+  premiumInk: '#000000',
   muted: '#607065',
   border: '#DFE0D4',
   rule: '#E8E1D3',
