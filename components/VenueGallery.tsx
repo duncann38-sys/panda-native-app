@@ -285,7 +285,11 @@ export function VenueGallery({
       style={[
         StyleSheet.absoluteFillObject,
         styles.layer,
-        { zIndex: visible ? 1000 : 1, elevation: visible ? 1000 : 1 },
+        {
+          zIndex: visible ? 1000 : 1,
+          elevation: visible ? 1000 : 1,
+          backgroundColor: visible ? colors.photoViewerBackground : 'transparent',
+        },
       ]}
     >
       <View
