@@ -17,7 +17,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PandaLogo } from '@/components/PandaLogo';
 import { VenuePhoto } from '@/components/VenuePhoto';
 import { ReserveButton } from '@/components/ReserveButton';
-import { PANDA_DISCOVERY_API } from '@/constants/services';
+import { PANDA_DISCOVERY_API, PANDA_RUNTIME_API } from '@/constants/services';
 import { getPandaTimeMode } from '@/constants/panda-time';
 import { useLiveVenues } from '@/context/live-venues';
 import { classifyGooglePlace, type DiscoveryCategory } from '@/data/venue-categories';
@@ -25,9 +25,11 @@ import type { Venue } from '@/data/venues';
 import { useColors } from '@/hooks/useColors';
 import { restorePlannerSnapshot } from '@/utils/planner-snapshot';
 import { createPlannerProfileLoader, hasVerifiedPlannerFacts, retainPlannerSelection, verifyPlannerCandidates, type PlannerSelection } from '@/utils/planner-candidates';
-import { comparePlannerVenues, plannerLiveSearchQuery, plannerLocationQuery, plannerVenueIsOpen, plannerVenueMatchesArea, plannerVenueMatchesStop, plannerVenueWithinBudget } from '@/utils/planner-rules';
+import { comparePlannerVenues, filterPlannerCandidatesByPrice, getDefaultPlannerMorningOption, PLANNER_CURRENT_LOCATION_RADIUS_METERS, plannerDistanceMeters, plannerLiveSearchQuery, plannerLocationQuery, plannerVenueMatchesArea, plannerVenueMatchesStop, plannerVenueWithinBudget, plannerVenueWithinCurrentLocationRadius, type PlannerMorningOption, type PlannerServiceFacts } from '@/utils/planner-rules';
 import { fetchPlannerSearchPages, plannerSearchRequestBody } from '@/utils/planner-live-search';
 import { buildPlannerUberLink } from '@/utils/planner-uber-link';
+import { loadPlannerOriginWalkingRoute, plannerWalkWithinLimit } from '@/utils/planner-walking-route';
+import { plannerSlotTimeLabel, plannerVenueOpenForSlot, type PlannerOpeningPeriod } from '@/utils/planner-schedule';
 
 const loadPlannerProfile = createPlannerProfileLoader(PANDA_DISCOVERY_API);
 
@@ -52,6 +54,14 @@ export type PlannerSearchResult = {
   openNow?: boolean;
   detailsDeferred?: boolean;
   openingHours?: string[];
+  regularOpeningPeriods?: PlannerOpeningPeriod[];
+  currentOpeningPeriods?: PlannerOpeningPeriod[];
+  utcOffsetMinutes?: number | null;
+  servesBreakfast?: boolean | null;
+  servesBrunch?: boolean | null;
+  servesLunch?: boolean | null;
+  servesDinner?: boolean | null;
+  servesCocktails?: boolean | null;
   phone?: string;
   neighborhood?: string;
   website?: string;
@@ -67,6 +77,15 @@ export type PlannerSearchResult = {
   types?: string[];
   categories?: DiscoveryCategory[];
 };
+
+type PlannerCandidateFacts = PlannerServiceFacts & { openByStop: Record<string, boolean> };
+type PlannerOriginWalkStatus = 'checking' | 'reachable' | 'tooLong' | 'unavailable' | 'limitReached';
+
+function plannerOriginKey(coordinates: { latitude: number; longitude: number } | null) {
+  return coordinates
+    ? `${coordinates.latitude.toFixed(4)},${coordinates.longitude.toFixed(4)}`
+    : '';
+}
 
 const PLAN_MODES: Record<PlannerMode, { emoji: string; title: string; stops: PlannerStop[]; greetings: string[] }> = {
   morning: {
@@ -200,39 +219,72 @@ function getPlan(
   location: string,
   offset: number,
   currentLocationVenues: Venue[],
+  currentLocationCoordinates: { latitude: number; longitude: number } | null,
+  morningOption: PlannerMorningOption,
+  candidateFacts: Record<string, PlannerCandidateFacts>,
+  rejectedFirstStopIds: Set<string>,
+  requestedArea = '',
 ): Array<Venue | null> {
   const used = new Set<string>();
-  const locationQuery = plannerLocationQuery(location);
-  const sourceVenues = locationQuery ? [] : currentLocationVenues.filter((venue) =>
-    !venue.id.startsWith('osm:') && venue.source !== 'openstreetmap');
+  const locationQuery = plannerLocationQuery(requestedArea || location);
+  const sourceVenues = locationQuery
+    ? currentLocationVenues
+    : currentLocationCoordinates
+      ? currentLocationVenues.filter((venue) => !venue.id.startsWith('osm:') && venue.source !== 'openstreetmap')
+      : [];
   const nearby = sourceVenues.filter((venue) => {
     const withinPrice = hasVerifiedPlannerFacts(venue) && plannerVenueWithinBudget(venue, price);
-    const isOpen = plannerVenueIsOpen(venue);
     const withinArea = plannerVenueMatchesArea(venue, locationQuery);
-    return withinPrice && isOpen && withinArea;
+    const withinCurrentRadius = locationQuery || plannerVenueWithinCurrentLocationRadius(venue, currentLocationCoordinates);
+    return withinPrice && withinArea && withinCurrentRadius;
   });
   if (locationQuery && !nearby.length) return [];
 
   const source = nearby;
-
-  return PLAN_MODES[mode].stops.map((stop, stopIndex) => {
+  const selected: Array<Venue | null> = [];
+  PLAN_MODES[mode].stops.forEach((stop, stopIndex) => {
     const candidates = source
       .filter((venue) => {
         if (used.has(venue.id)) return false;
-        return plannerVenueMatchesStop(venue, mode, stop.label);
+        const facts = candidateFacts[venue.id];
+        if (facts?.openByStop[stop.label] !== true) return false;
+        if (stopIndex === 0 && rejectedFirstStopIds.has(venue.id)) return false;
+        return plannerVenueMatchesStop(venue, mode, stop.label, morningOption, facts);
       })
-      .sort(comparePlannerVenues);
+      .sort((first, second) => {
+        const firstFacts = candidateFacts[first.id];
+        const secondFacts = candidateFacts[second.id];
+        if (mode === 'night' && stop.label === 'Dinner') {
+          return comparePlannerVenues(first, second);
+        }
+        if (mode === 'night' && stop.label === 'Drinks') {
+          const cocktailPriority = Number(secondFacts?.servesCocktails === true) - Number(firstFacts?.servesCocktails === true);
+          if (cocktailPriority) return cocktailPriority;
+        }
+        const anchor = stopIndex > 0 ? selected[stopIndex - 1] : locationQuery ? null : currentLocationCoordinates;
+        const firstDistance = anchor
+          ? plannerDistanceMeters(anchor, first)
+          : Number.isFinite(first.distanceMeters) ? first.distanceMeters : Number.POSITIVE_INFINITY;
+        const secondDistance = anchor
+          ? plannerDistanceMeters(anchor, second)
+          : Number.isFinite(second.distanceMeters) ? second.distanceMeters : Number.POSITIVE_INFINITY;
+        return firstDistance - secondDistance || comparePlannerVenues(first, second);
+      });
     const venue = candidates.length
       ? candidates[(offset + stopIndex) % candidates.length]
       : null;
-    if (!venue) return null;
+    if (!venue) {
+      selected.push(null);
+      return;
+    }
     used.add(venue.id);
-    return venue;
+    selected.push(venue);
   });
+  return selected;
 }
 
 function walkBetween(first: Venue, second: Venue) {
-  return first.id !== second.id ? 'View route for walking time' : '';
+  return first.id !== second.id ? 'Check route to the next stop' : '';
 }
 
 export function PandaPlannerSheet({
@@ -274,14 +326,19 @@ export function PandaPlannerSheet({
   const [price, setPrice] = useState<(typeof PRICE_OPTIONS)[number]>(
     initialPrice === '££' || initialPrice === '£££' || initialPrice === '££££' ? initialPrice : '££',
   );
+  const [morningOption, setMorningOption] = useState<PlannerMorningOption>(getDefaultPlannerMorningOption);
   const [location, setLocation] = useState(initialLocation || 'Current location');
   const [locationFocused, setLocationFocused] = useState(false);
   const [shuffle, setShuffle] = useState(0);
   const [remoteCandidates, setRemoteCandidates] = useState<Venue[] | null>(null);
   const [remoteLocation, setRemoteLocation] = useState('');
   const [remoteMode, setRemoteMode] = useState<PlannerMode | null>(null);
+  const [remoteMorningOption, setRemoteMorningOption] = useState<PlannerMorningOption | null>(null);
+  const [remotePrice, setRemotePrice] = useState<string | null>(null);
+  const [remoteCandidateFacts, setRemoteCandidateFacts] = useState<Record<string, PlannerCandidateFacts>>({});
   const [remoteSearchState, setRemoteSearchState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const [remoteAreaUnavailable, setRemoteAreaUnavailable] = useState(false);
+  const [originWalkingStates, setOriginWalkingStates] = useState<Record<string, PlannerOriginWalkStatus>>({});
   const stableSelection = useRef<PlannerSelection | null>(null);
   const restoredPlan = useMemo(() => {
     const ids = String(initialPlanIds || '').split(',').filter(Boolean);
@@ -297,39 +354,118 @@ export function PandaPlannerSheet({
   }, [initialPlanIds, initialPlanVenues, initialMode, initialPrice, initialLocation, location, mode, price, shuffle, liveVenues]);
   const config = PLAN_MODES[mode];
   const locationQuery = plannerLocationQuery(location);
+  const currentOriginKey = plannerOriginKey(coordinates);
+  const rejectedFirstStopIds = useMemo(
+    () => new Set(Object.entries(originWalkingStates)
+      .filter(([key, status]) => key.startsWith(`${currentOriginKey}|`) && status === 'tooLong')
+      .map(([key]) => key.slice(currentOriginKey.length + 1))),
+    [currentOriginKey, originWalkingStates],
+  );
   const localPlan = useMemo(
-    () => restoredPlan ?? getPlan(mode, price, locationQuery || location, shuffle, liveVenues),
-    [liveVenues, location, locationQuery, mode, price, restoredPlan, shuffle],
+    () => restoredPlan ?? getPlan(
+      mode, price, locationQuery || location, shuffle, liveVenues, coordinates,
+      morningOption, {}, rejectedFirstStopIds, locationQuery,
+    ),
+    [coordinates, liveVenues, location, locationQuery, mode, morningOption, price, rejectedFirstStopIds, restoredPlan, shuffle],
   );
-  const needsNearbyDetails = !locationQuery && !restoredPlan && (
-    liveVenues.length === 0
-    || localPlan.length !== config.stops.length
-    || localPlan.some((venue) => !venue)
-  );
+  const needsNearbyDetails = !restoredPlan;
   const gpsLatitude = locationQuery ? undefined : coordinates?.latitude;
   const gpsLongitude = locationQuery ? undefined : coordinates?.longitude;
-  // Price, shuffle and day/night choices only reselect from the same returned
-  // candidate set. They must not restart an identical area search.
   const remotePlan = useMemo(
-    () => remoteCandidates && remoteMode === mode
-      ? getPlan(mode, price, 'Current location', shuffle, remoteCandidates)
+    () => remoteCandidates && remoteMode === mode && remotePrice === price && remoteMorningOption === morningOption
+      ? getPlan(
+        mode, price, 'Current location', shuffle, remoteCandidates,
+        locationQuery ? null : coordinates, morningOption, remoteCandidateFacts,
+        rejectedFirstStopIds, remoteLocation,
+      )
       : null,
-    [mode, price, remoteCandidates, remoteLocation, remoteMode, shuffle],
+    [coordinates, locationQuery, mode, morningOption, price, remoteCandidateFacts, remoteCandidates, remoteLocation, remoteMode, remoteMorningOption, remotePrice, rejectedFirstStopIds, shuffle],
   );
   const proposedSlots = remotePlan && remoteLocation === locationQuery && remoteMode === mode
+      && remotePrice === price && remoteMorningOption === morningOption
     ? remotePlan
     : needsNearbyDetails
       ? config.stops.map(() => null)
       : localPlan;
-  const selectionKey = JSON.stringify([mode, price, locationQuery, shuffle, openRequest]);
+  const selectionKey = JSON.stringify([mode, price, locationQuery, morningOption, shuffle, [...rejectedFirstStopIds].sort(), openRequest]);
   const selection = retainPlannerSelection(stableSelection.current, selectionKey, proposedSlots, config.stops.length);
   const planSlots = selection.venues;
+  const firstOriginWalkingKey = !locationQuery && !restoredPlan && planSlots[0] && coordinates
+    ? `${currentOriginKey}|${planSlots[0].id}`
+    : '';
+  const firstOriginWalkingStatus = firstOriginWalkingKey
+    ? originWalkingStates[firstOriginWalkingKey]
+    : undefined;
+  const originWalkingStatesRef = useRef(originWalkingStates);
+  originWalkingStatesRef.current = originWalkingStates;
+  const originWalkAttempts = Object.entries(originWalkingStates)
+    .filter(([key, status]) => key.startsWith(`${currentOriginKey}|`)
+      && status !== 'checking' && status !== 'limitReached')
+    .length;
+
+  useEffect(() => {
+    if (!open || locationQuery || restoredPlan || !coordinates || !planSlots[0] || !firstOriginWalkingKey) {
+      return undefined;
+    }
+    if (originWalkingStatesRef.current[firstOriginWalkingKey]) return undefined;
+    if (originWalkAttempts >= 8) {
+      setOriginWalkingStates((current) => ({ ...current, [firstOriginWalkingKey]: 'limitReached' }));
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    let disposed = false;
+    const timeout = setTimeout(() => {
+      controller.abort();
+      if (!disposed) {
+        setOriginWalkingStates((current) => ({ ...current, [firstOriginWalkingKey]: 'unavailable' }));
+      }
+    }, 12_000);
+    setOriginWalkingStates((current) => ({ ...current, [firstOriginWalkingKey]: 'checking' }));
+    void loadPlannerOriginWalkingRoute(
+      planSlots[0],
+      coordinates,
+      PANDA_RUNTIME_API,
+      controller.signal,
+    )
+      .then((route) => {
+        if (controller.signal.aborted) return;
+        setOriginWalkingStates((current) => ({
+          ...current,
+          [firstOriginWalkingKey]: plannerWalkWithinLimit(route.durationMinutes) ? 'reachable' : 'tooLong',
+        }));
+      })
+      .catch(() => {
+        if (!controller.signal.aborted && !disposed) {
+          setOriginWalkingStates((current) => ({ ...current, [firstOriginWalkingKey]: 'unavailable' }));
+        }
+      })
+      .finally(() => clearTimeout(timeout));
+    return () => {
+      disposed = true;
+      clearTimeout(timeout);
+      controller.abort();
+      if (originWalkingStatesRef.current[firstOriginWalkingKey] === 'checking') {
+        setOriginWalkingStates((current) => {
+          if (current[firstOriginWalkingKey] !== 'checking') return current;
+          const next = { ...current };
+          delete next[firstOriginWalkingKey];
+          return next;
+        });
+      }
+    };
+  }, [coordinates, firstOriginWalkingKey, locationQuery, open, originWalkAttempts, planSlots, restoredPlan]);
+
+  const firstStopChecking = Boolean(firstOriginWalkingKey && firstOriginWalkingStatus !== 'reachable');
+  const displayPlanSlots = firstStopChecking || !planSlots[0]
+    ? planSlots.map(() => null)
+    : planSlots;
   useEffect(() => {
     stableSelection.current = open ? selection : null;
   }, [open, selection]);
-  const plan = planSlots.filter((venue): venue is Venue => Boolean(venue));
+  const plan = displayPlanSlots.filter((venue): venue is Venue => Boolean(venue));
   const openFirstStopInUber = async () => {
-    const firstStop = planSlots[0];
+    const firstStop = displayPlanSlots[0];
     if (!firstStop) return;
     const url = buildPlannerUberLink(firstStop, coordinates);
     if (!url) {
@@ -358,6 +494,9 @@ export function PandaPlannerSheet({
         setRemoteCandidates(null);
         setRemoteLocation('');
         setRemoteMode(null);
+        setRemoteMorningOption(null);
+        setRemotePrice(null);
+        setRemoteCandidateFacts({});
         setRemoteSearchState('idle');
       }
       return undefined;
@@ -366,7 +505,8 @@ export function PandaPlannerSheet({
       setRemoteSearchState('error');
       return undefined;
     }
-    if (remoteCandidates && remoteLocation === locationQuery && remoteMode === mode) return undefined;
+    if (remoteCandidates && remoteLocation === locationQuery && remoteMode === mode
+      && remotePrice === price && remoteMorningOption === morningOption) return undefined;
 
     let active = true;
     const controller = new AbortController();
@@ -374,6 +514,9 @@ export function PandaPlannerSheet({
     setRemoteCandidates(null);
     setRemoteLocation(locationQuery);
     setRemoteMode(mode);
+    setRemoteMorningOption(morningOption);
+    setRemotePrice(price);
+    setRemoteCandidateFacts({});
     setRemoteAreaUnavailable(false);
     setRemoteSearchState('loading');
     const timer = setTimeout(() => {
@@ -382,7 +525,7 @@ export function PandaPlannerSheet({
         if (active) setRemoteSearchState('error');
       }, 15_000);
       const requestBody = plannerSearchRequestBody(
-        plannerLiveSearchQuery(mode, locationQuery),
+        plannerLiveSearchQuery(mode, locationQuery, morningOption),
         plannerLocationQuery(locationQuery),
         coordinates,
       );
@@ -400,11 +543,29 @@ export function PandaPlannerSheet({
             return;
           }
           const candidates = payload.venues ?? [];
+          const factsById: Record<string, PlannerCandidateFacts> = {};
+          for (const candidate of candidates) {
+            factsById[candidate.id] = {
+              servesBreakfast: candidate.servesBreakfast,
+              servesBrunch: candidate.servesBrunch,
+              servesLunch: candidate.servesLunch,
+              servesDinner: candidate.servesDinner,
+              servesCocktails: candidate.servesCocktails,
+              openByStop: Object.fromEntries(PLAN_MODES[mode].stops.map((stop) => [
+                stop.label,
+                plannerVenueOpenForSlot(candidate, mode, stop.label, morningOption),
+              ])),
+            };
+          }
           const areaCandidates = candidates
             .map((candidate) => venueFromSearchResult(candidate))
-            .filter((venue) => !locationQuery || plannerVenueMatchesArea(venue, locationQuery));
+            .filter((venue) =>
+              (!locationQuery || plannerVenueMatchesArea(venue, locationQuery))
+              && Boolean(locationQuery || plannerVenueWithinCurrentLocationRadius(venue, coordinates)),
+            );
+          const priceCandidates = filterPlannerCandidatesByPrice(areaCandidates, price);
           const verified = await verifyPlannerCandidates(
-            areaCandidates,
+            priceCandidates,
             loadPlannerProfile,
             controller.signal,
           );
@@ -412,6 +573,9 @@ export function PandaPlannerSheet({
           setRemoteCandidates(verified);
           setRemoteLocation(locationQuery);
           setRemoteMode(mode);
+          setRemoteMorningOption(morningOption);
+          setRemotePrice(price);
+          setRemoteCandidateFacts(factsById);
           setRemoteAreaUnavailable(false);
           setRemoteSearchState('ready');
         })
@@ -420,6 +584,7 @@ export function PandaPlannerSheet({
           setRemoteCandidates(null);
           setRemoteLocation('');
           setRemoteMode(null);
+          setRemotePrice(null);
           setRemoteAreaUnavailable(false);
           setRemoteSearchState('error');
         })
@@ -432,11 +597,12 @@ export function PandaPlannerSheet({
       clearTimeout(deadline);
       controller.abort();
     };
-  }, [locationQuery, mode, open, needsNearbyDetails, restoredPlan, gpsLatitude, gpsLongitude]);
+  }, [locationQuery, mode, morningOption, open, needsNearbyDetails, restoredPlan, gpsLatitude, gpsLongitude, price]);
 
   useLayoutEffect(() => {
     if (!openRequest) return;
     if (initialMode) setMode(initialMode);
+    setMorningOption(getDefaultPlannerMorningOption());
     if (initialLocation) setLocation(initialLocation);
     if (initialPrice === '££' || initialPrice === '£££' || initialPrice === '££££') setPrice(initialPrice);
     if (initialPlanIds) setShuffle(0);
@@ -466,9 +632,9 @@ export function PandaPlannerSheet({
             style={StyleSheet.absoluteFill}
           />
           <View style={[styles.pullHandleAccent, { backgroundColor: colors.honey }]} />
-          <MaterialCommunityIcons name="calendar-month-outline" size={14} color={colors.honey} />
+          <MaterialCommunityIcons name="calendar-month-outline" size={12} color={colors.honey} />
           <Text style={[styles.pullHandleText, { color: colors.honeySoft }]}>Plan</Text>
-          <Feather name="chevron-right" size={12} color={colors.honey} />
+          <Feather name="chevron-right" size={10} color={colors.honey} />
         </Pressable>
       </View>
 
@@ -534,6 +700,42 @@ export function PandaPlannerSheet({
                 </Fragment>
               ))}
             </View>
+            {mode === 'morning' ? (
+              <View style={[styles.morningOptionRow, { backgroundColor: colors.secondary }]}>
+                {([
+                  { value: 'on-the-go', label: 'On the go', icon: 'coffee-outline' },
+                  { value: 'proper-brekkie', label: 'Proper brekkie', icon: 'silverware-fork-knife' },
+                ] as const).map((option) => (
+                  <Pressable
+                    key={option.value}
+                    accessibilityLabel={`Morning plan: ${option.label}`}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected: morningOption === option.value }}
+                    onPress={() => {
+                      setMorningOption(option.value);
+                      setShuffle(0);
+                    }}
+                    style={[
+                      styles.morningOptionButton,
+                      morningOption === option.value && { backgroundColor: colors.honey },
+                    ]}
+                    testID={`planner-morning-${option.value}`}
+                  >
+                    <MaterialCommunityIcons
+                      name={option.icon}
+                      size={15}
+                      color={morningOption === option.value ? colors.honeyInk : colors.green700}
+                    />
+                    <Text style={[
+                      styles.morningOptionText,
+                      { color: morningOption === option.value ? colors.honeyInk : colors.foreground },
+                    ]}>
+                      {option.label}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+            ) : null}
 
             <View style={styles.filters}>
               <View style={[styles.locationField, { backgroundColor: colors.card, borderColor: colors.border }]}>
@@ -632,7 +834,7 @@ export function PandaPlannerSheet({
             ) : null}
 
             <Text style={[styles.filterStatus, { color: colors.mutedForeground }]}>
-              {displayedLocation} · Price level {price}
+              {displayedLocation}{!locationQuery ? ` · within ${(PLANNER_CURRENT_LOCATION_RADIUS_METERS / 1000).toFixed(1)} km direct` : ''} · Price level {price}
               {remoteSearchState === 'loading' ? ' · Searching live Google Places…' : ''}
               {remoteSearchState === 'ready' ? ' · Live Google Places results' : ''}
               {remoteSearchState === 'error' ? ' · Live Google Places search unavailable' : ''}
@@ -647,14 +849,23 @@ export function PandaPlannerSheet({
               </View>
 
               {config.stops.map((stop, index) => {
-                const venue = planSlots[index];
-                const nextVenue = planSlots[index + 1];
+                const venue = displayPlanSlots[index];
+                const nextVenue = displayPlanSlots[index + 1];
+                const currentSlotStatus = index === 0 ? firstOriginWalkingStatus : undefined;
+                const noReachableFirstStop = index === 0 && !venue && !locationQuery
+                  && rejectedFirstStopIds.size > 0 && remoteSearchState === 'ready';
+                const firstStopStatusMessage = index === 0 && !locationQuery && !restoredPlan && !venue;
 
                 return (
                 <View key={`${mode}-${stop.label}-${shuffle}`}>
-                  <View style={styles.stopBadge}>
-                    <Text style={[styles.stopBadgeText, { color: colors.green800 }]}>
-                      {stop.icon} {stop.label}
+                  <View style={styles.stopHeading}>
+                    <View style={styles.stopBadge}>
+                      <Text style={[styles.stopBadgeText, { color: colors.green800 }]}>
+                        {stop.icon} {stop.label}
+                      </Text>
+                    </View>
+                    <Text style={[styles.slotTimeText, { color: colors.mutedForeground }]}>
+                      {plannerSlotTimeLabel(mode, stop.label, morningOption)}
                     </Text>
                   </View>
                   {venue ? (
@@ -687,7 +898,7 @@ export function PandaPlannerSheet({
                             {venue.fullAddress}
                           </Text>
                           <Text numberOfLines={1} style={[styles.venueMeta, { color: colors.green700 }]}>
-                            {venue.openNow ? 'Open now' : venue.detailsDeferred ? 'Hours not verified' : 'Closed'}
+                            {mode === 'morning' ? 'Open now' : `Open at ${plannerSlotTimeLabel(mode, stop.label, morningOption)}`}
                             {venue.rating ? ` · ★${venue.rating}` : ''}
                             {venue.ratingCount ? ` (${venue.ratingCount})` : ''}
                             {venue.price ? ` · ${venue.price}` : ''}
@@ -732,6 +943,14 @@ export function PandaPlannerSheet({
                         <Text style={[styles.emptySlotTitle, { color: colors.foreground }]}>
                           {remoteSearchState === 'loading'
                             ? `Checking live ${stop.label.toLowerCase()} venues and prices…`
+                            : firstStopStatusMessage && currentSlotStatus === 'checking'
+                              ? 'Checking walking time from your location…'
+                              : firstStopStatusMessage && currentSlotStatus === 'unavailable'
+                                ? 'Walking time could not be verified'
+                                : firstStopStatusMessage && currentSlotStatus === 'limitReached'
+                                  ? 'No verified venue within a 40-minute walk'
+                                  : noReachableFirstStop
+                                    ? 'No venue within a 40-minute walk'
                             : remoteSearchState === 'error'
                               ? remoteAreaUnavailable
                                 ? 'Could not verify this area'
@@ -739,7 +958,13 @@ export function PandaPlannerSheet({
                               : `No verified open ${stop.label.toLowerCase()} venue within this budget`}
                         </Text>
                         <Text style={[styles.emptySlotBody, { color: colors.mutedForeground }]}>
-                          {remoteAreaUnavailable
+                          {firstStopStatusMessage && currentSlotStatus === 'checking'
+                            ? 'Planner is checking the actual walking route before recommending this stop.'
+                            : firstStopStatusMessage && currentSlotStatus === 'unavailable'
+                              ? 'Planner will not present a current-location venue until its walking time can be verified. Try a neighbourhood search or shuffle.'
+                              : currentSlotStatus === 'limitReached' || noReachableFirstStop
+                                ? 'Planner checked nearby options and will not recommend a longer walk.'
+                            : remoteAreaUnavailable
                             ? 'Try a nearby area or postcode. Planner will not substitute venues from somewhere else.'
                             : 'Panda checks current venue availability, ratings and listed prices. Unknown prices are not treated as affordable.'}
                         </Text>
@@ -750,7 +975,7 @@ export function PandaPlannerSheet({
                     <View style={styles.connector}>
                       <View style={[styles.connectorLine, { backgroundColor: colors.goldLine }]} />
                       <Text style={[styles.connectorText, { color: colors.foreground }]}>
-                        ↓ {walkBetween(venue, nextVenue)} to the next stop
+                        ↓ {walkBetween(venue, nextVenue)}
                       </Text>
                     </View>
                   ) : null}
@@ -784,10 +1009,10 @@ export function PandaPlannerSheet({
                 <Text style={[styles.mapText, { color: colors.primaryForeground }]}>View route</Text>
               </Pressable>
               <Pressable
-                accessibilityLabel={planSlots[0] ? `Get an Uber from your location to ${planSlots[0].name}` : 'Uber to the first Planner stop'}
+                accessibilityLabel={displayPlanSlots[0] ? `Get an Uber from your location to ${displayPlanSlots[0].name}` : 'Uber to the first Planner stop'}
                 accessibilityHint="Opens Uber with the first venue as your destination."
                 accessibilityRole="button"
-                disabled={!planSlots[0]}
+                disabled={!displayPlanSlots[0]}
                 onPress={() => void openFirstStopInUber()}
                 style={[styles.uberButton, { backgroundColor: colors.green800 }, !planSlots[0] && styles.disabledButton]}
               >
@@ -811,26 +1036,26 @@ const styles = StyleSheet.create({
   },
   pullHandle: {
     alignItems: 'center',
-    borderBottomRightRadius: 15,
-    borderTopRightRadius: 15,
+    borderBottomRightRadius: 12,
+    borderTopRightRadius: 12,
     borderWidth: 1,
     elevation: 12,
-    height: 56,
+    height: 44,
     justifyContent: 'center',
     overflow: 'hidden',
-    width: 40,
+    width: 30,
   },
   pullHandleAccent: {
     borderRadius: 2,
     height: 2,
-    marginBottom: 3,
-    width: 18,
+    marginBottom: 2,
+    width: 12,
   },
   pullHandleText: {
     fontFamily: 'Inter_700Bold',
-    fontSize: 8,
-    letterSpacing: 0.3,
-    marginTop: 1,
+    fontSize: 7,
+    letterSpacing: 0.2,
+    marginTop: 0,
   },
   modalRoot: { flex: 1, justifyContent: 'flex-end' },
   scrim: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(5, 26, 20, 0.48)' },
@@ -856,6 +1081,9 @@ const styles = StyleSheet.create({
   modeButton: { alignItems: 'center', borderRadius: 12, flex: 1, justifyContent: 'center', minHeight: 39 },
   modeDivider: { alignSelf: 'center', height: 22, width: StyleSheet.hairlineWidth },
   modeText: { fontFamily: 'Inter_700Bold', fontSize: 11 },
+  morningOptionRow: { borderRadius: 12, flexDirection: 'row', gap: 5, marginTop: 6, padding: 4 },
+  morningOptionButton: { alignItems: 'center', borderRadius: 9, flex: 1, flexDirection: 'row', gap: 6, justifyContent: 'center', minHeight: 34 },
+  morningOptionText: { fontFamily: 'Inter_700Bold', fontSize: 10 },
   filters: { alignItems: 'center', flexDirection: 'row', gap: 8, marginTop: 11 },
   locationField: { alignItems: 'center', borderRadius: 13, borderWidth: 1, flex: 1, flexDirection: 'row', height: 43, paddingLeft: 10 },
   locationInput: { flex: 1, fontFamily: 'Inter_500Medium', fontSize: 11, paddingHorizontal: 7, paddingVertical: 0 },
@@ -881,8 +1109,10 @@ const styles = StyleSheet.create({
   emptySlotCopy: { flex: 1 },
   emptySlotTitle: { fontFamily: 'Inter_700Bold', fontSize: 12, lineHeight: 17 },
   emptySlotBody: { fontFamily: 'Inter_500Medium', fontSize: 10, lineHeight: 15, marginTop: 4 },
+  stopHeading: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
   stopBadge: { alignSelf: 'flex-start', marginBottom: 5, marginLeft: 5, paddingVertical: 2 },
   stopBadgeText: { fontFamily: 'Inter_700Bold', fontSize: 15 },
+  slotTimeText: { fontFamily: 'Inter_600SemiBold', fontSize: 10, marginBottom: 4, marginRight: 5 },
   venueCard: {
     alignItems: 'center',
     borderRadius: 18,

@@ -4,8 +4,10 @@ import * as Notifications from 'expo-notifications';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { createElement, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Alert,
   AppState,
   Keyboard,
+  Linking,
   Platform,
   Pressable,
   ScrollView,
@@ -30,6 +32,7 @@ import { findTflRouteDisruption } from '@/utils/tfl-disruptions';
 import { describeTransitRouteChange } from '@/utils/route-watch';
 import { recordVenueActivity } from '@/utils/record-venue-activity';
 import { loadPlannerWalkingRoute, PLANNER_MAX_WALK_MINUTES, type PlannerWalkingLeg } from '@/utils/planner-walking-route';
+import { buildPlannerTransitLink } from '@/utils/planner-transit-link';
 import { decodeRoutePolyline, distanceBetweenCoordinates, distanceFromCoordinateToSegment } from '@/utils/route-geometry';
 
 type Percentage = `${number}%`;
@@ -1228,6 +1231,36 @@ export default function MapScreen() {
                 </View>
               ))}
             </View>
+            {plannerOverLimitWalks ? (
+              <View style={styles.plannerLegActionRow}>
+                {plannerWalkingLegs.map((leg, index) => {
+                  if (!leg.overLimit) return null;
+                  const origin = plannerVenues[index];
+                  const destination = plannerVenues[index + 1];
+                  if (!origin || !destination) return null;
+                  const transitLink = buildPlannerTransitLink(origin, destination);
+                  if (!transitLink) return null;
+                  return (
+                    <Pressable
+                      key={`${origin.id}-${destination.id}`}
+                      accessibilityLabel={`Transit directions from ${origin.name} to ${destination.name}`}
+                      accessibilityRole="button"
+                      onPress={() => {
+                        void Linking.openURL(transitLink).catch(() => {
+                          Alert.alert('Transit directions unavailable', 'Could not open transit directions for this Planner leg.');
+                        });
+                      }}
+                      style={[styles.plannerLegAction, { backgroundColor: colors.honey }]}
+                    >
+                      <Ionicons name="train-outline" size={13} color={colors.honeyInk} />
+                      <Text numberOfLines={1} style={[styles.plannerLegActionText, { color: colors.honeyInk }]}>
+                        Transit to {destination.name}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            ) : null}
           </View>
           <Pressable
             accessibilityLabel="Back to Planner"
@@ -1569,6 +1602,9 @@ const styles = StyleSheet.create({
   plannerStopNumber: { alignItems: 'center', borderRadius: 999, height: 20, justifyContent: 'center', width: 20 },
   plannerStopNumberText: { fontFamily: 'Inter_700Bold', fontSize: 9 },
   plannerStopName: { flex: 1, fontFamily: 'Inter_600SemiBold', fontSize: 9 },
+  plannerLegActionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 7 },
+  plannerLegAction: { alignItems: 'center', borderRadius: 9, flexDirection: 'row', gap: 5, maxWidth: '100%', paddingHorizontal: 8, paddingVertical: 6 },
+  plannerLegActionText: { fontFamily: 'Inter_700Bold', fontSize: 9, maxWidth: 155 },
   backToPlanner: { alignItems: 'center', borderRadius: 11, flexDirection: 'row', gap: 5, paddingHorizontal: 10, paddingVertical: 9 },
   backToPlannerText: { fontFamily: 'Inter_700Bold', fontSize: 10 },
   mapMarker: { position: 'absolute', transform: [{ translateX: -19 }, { translateY: -32 }] },

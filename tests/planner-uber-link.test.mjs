@@ -50,8 +50,8 @@ test('Uber route rejects a destination with no usable coordinates or address', (
 test('Planner taxi action sends the first stop to Uber', () => {
   assert.match(plannerComponent, /View route/);
   assert.match(plannerComponent, /View planner route for walking and transit/);
-  assert.match(plannerComponent, /const firstStop = planSlots\[0\]/);
+  assert.match(plannerComponent, /const firstStop = displayPlanSlots\[0\]/);
   assert.match(plannerComponent, /buildPlannerUberLink\(firstStop, coordinates\)/);
   assert.match(plannerComponent, /onPress=\{\(\) => void openFirstStopInUber\(\)\}/);
-  assert.match(plannerComponent, /Uber from your location to \$\{planSlots\[0\]\.name\}/);
+  assert.match(plannerComponent, /Uber from your location to \$\{displayPlanSlots\[0\]\.name\}/);
 });

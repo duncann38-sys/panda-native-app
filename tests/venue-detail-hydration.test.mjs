@@ -55,18 +55,17 @@ test('simple list keeps its tap/save controls; full card keeps clock, gallery an
 });
 test('Planner uses a live Google Places query for typed areas and current-location gaps',async()=>{
   const planner = await readFile(new URL('../components/PandaPlannerSheet.tsx',import.meta.url),'utf8');
-  assert.match(planner,/liveVenues\.length === 0/);
-  assert.match(planner,/plannerLiveSearchQuery\(mode, locationQuery\)/);
+  assert.match(planner,/const needsNearbyDetails = !restoredPlan/);
+  assert.match(planner,/plannerLiveSearchQuery\(mode, locationQuery, morningOption\)/);
   assert.match(planner,/plannerSearchRequestBody/);
   assert.match(planner,/fetchPlannerSearchPages/);
   assert.match(planner,/plannerVenueMatchesArea/);
   assert.match(planner,/Searching live Google Places/);
   assert.match(planner,/Live Google Places results/);
   assert.doesNotMatch(planner,/discoveryMode: 'indexed-feed'/);
-  assert.match(planner,/localPlan\.some\(\(venue\) => !venue\)/);
-  assert.match(planner,/plannerVenueIsOpen\(venue\)/);
-  assert.match(planner,/plannerVenueMatchesStop\(venue, mode, stop\.label\)/);
-  assert.match(planner,/\.sort\(comparePlannerVenues\)/);
+  assert.match(planner,/plannerVenueOpenForSlot\(candidate, mode, stop\.label, morningOption\)/);
+  assert.match(planner,/plannerVenueMatchesStop\(venue, mode, stop\.label, morningOption, facts\)/);
+  assert.match(planner,/firstDistance - secondDistance \|\| comparePlannerVenues\(first, second\)/);
   assert.doesNotMatch(planner,/Stored lookup unavailable|stored ID index/i);
 });
 
@@ -77,8 +76,8 @@ test('Planner sheet keeps a polished visible handle and compact actions on sage'
   assert.match(planner,/backgroundColor: colors\.mint100/);
   assert.match(planner,/styles\.stopActions/);
   assert.match(planner,/styles\.plannerReserveButton/);
-  assert.match(planner,/height: 56/);
-  assert.match(planner,/width: 40/);
+  assert.match(planner,/height: 44/);
+  assert.match(planner,/width: 30/);
   assert.match(planner,/height: 28, marginTop: 0, minHeight: 28/);
   assert.doesNotMatch(planner,/Animated\.loop|pullHint/);
 });
