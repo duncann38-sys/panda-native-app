@@ -13,7 +13,7 @@ export type PlannerSearchResults<T> = {
 };
 
 export const PLANNER_SEARCH_MAX_PAGES = 3;
-export const PLANNER_SEARCH_TARGET_VENUES = 32;
+export const PLANNER_SEARCH_TARGET_VENUES = 60;
 
 export function plannerSearchRequestBody(
   query: string,
