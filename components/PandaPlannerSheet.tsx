@@ -632,9 +632,9 @@ export function PandaPlannerSheet({
             style={StyleSheet.absoluteFill}
           />
           <View style={[styles.pullHandleAccent, { backgroundColor: colors.honey }]} />
-          <MaterialCommunityIcons name="calendar-month-outline" size={14} color={colors.honey} />
+          <MaterialCommunityIcons name="calendar-month-outline" size={12} color={colors.honey} />
           <Text style={[styles.pullHandleText, { color: colors.honeySoft }]}>Plan</Text>
-          <Feather name="chevron-right" size={12} color={colors.honey} />
+          <Feather name="chevron-right" size={10} color={colors.honey} />
         </Pressable>
       </View>
 
@@ -1036,26 +1036,26 @@ const styles = StyleSheet.create({
   },
   pullHandle: {
     alignItems: 'center',
-    borderBottomRightRadius: 15,
-    borderTopRightRadius: 15,
+    borderBottomRightRadius: 12,
+    borderTopRightRadius: 12,
     borderWidth: 1,
     elevation: 12,
-    height: 56,
+    height: 44,
     justifyContent: 'center',
     overflow: 'hidden',
-    width: 40,
+    width: 30,
   },
   pullHandleAccent: {
     borderRadius: 2,
     height: 2,
-    marginBottom: 3,
-    width: 18,
+    marginBottom: 2,
+    width: 12,
   },
   pullHandleText: {
     fontFamily: 'Inter_700Bold',
-    fontSize: 8,
-    letterSpacing: 0.3,
-    marginTop: 1,
+    fontSize: 7,
+    letterSpacing: 0.2,
+    marginTop: 0,
   },
   modalRoot: { flex: 1, justifyContent: 'flex-end' },
   scrim: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(5, 26, 20, 0.48)' },

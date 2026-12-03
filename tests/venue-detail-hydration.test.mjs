@@ -76,8 +76,8 @@ test('Planner sheet keeps a polished visible handle and compact actions on sage'
   assert.match(planner,/backgroundColor: colors\.mint100/);
   assert.match(planner,/styles\.stopActions/);
   assert.match(planner,/styles\.plannerReserveButton/);
-  assert.match(planner,/height: 56/);
-  assert.match(planner,/width: 40/);
+  assert.match(planner,/height: 44/);
+  assert.match(planner,/width: 30/);
   assert.match(planner,/height: 28, marginTop: 0, minHeight: 28/);
   assert.doesNotMatch(planner,/Animated\.loop|pullHint/);
 });
