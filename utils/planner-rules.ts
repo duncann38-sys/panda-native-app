@@ -112,10 +112,18 @@ export function plannerPriceLevel(value: unknown) {
 }
 
 /** A selected price button means that exact listed Google price tier. */
-export function plannerVenueWithinBudget(venue: Venue, selectedPrice: string) {
+export function plannerVenueWithinBudget(venue: Pick<Venue, 'price'>, selectedPrice: string) {
   const level = plannerPriceLevel(venue.price);
   const selectedLevel = plannerPriceLevel(selectedPrice);
   return selectedLevel > 0 && level === selectedLevel;
+}
+
+/** Apply the exact selected tier before Planner trims the candidate pool. */
+export function filterPlannerCandidatesByPrice<T extends Pick<Venue, 'price'>>(
+  venues: T[],
+  selectedPrice: string,
+): T[] {
+  return venues.filter((venue) => plannerVenueWithinBudget(venue, selectedPrice));
 }
 
 export function comparePlannerVenues(first: Venue, second: Venue) {
