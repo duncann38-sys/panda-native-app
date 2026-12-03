@@ -12,8 +12,6 @@ const built = await build({
 const { mergePlannerVenueSources, plannerCandidateFactsFromDiscovery } = await import(
   `data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString('base64')}`
 );
-const monday = new Date(Date.UTC(2026, 11, 7, 10, 0));
-
 const baseVenue = (extra = {}) => ({
   id: 'ChIvenue123',
   name: 'Discovery cafe',
@@ -42,34 +40,20 @@ const baseVenue = (extra = {}) => ({
   ...extra,
 });
 
-test('Planner derives stop and opening facts from live Discovery results', () => {
+test('Planner derives service facts from Discovery without opening-hour eligibility', () => {
   const venue = baseVenue();
-  const morningFacts = plannerCandidateFactsFromDiscovery(
-    venue,
-    'morning',
-    ['Coffee', 'Breakfast'],
-    'proper-brekkie',
-  );
+  const morningFacts = plannerCandidateFactsFromDiscovery(venue);
   assert.equal(morningFacts.servesBreakfast, true);
   assert.equal(morningFacts.servesBrunch, true);
-  assert.equal(morningFacts.openByStop.Coffee, true);
-  assert.equal(morningFacts.openByStop.Breakfast, true);
-
-  const lunchFacts = plannerCandidateFactsFromDiscovery(venue, 'lunch', ['Lunch', 'Drinks'], 'on-the-go', monday);
+  assert.equal(Object.hasOwn(morningFacts, 'openByStop'), false);
+  const lunchFacts = plannerCandidateFactsFromDiscovery(venue);
   assert.equal(lunchFacts.servesLunch, true);
-  assert.equal(lunchFacts.openByStop.Lunch, true);
-  assert.equal(lunchFacts.openByStop.Drinks, true);
 });
 
-test('cached Discovery hours are not treated as current Planner verification', () => {
-  const facts = plannerCandidateFactsFromDiscovery(
-    baseVenue({ cached: true }),
-    'lunch',
-    ['Lunch', 'Drinks'],
-    'on-the-go',
-  );
-  assert.equal(facts.openByStop.Lunch, false);
-  assert.equal(facts.openByStop.Drinks, false);
+test('malformed Discovery category data does not crash Planner facts', () => {
+  const facts = plannerCandidateFactsFromDiscovery(baseVenue({ discoveryCategories: null }));
+  assert.equal(facts.servesBrunch, true);
+  assert.equal(Object.hasOwn(facts, 'openByStop'), false);
 });
 
 test('supplemental Planner data enriches Discovery without duplicating venue IDs', () => {
