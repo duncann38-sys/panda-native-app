@@ -18,10 +18,42 @@ export function plannerLiveSearchQuery(mode: PlannerRuleMode, location: string) 
   const baseQuery = mode === 'morning'
     ? 'coffee shops, cafes, bakeries, breakfast and brunch'
     : mode === 'lunch'
-      ? 'lunch restaurants and cafes'
+      ? 'lunch restaurants, pubs and bars'
       : 'dinner restaurants, cocktail bars, pubs and late-night venues';
   const area = plannerLocationQuery(location);
   return `${baseQuery}${area ? ` in ${area}` : ''}`.slice(0, 160);
+}
+
+const PLANNER_AREA_TERMS: Record<string, string[]> = {
+  chelsea: ['chelsea', 'sw3', 'sw10'],
+  battersea: ['battersea', 'sw11', 'sw8'],
+  mayfair: ['mayfair', 'w1j', 'w1k', 'w1s'],
+  soho: ['soho', 'w1d', 'w1f'],
+  shoreditch: ['shoreditch', 'e1', 'ec2a'],
+  kensington: ['kensington', 'w8', 'sw5', 'sw7'],
+  camden: ['camden', 'nw1'],
+  brixton: ['brixton', 'sw2', 'sw9'],
+};
+
+function matchesAreaTerm(text: string, term: string) {
+  const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(?:^|[^a-z0-9])${escaped}(?:$|[^a-z0-9])`).test(text);
+}
+
+/** Keep every stop in the requested neighbourhood; never trust the device GPS for typed areas. */
+export function plannerVenueMatchesArea(venue: Venue, requestedArea: string) {
+  const area = plannerLocationQuery(requestedArea);
+  if (!area) return true;
+  const normalizedText = [
+    venue.name,
+    venue.neighborhood,
+    venue.fullAddress,
+  ].filter(Boolean).join(' ').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const knownArea = Object.keys(PLANNER_AREA_TERMS).find((name) => matchesAreaTerm(area, name));
+  // The API geocodes and bounds-checks other typed areas before returning them.
+  if (!knownArea) return true;
+  const terms = PLANNER_AREA_TERMS[knownArea];
+  return terms.some((term) => matchesAreaTerm(normalizedText, term));
 }
 
 const categoryText = (venue: Venue) =>
@@ -59,7 +91,9 @@ export function plannerVenueMatchesStop(venue: Venue, mode: PlannerRuleMode, lab
   if (mode === 'lunch' && label === 'Lunch') {
     return isDining && (tags.has('Lunch') || venue.category === 'Restaurant' || venue.category === 'Pub');
   }
-  if (mode === 'lunch' && label === 'Coffee') return isCoffee;
+  if (mode === 'lunch' && label === 'Drinks') {
+    return isBarOrPub && (tags.has('Drinks') || tags.has('Bar') || tags.has('Pubs'));
+  }
   if (mode === 'night' && label === 'Dinner') return isDining && tags.has('Dinner');
   if (mode === 'night' && label === 'Drinks') return isBarOrPub && (tags.has('Drinks') || tags.has('Bar') || tags.has('Pubs'));
   if (mode === 'night' && label === 'Late night') {
@@ -77,9 +111,11 @@ export function plannerPriceLevel(value: unknown) {
   return Number.isFinite(numeric) ? Math.max(0, Math.min(4, Math.round(numeric))) : 0;
 }
 
-export function plannerVenueWithinBudget(venue: Venue, maximum: string) {
+/** A selected price button means that exact listed Google price tier. */
+export function plannerVenueWithinBudget(venue: Venue, selectedPrice: string) {
   const level = plannerPriceLevel(venue.price);
-  return level > 0 && level <= plannerPriceLevel(maximum);
+  const selectedLevel = plannerPriceLevel(selectedPrice);
+  return selectedLevel > 0 && level === selectedLevel;
 }
 
 export function comparePlannerVenues(first: Venue, second: Venue) {
