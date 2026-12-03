@@ -2,7 +2,7 @@ import type { Venue } from '@/data/venues';
 
 type BangingCardVenue = Pick<
   Venue,
-  'walkingTime' | 'distance' | 'distanceMeters' | 'bangingTransitMinutes' | 'bangingTransitEstimated' | 'type' | 'category'
+  'distance' | 'distanceMeters' | 'type' | 'category'
 >;
 
 function usableLabel(value: string | undefined): string {
@@ -17,23 +17,12 @@ function formatDistance(meters: number): string {
 }
 
 export function bangingCardTravelLabel(venue: BangingCardVenue): string {
-  const routeLabel = usableLabel(venue.walkingTime) || usableLabel(venue.distance);
-  if (routeLabel) {
-    const alreadyEstimated = /(?:~|approx(?:imately)?|estimate)/i.test(routeLabel);
-    return venue.bangingTransitEstimated && !alreadyEstimated ? `Approx. ${routeLabel}` : routeLabel;
-  }
-
-  if (Number.isFinite(venue.bangingTransitMinutes) && venue.bangingTransitMinutes! > 0) {
-    const minutes = `${Math.round(venue.bangingTransitMinutes!)} min walk`;
-    return venue.bangingTransitEstimated ? `Approx. ${minutes}` : minutes;
-  }
-
-  if (Number.isFinite(venue.distanceMeters) && venue.distanceMeters > 0) {
-    const distance = formatDistance(venue.distanceMeters);
-    return venue.bangingTransitEstimated ? `Approx. ${distance}` : distance;
-  }
-
-  return '';
+  const distance = usableLabel(venue.distance)
+    || (Number.isFinite(venue.distanceMeters) && venue.distanceMeters > 0
+      ? formatDistance(venue.distanceMeters)
+      : '');
+  if (!distance) return '';
+  return /(?:~|≈|approx(?:imately)?|estimate)/i.test(distance) ? distance : `Approx. ${distance}`;
 }
 
 export function bangingCardCuisineLabel(venue: BangingCardVenue): string {
