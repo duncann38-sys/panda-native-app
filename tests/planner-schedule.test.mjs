@@ -30,7 +30,7 @@ test('Lunch and post-lunch drinks are checked at their planned hours', () => {
   assert.equal(plannerVenueOpenForSlot(schedule, 'lunch', 'Lunch', 'on-the-go', monday), true);
   assert.equal(plannerVenueOpenForSlot(schedule, 'lunch', 'Drinks', 'on-the-go', monday), true);
   assert.equal(plannerSlotTimeLabel('lunch', 'Lunch'), '1:00 PM');
-  assert.equal(plannerSlotTimeLabel('lunch', 'Drinks'), '2:00 PM');
+  assert.equal(plannerSlotTimeLabel('lunch', 'Drinks'), '1:30 PM');
 });
 
 test('Late-night venues must still be open after midnight', () => {

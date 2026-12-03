@@ -33,7 +33,7 @@ function slotTime(
 
   const plannedMinutes: Record<PlannerRuleMode, Record<string, number>> = {
     morning: {},
-    lunch: { Lunch: 13 * 60, Drinks: 14 * 60 },
+    lunch: { Lunch: 13 * 60, Drinks: 13 * 60 + 30 },
     night: { Dinner: 19 * 60 + 30, Drinks: 21 * 60 + 30, 'Late night': 22 * 60 + 30 },
   };
   const minute = plannedMinutes[mode][label];
@@ -114,7 +114,7 @@ export function plannerSlotTimeLabel(
   if (mode === 'morning') return 'Open now';
   const times: Record<PlannerRuleMode, Record<string, string>> = {
     morning: {},
-    lunch: { Lunch: '1:00 PM', Drinks: '2:00 PM' },
+    lunch: { Lunch: '1:00 PM', Drinks: '1:30 PM' },
     night: { Dinner: '7:30 PM', Drinks: '9:30 PM', 'Late night': '10:30 PM and 12:30 AM' },
   };
   return times[mode][label] || 'Planned opening time';
