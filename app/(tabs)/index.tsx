@@ -438,6 +438,7 @@ function liveVenueFromResult(
     distanceMeters,
     description: `${result.type} near ${area}.`,
     hours: result.cachedAt ? 'Saved place · hours may have changed' : todayHours ?? 'Live hours unavailable',
+    openingHours: result.openingHours,
     feature: result.type,
     fullAddress: result.fullAddress || result.address,
     latitude: result.lat,
