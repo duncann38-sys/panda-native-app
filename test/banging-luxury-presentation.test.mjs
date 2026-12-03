@@ -6,6 +6,7 @@ const readSource = path => readFileSync(new URL(path, import.meta.url), 'utf8');
 const venueCard = readSource('../components/VenueCard.tsx');
 const bangingDrawer = readSource('../components/BangingDrawer.tsx');
 const venueDetail = readSource('../app/venue/[id].tsx');
+const venuePalette = readSource('../constants/venue-card-design.ts');
 
 test('Banging cards use the warm editorial surface without changing photo controls', () => {
   assert.match(venueCard, /const editorial = presentation === 'banging'/);
@@ -26,6 +27,8 @@ test('premium Banging details alone receive the champagne venue surface', () => 
   assert.match(venueDetail, /const venueSurface = paidPremium \? cardColors\.premiumSurface : cardColors\.surface/);
   assert.match(venueDetail, /const venueDetailsSoft = paidPremium \? cardColors\.goldSoft : cardColors\.soft/);
   assert.match(venueDetail, /paidPremium && styles\.paidPremiumTitle/);
+  assert.match(venuePalette, /premiumInk:\s*'#000000'/);
+  assert.match(venueDetail, /foreground=\{paidPremium \? cardColors\.premiumInk/);
 });
 
 test('Banging section uses the shared Panda palette and editorial heading', () => {

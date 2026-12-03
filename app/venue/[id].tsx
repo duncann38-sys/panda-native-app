@@ -623,10 +623,10 @@ export default function VenueDetailScreen() {
                 icon="star"
                 label={ratingCountLabel}
                 background={cardColors.goldSoft}
-                foreground={cardColors.goldInk}
+                foreground={paidPremium ? cardColors.premiumInk : cardColors.goldInk}
               />
             ) : null}
-            <MetaChip refined fontFamily={fonts.medium} label={displayedType} background={venueDetailsSoft} foreground={cardColors.ink} />
+            <MetaChip refined fontFamily={fonts.medium} label={displayedType} background={venueDetailsSoft} foreground={paidPremium ? cardColors.premiumInk : cardColors.ink} />
             {venue.source !== 'openstreetmap' ? (
               <MetaChip
                 refined
@@ -634,7 +634,7 @@ export default function VenueDetailScreen() {
                 icon="clock"
                 label={displayedOpenNow === null ? (profilePending ? 'Checking hours' : 'Hours unavailable') : displayedOpenNow ? 'Open now' : 'Closed'}
                 background={displayedOpenNow === null ? colors.muted : displayedOpenNow ? colors.openBackground : colors.closedBackground}
-                foreground={displayedOpenNow === null ? colors.mutedForeground : displayedOpenNow ? colors.openForeground : colors.closedForeground}
+                foreground={paidPremium ? cardColors.premiumInk : displayedOpenNow === null ? colors.mutedForeground : displayedOpenNow ? colors.openForeground : colors.closedForeground}
               />
             ) : null}
             {travelDistanceLabel ? (
@@ -644,7 +644,7 @@ export default function VenueDetailScreen() {
                 icon="map"
                 label={travelDistanceLabel}
                 background={paidPremium ? cardColors.goldSoft : colors.muted}
-                foreground={paidPremium ? cardColors.goldInk : colors.green800}
+                foreground={paidPremium ? cardColors.premiumInk : colors.green800}
               />
             ) : null}
           </View>

@@ -36,7 +36,7 @@ test('venue heading keeps its intrinsic height above the metadata chips', () => 
   }
   const titleNode = detail.match(/<Text[^>]+styles\.editorialTitle[^>]*>\{venue\.name\}<\/Text>/)?.[0];
   assert.ok(titleNode);
-  assert.match(titleNode, /fontFamily: fonts\.bold/);
+  assert.match(titleNode, /fontFamily: paidPremium \? fonts\.display : fonts\.bold/);
   assert.doesNotMatch(titleNode, /numberOfLines|adjustsFontSizeToFit/);
   assert.ok(detail.indexOf(titleNode) < detail.indexOf('<View style={styles.chips}>'));
 });
