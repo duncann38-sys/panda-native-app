@@ -26,7 +26,8 @@ export function plannerSearchRequestUrl(
   const area = options.area.trim();
   if (area) {
     url.searchParams.set('area', area);
-  } else if (options.coordinates
+  }
+  if (options.coordinates
     && Number.isFinite(options.coordinates.latitude)
     && Number.isFinite(options.coordinates.longitude)) {
     url.searchParams.set('latitude', String(options.coordinates.latitude));

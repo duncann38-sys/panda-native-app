@@ -1,9 +1,11 @@
 import type { Venue } from '@/data/venues';
 import { plannerDistanceMeters, plannerShuffleCandidate } from './planner-rules';
 
-export const PLANNER_TOTAL_WALK_MAX_MINUTES = 30;
-export const PLANNER_LEG_MAX_WALK_MINUTES = PLANNER_TOTAL_WALK_MAX_MINUTES;
-export const PLANNER_LEG_MAX_TRANSIT_MINUTES = 60;
+export const PLANNER_LEG_MAX_WALK_MINUTES = 25;
+/** @deprecated Walking limits apply per leg; this alias remains for older Planner callers. */
+export const PLANNER_TOTAL_WALK_MAX_MINUTES = PLANNER_LEG_MAX_WALK_MINUTES;
+export const PLANNER_WALKING_RADIUS_METERS = 2_000;
+export const PLANNER_LEG_MAX_TRANSIT_MINUTES = 25;
 export const PLANNER_LEG_MAX_UBER_MINUTES = 35;
 export const PLANNER_ROUTE_MATRIX_LIMIT = 20;
 
@@ -39,13 +41,12 @@ function withinLimit(minutes: number | null | undefined, limit: number) {
   return typeof minutes === 'number' && Number.isFinite(minutes) && minutes >= 0 && minutes <= limit;
 }
 
-/** Spend the total walking budget in route order, then use transit and Uber. */
+/** Choose a route mode independently per leg; transit and Uber are fallbacks. */
 export function choosePlannerItineraryLegs(
   orderedLegKeys: string[],
   optionsByLeg: Record<string, PlannerLegOptions | null | undefined>,
-  totalWalkLimit = PLANNER_TOTAL_WALK_MAX_MINUTES,
+  maxWalkPerLeg = PLANNER_LEG_MAX_WALK_MINUTES,
 ): Record<string, PlannerLegChoice> {
-  let walkRemaining = Math.max(0, totalWalkLimit);
   const selected: Record<string, PlannerLegChoice> = {};
   for (const key of orderedLegKeys) {
     if (!Object.prototype.hasOwnProperty.call(optionsByLeg, key)) {
@@ -57,8 +58,7 @@ export function choosePlannerItineraryLegs(
       selected[key] = { mode: null, durationMinutes: null, pending: false };
       continue;
     }
-    if (withinLimit(options.walking, walkRemaining)) {
-      walkRemaining -= options.walking!;
+    if (withinLimit(options.walking, maxWalkPerLeg)) {
       selected[key] = { mode: 'walking', durationMinutes: options.walking, pending: false };
     } else if (withinLimit(options.transit, PLANNER_LEG_MAX_TRANSIT_MINUTES)) {
       selected[key] = { mode: 'transit', durationMinutes: options.transit, pending: false };

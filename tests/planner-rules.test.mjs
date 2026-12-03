@@ -21,6 +21,7 @@ const {
   plannerVenueIsOpen,
   plannerVenueMatchesStop,
   plannerVenueWithinBudget,
+  sortPlannerCandidates,
 } = await import(
   `data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString('base64')}`
 );
@@ -119,6 +120,7 @@ test('Proper breakfast means a sit-down venue with confirmed breakfast service',
     false,
   );
   assert.equal(plannerVenueMatchesStop(cafe, 'morning', 'Breakfast', 'proper-brekkie', { servesBreakfast: false }), false);
+  assert.equal(plannerVenueMatchesStop(cafe, 'morning', 'Breakfast', 'proper-brekkie', { servesBreakfast: true, dineIn: false }), false);
   assert.equal(plannerVenueMatchesStop(dinnerOnly, 'lunch', 'Lunch', 'on-the-go', { servesLunch: false }), false);
   assert.equal(plannerVenueMatchesStop(dinnerOnly, 'night', 'Dinner', 'on-the-go', { servesDinner: false }), false);
 });
@@ -133,6 +135,7 @@ test('night stops keep dinner, drinks and late-night venues in their own roles',
   const restaurant = venue('restaurant', 'Restaurant', 'Restaurant', { discoveryCategories: ['Dinner'] });
   const cocktailBar = venue('cocktail', 'Bar', 'Cocktail Bar', { discoveryCategories: ['Bar', 'Drinks'] });
   const nightclub = venue('club', 'Bar', 'Nightclub');
+  const googleNightclub = venue('google-club', 'Bar', 'night_club', { discoveryCategories: ['Nightlife', 'Bar'] });
   const lateBar = venue('late-bar', 'Bar', 'Swanky Late Bar', { discoveryCategories: ['Nightlife', 'Bar', 'Drinks'] });
   const membersClub = venue('members', 'Bar', "Private Members' Club");
   assert.equal(plannerVenueMatchesStop(restaurant, 'night', 'Dinner'), true);
@@ -140,6 +143,7 @@ test('night stops keep dinner, drinks and late-night venues in their own roles',
   assert.equal(plannerVenueMatchesStop(cocktailBar, 'night', 'Drinks'), true);
   assert.equal(plannerVenueMatchesStop(cocktailBar, 'night', 'Late night'), false);
   assert.equal(plannerVenueMatchesStop(nightclub, 'night', 'Late night'), true);
+  assert.equal(plannerVenueMatchesStop(googleNightclub, 'night', 'Late night'), true);
   assert.equal(plannerVenueMatchesStop(lateBar, 'night', 'Late night'), true);
   assert.equal(plannerVenueMatchesStop(membersClub, 'night', 'Late night'), true);
 });
@@ -172,6 +176,21 @@ test('legacy price helpers are not used to select Planner results', () => {
   const selected = filterPlannerCandidatesByPrice(venues, '£££');
   assert.equal(selected.length, 43);
   assert.ok(selected.every((candidate) => candidate.price === '££' || candidate.price === '£££'));
+});
+
+test('main meal stops prefer premium venues while later stops stay nearest to the previous venue', () => {
+  const candidates = [
+    venue('cheap', 'Restaurant', 'Restaurant', { price: '£', distanceMeters: 100 }),
+    venue('premium', 'Restaurant', 'Restaurant', { price: '£££', distanceMeters: 500 }),
+    venue('mid', 'Restaurant', 'Restaurant', { price: '££', distanceMeters: 250 }),
+    venue('unpriced', 'Restaurant', 'Restaurant', { price: '', distanceMeters: 50 }),
+  ];
+  assert.deepEqual(sortPlannerCandidates(candidates, 'lunch', 0).map((item) => item.id), [
+    'premium', 'mid', 'cheap', 'unpriced',
+  ]);
+  assert.deepEqual(sortPlannerCandidates(candidates, 'lunch', 1).map((item) => item.id), [
+    'unpriced', 'cheap', 'mid', 'premium',
+  ]);
 });
 
 test('Shuffle starts with the closest sorted candidate and advances on each tap', () => {
