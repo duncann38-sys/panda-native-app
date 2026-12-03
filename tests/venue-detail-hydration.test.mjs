@@ -66,7 +66,7 @@ test('Planner reuses local results and progressively supplements them from Plann
   assert.match(planner,/Live Google Places results/);
   assert.doesNotMatch(planner,/filterPlannerCandidatesByPrice|discoveryMode: 'indexed-feed'/);
   assert.match(planner,/plannerVenueMatchesStop\(venue, mode, label, morningOption, candidateFacts\[venue\.id\]\)/);
-  assert.match(planner,/firstDistance - secondDistance \|\| comparePlannerVenues\(first, second\)/);
+  assert.match(planner,/sortPlannerCandidates\(candidates, mode, stopIndex, anchor\)/);
   assert.doesNotMatch(planner,/Stored lookup unavailable|stored ID index/i);
 });
 
@@ -76,7 +76,7 @@ test('Planner sheet keeps a polished visible handle and compact actions on sage'
   assert.match(planner,/calendar-month-outline/);
   assert.match(planner,/backgroundColor: colors\.mint100/);
   assert.match(planner,/styles\.stopActions/);
-  assert.match(planner,/styles\.plannerReserveButton/);
+  assert.match(planner,/styles\.quickReserveButton/);
   assert.match(planner,/height: 44/);
   assert.match(planner,/width: 30/);
   assert.match(planner,/pullHandleText: \{[\s\S]*?fontSize: 7,[\s\S]*?marginTop: 0,/);
