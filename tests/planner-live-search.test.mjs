@@ -18,14 +18,14 @@ const plannerSource = await readFile(new URL('../components/PandaPlannerSheet.ts
 test('typed-area requests use the area and never include the phone GPS location', () => {
   assert.deepEqual(
     plannerSearchRequestBody('dinner in Chelsea', 'Chelsea', { latitude: 51.46, longitude: -0.16 }),
-    { venuesOnly: true, plannerSearch: true, query: 'dinner in Chelsea', openNow: true, area: 'Chelsea' },
+    { venuesOnly: true, plannerSearch: true, query: 'dinner in Chelsea', openNow: false, area: 'Chelsea' },
   );
 });
 
 test('current-location searches retain their GPS coordinates', () => {
   assert.deepEqual(
     plannerSearchRequestBody('coffee shops', '', { latitude: 51.46, longitude: -0.16 }),
-    { venuesOnly: true, plannerSearch: true, query: 'coffee shops', openNow: true, location: { lat: 51.46, lng: -0.16 } },
+    { venuesOnly: true, plannerSearch: true, query: 'coffee shops', openNow: false, location: { lat: 51.46, lng: -0.16 } },
   );
 });
 
@@ -33,6 +33,8 @@ test('current-location venue selection uses the phone distance limit', () => {
   assert.match(plannerSource, /plannerVenueWithinCurrentLocationRadius\(venue, currentLocationCoordinates\)/);
   assert.match(plannerSource, /plannerVenueWithinCurrentLocationRadius\(venue, coordinates\)/);
   assert.match(plannerSource, /within \$\{\(PLANNER_CURRENT_LOCATION_RADIUS_METERS \/ 1000\)\.toFixed\(1\)\} km/);
+  assert.match(plannerSource, /loadPlannerOriginWalkingRoute\(/);
+  assert.match(plannerSource, /plannerWalkWithinLimit\(route\.durationMinutes\)/);
 });
 
 test('Planner loads all three bounded pages and deduplicates Place IDs', async () => {
@@ -68,9 +70,16 @@ test('Planner loads all three bounded pages and deduplicates Place IDs', async (
 
 test('price changes refresh the pool and exact-tier filtering precedes verification', () => {
   assert.match(plannerSource, /remotePrice === price/);
-  assert.match(plannerSource, /\[locationQuery, mode, open, needsNearbyDetails, restoredPlan, gpsLatitude, gpsLongitude, price\]/);
+  assert.match(plannerSource, /\[locationQuery, mode, morningOption, open, needsNearbyDetails/);
   assert.match(
     plannerSource,
     /filterPlannerCandidatesByPrice\(areaCandidates, price\);\s*const verified = await verifyPlannerCandidates\(\s*priceCandidates/s,
   );
+});
+
+test('Morning exposes the automatic On the go and Proper brekkie choices', () => {
+  assert.match(plannerSource, /testID=\{`planner-morning-\$\{option\.value\}`\}/);
+  assert.match(plannerSource, /setMorningOption\(getDefaultPlannerMorningOption\(\)\)/);
+  assert.match(plannerSource, /servesBreakfast: candidate\.servesBreakfast/);
+  assert.match(plannerSource, /plannerVenueOpenForSlot\(candidate, mode, stop\.label, morningOption\)/);
 });

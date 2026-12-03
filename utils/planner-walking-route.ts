@@ -15,6 +15,34 @@ export type PlannerWalkingLeg = {
   overLimit: boolean;
 };
 
+export async function loadPlannerOriginWalkingRoute(
+  destination: Venue,
+  origin: { latitude: number; longitude: number },
+  apiBase: string,
+  signal: AbortSignal,
+  request: typeof fetch = fetch,
+): Promise<{ durationMinutes: number; distanceMeters: number }> {
+  if (
+    !/^ChI[\w-]+$/.test(destination.id)
+    || !Number.isFinite(destination.latitude) || !Number.isFinite(destination.longitude)
+    || !Number.isFinite(origin.latitude) || !Number.isFinite(origin.longitude)
+    || Math.abs(origin.latitude) > 90 || Math.abs(origin.longitude) > 180
+  ) throw new Error('Valid phone and Google venue coordinates are required for walking verification');
+
+  const response = await request(
+    `${apiBase}/api/partner/venues/${encodeURIComponent(destination.id)}/walking`
+    + `?latitude=${encodeURIComponent(origin.latitude)}&longitude=${encodeURIComponent(origin.longitude)}`,
+    { signal },
+  );
+  if (!response.ok) throw new Error('Walking time could not be verified');
+  const data = await response.json() as Record<string, unknown>;
+  if (
+    typeof data.durationMinutes !== 'number' || !Number.isFinite(data.durationMinutes) || data.durationMinutes < 0
+    || typeof data.distanceMeters !== 'number' || !Number.isFinite(data.distanceMeters) || data.distanceMeters < 0
+  ) throw new Error('A verified walking time was not returned');
+  return { durationMinutes: data.durationMinutes, distanceMeters: data.distanceMeters };
+}
+
 export async function loadPlannerWalkingRoute(
   stops: Venue[],
   apiBase: string,

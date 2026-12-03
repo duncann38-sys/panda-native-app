@@ -10,7 +10,7 @@ const built = await build({
   format: 'esm',
   write: false,
 });
-const { PLANNER_MAX_WALK_MINUTES, plannerWalkWithinLimit } = await import(
+const { PLANNER_MAX_WALK_MINUTES, loadPlannerOriginWalkingRoute, plannerWalkWithinLimit } = await import(
   `data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString('base64')}`
 );
 const transitBuilt = await build({
@@ -32,6 +32,34 @@ test('Planner walking routes stop at 40 minutes', () => {
   assert.equal(plannerWalkWithinLimit(40), true);
   assert.equal(plannerWalkWithinLimit(40.1), false);
   assert.equal(plannerWalkWithinLimit(55), false);
+});
+
+test('current-location Planner verifies the actual phone-to-first-stop walking time', async () => {
+  let requestedUrl = '';
+  const route = await loadPlannerOriginWalkingRoute(
+    { id: 'ChItest', latitude: 51.52, longitude: -0.12 },
+    { latitude: 51.5, longitude: -0.1 },
+    'https://panda.example',
+    new AbortController().signal,
+    async (url) => {
+      requestedUrl = url;
+      return { ok: true, json: async () => ({ durationMinutes: 39, distanceMeters: 2700 }) };
+    },
+  );
+  const parsed = new URL(requestedUrl);
+  assert.equal(parsed.searchParams.get('latitude'), '51.5');
+  assert.equal(parsed.searchParams.get('longitude'), '-0.1');
+  assert.equal(route.durationMinutes, 39);
+  assert.equal(plannerWalkWithinLimit(route.durationMinutes), true);
+
+  const longWalk = await loadPlannerOriginWalkingRoute(
+    { id: 'ChItest', latitude: 51.52, longitude: -0.12 },
+    { latitude: 51.5, longitude: -0.1 },
+    'https://panda.example',
+    new AbortController().signal,
+    async () => ({ ok: true, json: async () => ({ durationMinutes: 68, distanceMeters: 5100 }) }),
+  );
+  assert.equal(plannerWalkWithinLimit(longWalk.durationMinutes), false);
 });
 
 test('Planner applies the limit to phone-to-stop and stop-to-stop walks only', () => {

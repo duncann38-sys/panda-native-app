@@ -12,7 +12,9 @@ const built = await build({
 const {
   comparePlannerVenues,
   filterPlannerCandidatesByPrice,
+  getDefaultPlannerMorningOption,
   plannerLiveSearchQuery,
+  plannerDistanceMeters,
   plannerLocationQuery,
   plannerVenueMatchesArea,
   plannerVenueIsOpen,
@@ -38,13 +40,20 @@ const venue = (id, category, type, extra = {}) => ({
   ...extra,
 });
 
-test('typed areas stay in the live query and mode wording matches the plan', () => {
+test('typed areas and Morning options stay in their live query', () => {
   assert.equal(plannerLocationQuery('Current location'), '');
   assert.equal(plannerLocationQuery('Plan my morning in Chelsea'), 'chelsea');
   assert.equal(plannerLocationQuery('Sutton in Ashfield'), 'sutton in ashfield');
-  assert.match(plannerLiveSearchQuery('morning', 'Chelsea'), /coffee shops.*breakfast.*in chelsea/i);
-  assert.match(plannerLiveSearchQuery('lunch', 'Chelsea'), /lunch restaurants.*pubs.*bars.*in chelsea/i);
-  assert.match(plannerLiveSearchQuery('night', 'Chelsea'), /dinner restaurants.*cocktail bars.*in chelsea/i);
+  assert.match(plannerLiveSearchQuery('morning', 'Chelsea', 'on-the-go'), /grab and go.*coffee shops.*food trucks.*in chelsea/i);
+  assert.match(plannerLiveSearchQuery('morning', 'Chelsea', 'proper-brekkie'), /sit down breakfast.*brunch restaurants.*in chelsea/i);
+  assert.match(plannerLiveSearchQuery('lunch', 'Chelsea'), /casual lunch.*pubs.*afternoon drinks.*in chelsea/i);
+  assert.match(plannerLiveSearchQuery('night', 'Chelsea'), /upscale dinner.*cocktail bars.*late night lounges.*in chelsea/i);
+});
+
+test('Morning smart default is commuter-friendly on weekday mornings', () => {
+  assert.equal(getDefaultPlannerMorningOption(new Date(2026, 11, 7, 9, 59)), 'on-the-go');
+  assert.equal(getDefaultPlannerMorningOption(new Date(2026, 11, 7, 10, 0)), 'proper-brekkie');
+  assert.equal(getDefaultPlannerMorningOption(new Date(2026, 11, 5, 8, 30)), 'proper-brekkie');
 });
 
 test('typed Planner searches cannot mix Chelsea, Battersea and Mayfair venues', () => {
@@ -78,6 +87,22 @@ test('morning and lunch stops only accept their intended categories', () => {
   assert.equal(plannerVenueMatchesStop(venue('bar', 'Bar', 'Cocktail Bar'), 'lunch', 'Drinks'), true);
 });
 
+test('meal service facts exclude dinner-only lunch spots and require breakfast for Proper brekkie', () => {
+  const cafe = venue('cafe', 'Coffee', 'Cafe');
+  const dinnerOnly = venue('dinner-only', 'Restaurant', 'Restaurant');
+  assert.equal(plannerVenueMatchesStop(cafe, 'morning', 'Coffee', 'proper-brekkie', { servesBreakfast: true }), true);
+  assert.equal(plannerVenueMatchesStop(cafe, 'morning', 'Breakfast', 'proper-brekkie', { servesBrunch: true }), true);
+  assert.equal(plannerVenueMatchesStop(cafe, 'morning', 'Breakfast', 'proper-brekkie', { servesBreakfast: false }), false);
+  assert.equal(plannerVenueMatchesStop(dinnerOnly, 'lunch', 'Lunch', 'on-the-go', { servesLunch: false }), false);
+  assert.equal(plannerVenueMatchesStop(dinnerOnly, 'night', 'Dinner', 'on-the-go', { servesDinner: false }), false);
+});
+
+test('nearest Planner results use live coordinates instead of stale cached distances', () => {
+  const origin = { latitude: 51.5074, longitude: -0.1278 };
+  const close = { latitude: 51.5186, longitude: -0.1278 };
+  const far = { latitude: 51.54, longitude: -0.1278 };
+  assert.ok(plannerDistanceMeters(origin, close) < plannerDistanceMeters(origin, far));
+});
 test('night stops keep dinner, drinks and late-night venues in their own roles', () => {
   const restaurant = venue('restaurant', 'Restaurant', 'Restaurant', { discoveryCategories: ['Dinner'] });
   const cocktailBar = venue('cocktail', 'Bar', 'Cocktail Bar', { discoveryCategories: ['Bar', 'Drinks'] });

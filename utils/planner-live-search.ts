@@ -26,7 +26,7 @@ export function plannerSearchRequestBody(
     venuesOnly: true,
     plannerSearch: true,
     query,
-    openNow: true,
+    openNow: false,
     ...(normalizedArea
       ? { area: normalizedArea }
       : coordinates
