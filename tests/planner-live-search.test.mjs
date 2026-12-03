@@ -21,6 +21,7 @@ const {
 );
 const plannerSource = await readFile(new URL('../components/PandaPlannerSheet.tsx', import.meta.url), 'utf8');
 const candidateSource = await readFile(new URL('../utils/planner-candidates.ts', import.meta.url), 'utf8');
+const discoverySource = await readFile(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
 
 test('typed-area requests use the area and never include the phone GPS location', () => {
   assert.deepEqual(
@@ -111,11 +112,19 @@ test('Planner runs three focused searches and interleaves unique nearby results'
 
 test('price changes refresh the pool and exact-tier filtering precedes verification', () => {
   assert.match(plannerSource, /remotePrice === price/);
-  assert.match(plannerSource, /\[locationQuery, mode, morningOption, open, needsNearbyDetails/);
+  assert.match(plannerSource, /\[locationQuery, mode, morningOption, open, needsSupplementalSearch/);
   assert.match(
     plannerSource,
     /filterPlannerCandidatesByPrice\(areaCandidates, price\);\s*const verified = await verifyPlannerCandidates\(\s*priceCandidates/s,
   );
+});
+
+test('Planner starts with Discovery results and supplements only missing stops', () => {
+  assert.match(plannerSource, /plannerCandidateFactsFromDiscovery/);
+  assert.match(discoverySource, /openingHours: result\.openingHours/);
+  assert.match(plannerSource, /locationQuery \? \[\] : liveVenues/);
+  assert.match(plannerSource, /mergePlannerVenueSources\(locationQuery \? \[\] : liveVenues, remoteCandidates\)/);
+  assert.match(plannerSource, /Boolean\(locationQuery\) \|\| localPlan\.some\(\(venue\) => !venue\)/);
 });
 
 test('Planner shows descending price buttons and migrates the retired four-pound choice', () => {
