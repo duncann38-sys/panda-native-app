@@ -34,29 +34,41 @@ export function plannerLiveSearchQueries(
   morningOption: PlannerMorningOption = 'on-the-go',
   price = '££',
 ) {
-  const upscale = price === '££££' ? 'very expensive ' : price === '£££' ? 'upscale ' : '';
+  const pricePrefix = price === '£££' ? 'luxury ' : price === '£' ? 'affordable ' : '';
   const queries = mode === 'morning'
     ? morningOption === 'on-the-go'
-      ? [
-          'coffee shops and cafes',
-          'bakeries and grab-and-go breakfast sandwiches',
-          'Starbucks, Pret and Black Sheep Coffee',
-        ]
-      : [
-          'sit-down breakfast cafes serving breakfast',
-          'breakfast restaurants and brunch restaurants',
-          'independent cafes serving a full breakfast',
-        ]
+      ? price === '£££'
+        ? [
+            'luxury hotel coffee lounges and lobby cafes',
+            'five-star hotel cafes, patisseries and bakeries',
+            'upscale independent coffee shops',
+          ]
+        : [
+            `${pricePrefix}coffee shops and cafes`,
+            `${pricePrefix}bakeries and grab-and-go breakfast sandwiches`,
+            `${pricePrefix}Starbucks, Pret and Black Sheep Coffee`,
+          ]
+      : price === '£££'
+        ? [
+            'luxury hotel breakfast restaurants',
+            'five-star hotel breakfast and brunch',
+            'upscale sit-down breakfast cafes',
+          ]
+        : [
+            `${pricePrefix}sit-down breakfast cafes serving breakfast`,
+            `${pricePrefix}breakfast restaurants and brunch restaurants`,
+            `${pricePrefix}independent cafes serving a full breakfast`,
+          ]
     : mode === 'lunch'
       ? [
-          `${upscale}restaurants serving lunch`,
-          `${upscale}pubs, bars and wine bars for afternoon drinks`,
-          `${upscale}cafes and restaurants serving lunch`,
+          `${pricePrefix}restaurants serving lunch`,
+          `${pricePrefix}pubs, bars and wine bars for afternoon drinks`,
+          `${pricePrefix}cafes and restaurants serving lunch`,
         ]
       : [
-          `${upscale}fine dining restaurants`,
-          `${upscale}cocktail bars, wine bars and hotel bars`,
-          `${upscale}late-night bars, pubs and members clubs`,
+          `${pricePrefix}fine dining restaurants`,
+          `${pricePrefix}cocktail bars, wine bars and hotel bars`,
+          `${pricePrefix}late-night bars, pubs and members clubs`,
         ];
   const area = plannerLocationQuery(location);
   return queries.map((query) => `${query}${area ? ` in ${area}` : ''}`.slice(0, 160));
@@ -125,7 +137,7 @@ export function plannerVenueMatchesStop(
   const isDining = venue.category === 'Restaurant' || venue.category === 'Pub'
     || /\b(?:restaurant|pub|gastropub)\b/.test(text);
   const venueType = `${venue.type} ${venue.feature}`.toLowerCase();
-  const explicitDrinkType = /\b(?:pub|bar|wine bar|cocktail bar|tavern|brewery|taproom)\b/.test(venueType);
+  const explicitDrinkType = /\b(?:pub|bar|wine bar|cocktail bar|lounge|tavern|brewery|taproom)\b/.test(venueType);
   const restaurantType = /\b(?:tapas|restaurant|brasserie|bistro|pizzeria|steakhouse)\b/.test(venueType);
   const isDrinkVenue = explicitDrinkType && !restaurantType;
   const hasSitDownBreakfastType = /\b(?:restaurant|cafe|brunch|bistro)\b/.test(venueType);
@@ -171,7 +183,8 @@ export function plannerPriceLevel(value: unknown) {
 export function plannerVenueWithinBudget(venue: Pick<Venue, 'price'>, selectedPrice: string) {
   const level = plannerPriceLevel(venue.price);
   const selectedLevel = plannerPriceLevel(selectedPrice);
-  return selectedLevel > 0 && level === selectedLevel;
+  if (selectedLevel < 1 || selectedLevel > 3) return false;
+  return selectedLevel === 3 ? level === 3 || level === 4 : level === selectedLevel;
 }
 
 export function plannerDistanceMeters(
