@@ -229,7 +229,10 @@ export default function VenueDetailScreen() {
   const screenBottomInset =
     Platform.OS === 'web' ? 0 : Math.max(insets.bottom, Platform.OS === 'android' ? 24 : 0);
   const { cardColors, fonts } = useVenueCardDesign('light');
-  const venueSurface = cardColors.surface;
+  const paidPremium = Boolean(venue?.premium && venue?.banging);
+  const venueSurface = paidPremium ? cardColors.premiumSurface : cardColors.surface;
+  const venueDetailsSoft = paidPremium ? cardColors.goldSoft : cardColors.soft;
+  const venueDetailsBorder = paidPremium ? cardColors.gold : cardColors.border;
   const detailsCanScroll =
     scrollViewportHeight > 0 && scrollContentHeight > scrollViewportHeight + 2;
 
@@ -353,7 +356,6 @@ export default function VenueDetailScreen() {
       venue.neighborhood,
     ].find((candidate): candidate is string => typeof candidate === 'string' && candidate.trim().length > 0)?.trim()
       || 'Address unavailable';
-  const paidPremium = Boolean(venue.premium && venue.banging);
   const travelDistanceLabel = [venue.distance, venue.walkingTime]
     .filter((part) => typeof part === 'string' && part.trim().length > 0)
     .join(' · ');
@@ -539,7 +541,7 @@ export default function VenueDetailScreen() {
   }
 
   return (
-    <View style={[styles.screen, { backgroundColor: colors.ivory, paddingBottom: screenBottomInset }]}>
+    <View style={[styles.screen, { backgroundColor: venueSurface, paddingBottom: screenBottomInset }]}>
       {/* Fixed hero area: only the venue information panel below it scrolls. */}
       <View style={{ height: heroHeight, backgroundColor: 'transparent' }}>
         {photos.length === 0 ? (
@@ -567,7 +569,7 @@ export default function VenueDetailScreen() {
             {
               backgroundColor: venueSurface,
               shadowColor: cardColors.ink,
-              borderBottomColor: cardColors.rule,
+              borderBottomColor: paidPremium ? cardColors.gold : cardColors.rule,
             },
           ]}
         >
@@ -600,14 +602,14 @@ export default function VenueDetailScreen() {
 
           <View style={styles.venueTitleRow}>
             <View style={styles.editorialHeading}>
-              <Text numberOfLines={1} style={[styles.editorialKicker, { fontFamily: fonts.bold, color: cardColors.muted }]}>
+              <Text numberOfLines={1} style={[styles.editorialKicker, { fontFamily: fonts.bold, color: paidPremium ? cardColors.goldInk : cardColors.muted }]}>
                 THE LOCAL EDIT{venue.neighborhood ? ` · ${venue.neighborhood.toUpperCase()}` : ''}
               </Text>
-              <Text style={[styles.title, styles.venueTitle, styles.editorialTitle, { color: cardColors.ink, fontFamily: fonts.bold }]}>{venue.name}</Text>
+              <Text style={[styles.title, styles.venueTitle, styles.editorialTitle, paidPremium && styles.paidPremiumTitle, { color: cardColors.ink, fontFamily: paidPremium ? fonts.display : fonts.bold }]}>{venue.name}</Text>
               {paidPremium ? <View style={[styles.paidPremiumUnderline, { backgroundColor: colors.gold }]} /> : null}
             </View>
             {!isNonHospitalityVenue(venue) && displayedPrice ? (
-              <View style={[styles.editorialPrice, { backgroundColor: cardColors.soft }]}>
+              <View style={[styles.editorialPrice, { backgroundColor: venueDetailsSoft, borderColor: venueDetailsBorder }]}>
                 <Text style={[styles.editorialPriceText, { color: cardColors.ink, fontFamily: fonts.bold }]}>{displayedPrice}</Text>
               </View>
             ) : null}
@@ -624,7 +626,7 @@ export default function VenueDetailScreen() {
                 foreground={cardColors.goldInk}
               />
             ) : null}
-            <MetaChip refined fontFamily={fonts.medium} label={displayedType} background={cardColors.soft} foreground={cardColors.ink} />
+            <MetaChip refined fontFamily={fonts.medium} label={displayedType} background={venueDetailsSoft} foreground={cardColors.ink} />
             {venue.source !== 'openstreetmap' ? (
               <MetaChip
                 refined
@@ -641,8 +643,8 @@ export default function VenueDetailScreen() {
                 fontFamily={fonts.medium}
                 icon="map"
                 label={travelDistanceLabel}
-                background={colors.muted}
-                foreground={colors.green800}
+                background={paidPremium ? cardColors.goldSoft : colors.muted}
+                foreground={paidPremium ? cardColors.goldInk : colors.green800}
               />
             ) : null}
           </View>
@@ -674,17 +676,17 @@ export default function VenueDetailScreen() {
                 styles.contextPanel,
                 styles.editorialContext,
                 {
-                  backgroundColor: cardColors.soft,
-                  borderColor: cardColors.border,
+                  backgroundColor: venueDetailsSoft,
+                  borderColor: venueDetailsBorder,
                 },
               ]}
             >
               {displayedDescription ? (
-                <Text style={[styles.description, styles.editorialDescription, { color: cardColors.muted, fontFamily: fonts.medium }]}>{displayedDescription}</Text>
+                <Text style={[styles.description, styles.editorialDescription, { color: paidPremium ? cardColors.goldInk : cardColors.muted, fontFamily: fonts.medium }]}>{displayedDescription}</Text>
               ) : null}
 
               <View style={styles.addressRow}>
-                <View style={[styles.addressIcon, styles.editorialAddressIcon, { backgroundColor: cardColors.soft }]}>
+                <View style={[styles.addressIcon, styles.editorialAddressIcon, { backgroundColor: venueDetailsSoft }]}>
                   <PandaIcon name="map-pin" size={17} color={cardColors.greenAction} />
                 </View>
                 <View style={styles.addressTextContainer}>
@@ -2079,6 +2081,7 @@ const styles = StyleSheet.create({
   editorialHeading: { flex: 1, minWidth: 0 },
   editorialKicker: { fontSize: 9, lineHeight: 13, letterSpacing: 1.8, marginBottom: 7 },
   editorialTitle: { fontSize: 30, lineHeight: 39, fontWeight: '700', letterSpacing: -0.7 },
+  paidPremiumTitle: { fontSize: 31, lineHeight: 38, fontWeight: '400', letterSpacing: -0.55 },
   editorialPrice: {
     borderRadius: 12,
     borderWidth: StyleSheet.hairlineWidth,

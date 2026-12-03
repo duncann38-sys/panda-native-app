@@ -23,6 +23,7 @@ import {
   VENUE_PREVIEW_SIDE_PADDING,
   venuePreviewCardWidth,
 } from '@/constants/venue-preview-layout';
+import { venueCardPalette } from '@/constants/venue-card-design';
 import type { Venue } from '@/data/venues';
 import { useColors } from '@/hooks/useColors';
 import { useVenueImpressions } from '@/hooks/useVenueImpressions';
@@ -103,7 +104,7 @@ export function BangingDrawer({
   const cardWidth = venuePreviewCardWidth(width);
   const cardGap = VENUE_PREVIEW_CARD_GAP;
   const sidePadding = VENUE_PREVIEW_SIDE_PADDING;
-  const drawerSurface = '#FFFBF1';
+  const drawerSurface = venueCardPalette.surface;
 
   const settleDrawer = useCallback(
     (nextOpen: boolean) => {
@@ -316,14 +317,15 @@ const styles = StyleSheet.create({
     gap: 1,
   },
   title: {
-    fontFamily: 'Inter_700Bold',
-    fontSize: 22,
-    lineHeight: 26,
-    letterSpacing: -0.65,
+    fontFamily: 'serif',
+    fontSize: 24,
+    lineHeight: 28,
+    letterSpacing: -0.45,
+    fontWeight: '600',
   },
   closedTitle: {
-    fontSize: 18,
-    lineHeight: 22,
+    fontSize: 19,
+    lineHeight: 23,
   },
   liveDot: {
     borderRadius: 999,
