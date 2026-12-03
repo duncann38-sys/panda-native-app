@@ -11,6 +11,7 @@ const built = await build({
 });
 const {
   comparePlannerVenues,
+  filterPlannerCandidatesByPrice,
   plannerLiveSearchQuery,
   plannerLocationQuery,
   plannerVenueMatchesArea,
@@ -98,4 +99,14 @@ test('higher price tiers rank first, then rating and distance', () => {
     venue('high-score', 'Restaurant', 'Restaurant', { rating: '4.9', ratingCount: 2000 }),
     venue('low-score', 'Restaurant', 'Restaurant', { rating: '4.5', ratingCount: 25 }),
   ) < 0);
+});
+
+test('exact price tiers are selected before the verified-candidate limit', () => {
+  const venues = [
+    ...Array.from({ length: 35 }, (_, index) => venue(`mid-${index}`, 'Restaurant', 'Restaurant', { price: '££' })),
+    ...Array.from({ length: 8 }, (_, index) => venue(`high-${index}`, 'Restaurant', 'Restaurant', { price: '£££' })),
+  ];
+  const selected = filterPlannerCandidatesByPrice(venues, '£££');
+  assert.equal(selected.length, 8);
+  assert.ok(selected.every((candidate) => candidate.price === '£££'));
 });
