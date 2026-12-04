@@ -2,18 +2,19 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { arrayUnion, collection, doc, getDoc, getDocs, limit, query, serverTimestamp, setDoc, updateDoc, where, writeBatch, Timestamp } from 'firebase/firestore';
+import { arrayUnion, collection, collectionGroup, doc, getDoc, getDocs, limit, orderBy, query, serverTimestamp, setDoc, updateDoc, where, writeBatch, Timestamp } from 'firebase/firestore';
 
 test('Panda Me rules protect profile data and allow only accepted-friend features', async () => {
   const env = await initializeTestEnvironment({
     projectId: 'demo-panda-me-pr6',
-    firestore: { rules: fs.readFileSync('firestore.rules', 'utf8') },
+     firestore: { rules: fs.readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8') },
   });
   try {
     await env.clearFirestore();
     const alice = env.authenticatedContext('alice').firestore();
     const bob = env.authenticatedContext('bob').firestore();
     const mallory = env.authenticatedContext('mallory').firestore();
+    const hidden = env.authenticatedContext('hidden').firestore();
 
     const profile = (uid, name) => ({
       uid, name, handle: name.toLowerCase() + '-1234',
@@ -25,6 +26,11 @@ test('Panda Me rules protect profile data and allow only accepted-friend feature
     await assertSucceeds(setDoc(doc(bob, 'users', 'bob'), { name: 'Bob', handle: 'bob-1234', updatedAt: serverTimestamp() }));
     await assertSucceeds(setDoc(doc(alice, 'panda_profiles', 'alice'), profile('alice', 'Alice')));
     await assertSucceeds(setDoc(doc(bob, 'panda_profiles', 'bob'), profile('bob', 'Bob')));
+    await assertSucceeds(setDoc(doc(hidden, 'panda_profiles', 'hidden'), {
+      ...profile('hidden', 'Hidden'),
+      discoverable: false,
+    }));
+    await assertFails(getDoc(doc(alice, 'panda_profiles', 'hidden')));
     const handleSearch = await assertSucceeds(getDocs(query(
       collection(alice, 'panda_profiles'),
       where('discoverable', '==', true),
@@ -54,6 +60,26 @@ test('Panda Me rules protect profile data and allow only accepted-friend feature
       fromUid: 'alice', fromName: 'Alice', fromHandle: 'alice-1234', fromAvatar: null,
       toUid: 'bob', status: 'pending', createdAt: serverTimestamp(),
     }));
+    await assertSucceeds(getDocs(query(
+      collection(alice, 'friend_requests'),
+      where('fromUid', '==', 'alice'),
+      where('toUid', '==', 'bob'),
+      where('status', '==', 'pending'),
+      limit(1),
+    )));
+    await assertSucceeds(getDocs(query(
+      collection(bob, 'friend_requests'),
+      where('toUid', '==', 'bob'),
+      where('status', '==', 'pending'),
+      orderBy('createdAt', 'desc'),
+      limit(20),
+    )));
+    await assertFails(getDocs(query(
+      collection(mallory, 'friend_requests'),
+      where('toUid', '==', 'bob'),
+      where('status', '==', 'pending'),
+      limit(1),
+    )));
     await assertFails(getDoc(doc(mallory, 'friend_requests', requestRef.id)));
 
     const bobRequestRef = doc(bob, 'friend_requests', requestRef.id);
@@ -76,7 +102,13 @@ test('Panda Me rules protect profile data and allow only accepted-friend feature
       status: 'want-to-try', savedAt: serverTimestamp(), updatedAt: serverTimestamp(),
       venueData: { id: 'place-1', name: 'Panda Bistro', category: 'Restaurant', neighborhood: 'Soho' },
     }));
-    await assertFails(getDoc(doc(bob, 'users', 'alice', 'saved_venues', 'place-1')));
+    await assertSucceeds(getDoc(doc(alice, 'users', 'alice', 'saved_venues', 'place-1')));
+    await assertSucceeds(getDocs(query(
+      collection(bob, 'users', 'alice', 'saved_venues'),
+      orderBy('savedAt', 'desc'),
+      limit(3),
+    )));
+    await assertSucceeds(getDoc(doc(bob, 'users', 'alice', 'saved_venues', 'place-1')));
     await assertSucceeds(getDoc(doc(alice, 'users', 'alice', 'saved_venues', 'place-1')));
     await assertFails(getDoc(doc(mallory, 'users', 'alice', 'saved_venues', 'place-1')));
 
@@ -96,7 +128,21 @@ test('Panda Me rules protect profile data and allow only accepted-friend feature
     await assertSucceeds(group.commit());
     await assertSucceeds(getDoc(doc(bob, 'threads', 'table-chat')));
     await assertSucceeds(getDoc(doc(bob, 'threads', 'table-chat', 'messages', 'invite')));
+    const bobThreads = await assertSucceeds(getDocs(query(
+      collection(bob, 'threads'),
+      where('participantUids', 'array-contains', 'bob'),
+      orderBy('updatedAt', 'desc'),
+      limit(30),
+    )));
+    assert.equal(bobThreads.size, 1);
+    await assertFails(getDocs(query(
+      collection(mallory, 'threads'),
+      where('participantUids', 'array-contains', 'alice'),
+      orderBy('updatedAt', 'desc'),
+      limit(30),
+    )));
     await assertFails(getDoc(doc(mallory, 'threads', 'table-chat')));
+    await assertFails(getDoc(doc(mallory, 'threads', 'table-chat', 'messages', 'invite')));
     await assertSucceeds(updateDoc(doc(bob, 'threads', 'table-chat', 'messages', 'invite'), {
       deletedForUids: arrayUnion('bob'),
     }));
@@ -106,6 +152,18 @@ test('Panda Me rules protect profile data and allow only accepted-friend feature
     }));
     await assertFails(updateDoc(doc(mallory, 'threads', 'table-chat', 'messages', 'invite'), {
       deletedForUids: arrayUnion('mallory'),
+    }));
+    await assertSucceeds(updateDoc(doc(bob, 'threads', 'table-chat', 'messages', 'invite'), {
+      reactionByUid: { bob: '🥂' },
+    }));
+    await assertSucceeds(updateDoc(doc(bob, 'threads', 'table-chat', 'messages', 'invite'), {
+      reactionByUid: {},
+    }));
+    await assertFails(updateDoc(doc(bob, 'threads', 'table-chat', 'messages', 'invite'), {
+      reactionByUid: { alice: '❤️' },
+    }));
+    await assertFails(updateDoc(doc(mallory, 'threads', 'table-chat', 'messages', 'invite'), {
+      reactionByUid: { mallory: '❤️' },
     }));
 
     const badThread = writeBatch(mallory);
@@ -118,6 +176,7 @@ test('Panda Me rules protect profile data and allow only accepted-friend feature
     const plan = writeBatch(alice);
     plan.set(booking, {
       hostUid: 'alice', venuePlaceId: null, venueName: 'Panda Bistro', venuePhoto: null,
+      venuePhotoAttribution: null,
       neighborhood: 'Soho', venueAddress: '', venueLat: null, venueLng: null,
       dateTime: Timestamp.fromDate(new Date(Date.now() + 86_400_000)), partySize: 4,
       notes: '', status: 'upcoming', source: 'manual', promotionId: null,
@@ -133,7 +192,45 @@ test('Panda Me rules protect profile data and allow only accepted-friend feature
     });
     await assertSucceeds(plan.commit());
     await assertSucceeds(getDoc(doc(bob, 'bookings', 'plan-1')));
+    const aliceHostedPlans = await assertSucceeds(getDocs(query(
+      collection(alice, 'bookings'),
+      where('hostUid', '==', 'alice'),
+      orderBy('dateTime', 'asc'),
+      limit(40),
+    )));
+    assert.equal(aliceHostedPlans.size, 1);
+    await assertSucceeds(getDoc(doc(alice, 'bookings', 'plan-1', 'guests', 'bob')));
+    await assertSucceeds(getDoc(doc(bob, 'bookings', 'plan-1', 'guests', 'alice')));
     await assertFails(getDoc(doc(mallory, 'bookings', 'plan-1')));
+    await assertFails(getDoc(doc(mallory, 'bookings', 'plan-1', 'guests', 'bob')));
+    const bobPlanGuests = await assertSucceeds(getDocs(collection(bob, 'bookings', 'plan-1', 'guests')));
+    assert.equal(bobPlanGuests.size, 2);
+    await assertFails(getDocs(collection(mallory, 'bookings', 'plan-1', 'guests')));
+    const bobGuestRows = await assertSucceeds(getDocs(query(
+      collectionGroup(bob, 'guests'),
+      where('uid', '==', 'bob'),
+      limit(50),
+    )));
+    assert.equal(bobGuestRows.size, 1);
+    const aliceGuestRows = await assertSucceeds(getDocs(query(
+      collectionGroup(alice, 'guests'),
+      where('uid', '==', 'alice'),
+      limit(50),
+    )));
+    assert.equal(aliceGuestRows.size, 1);
+    const bobInvites = await assertSucceeds(getDocs(query(
+      collectionGroup(bob, 'guests'),
+      where('uid', '==', 'bob'),
+      where('status', '==', 'invited'),
+      limit(1),
+    )));
+    assert.equal(bobInvites.size, 1);
+    await assertFails(getDocs(query(
+      collectionGroup(mallory, 'guests'),
+      where('uid', '==', 'bob'),
+      where('status', '==', 'invited'),
+      limit(1),
+    )));
     await assertSucceeds(updateDoc(doc(bob, 'bookings', 'plan-1', 'guests', 'bob'), {
       status: 'going', respondedAt: serverTimestamp(),
     }));
