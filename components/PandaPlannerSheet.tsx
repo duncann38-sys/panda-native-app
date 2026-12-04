@@ -28,7 +28,7 @@ import { useColors } from '@/hooks/useColors';
 import { restorePlannerSnapshot } from '@/utils/planner-snapshot';
 import { hasVerifiedPlannerFacts } from '@/utils/planner-candidates';
 import { mergePlannerVenueSources, plannerCandidateFactsFromDiscovery, type PlannerCandidateFacts } from '@/utils/planner-discovery-pool';
-import { getDefaultPlannerMorningOption, plannerDistanceMeters, plannerLocationQuery, plannerShuffleCandidate, plannerVenueMatchesArea, plannerVenueMatchesStop, sortPlannerCandidates, type PlannerMorningOption } from '@/utils/planner-rules';
+import { getDefaultPlannerMorningOption, plannerDistanceMeters, plannerLocationQuery, plannerShuffleCandidate, plannerDiscoveryVenueMatchesArea, plannerVenueMatchesArea, plannerVenueMatchesStop, sortPlannerCandidates, type PlannerMorningOption } from '@/utils/planner-rules';
 import { plannerSearchRequestUrl } from '@/utils/planner-live-search';
 import {
   createPlannerLocationSessionToken,
@@ -496,23 +496,29 @@ export function PandaPlannerSheet({
       .map((venue) => [venue.id, plannerCandidateFactsFromDiscovery(venue)])),
     [liveVenues],
   );
+  const areaDiscoveryVenues = useMemo(
+    () => locationQuery
+      ? liveVenues.filter((venue) => plannerDiscoveryVenueMatchesArea(venue, locationQuery))
+      : liveVenues,
+    [liveVenues, locationQuery],
+  );
   const localPlan = useMemo(
     () => restoredPlan ?? getPlan(
-      mode, locationQuery || location, shuffle, locationQuery ? [] : liveVenues, locationOriginCoordinates,
+      mode, locationQuery || location, shuffle, areaDiscoveryVenues, locationOriginCoordinates,
       morningOption, discoveryCandidateFacts, locationQuery, lockedStops, routeOptionsByLeg,
     ),
-    [discoveryCandidateFacts, liveVenues, location, locationOriginCoordinates, locationQuery, lockedStops, mode, morningOption, restoredPlan, routeOptionsByLeg, selectedLocation, shuffle],
+    [areaDiscoveryVenues, discoveryCandidateFacts, location, locationOriginCoordinates, locationQuery, lockedStops, mode, morningOption, restoredPlan, routeOptionsByLeg, selectedLocation, shuffle],
   );
   const needsSupplementalSearch = !restoredPlan;
   const supplementalSourceVenues = useMemo(
     () => remoteCandidates
-      ? mergePlannerVenueSources(locationQuery ? [] : liveVenues, remoteCandidates)
+      ? mergePlannerVenueSources(areaDiscoveryVenues, remoteCandidates)
       : null,
-    [liveVenues, locationQuery, remoteCandidates],
+    [areaDiscoveryVenues, remoteCandidates],
   );
   const supplementalCandidateFacts = useMemo(
-    () => locationQuery ? remoteCandidateFacts : { ...discoveryCandidateFacts, ...remoteCandidateFacts },
-    [discoveryCandidateFacts, locationQuery, remoteCandidateFacts],
+    () => ({ ...discoveryCandidateFacts, ...remoteCandidateFacts }),
+    [discoveryCandidateFacts, remoteCandidateFacts],
   );
   const remotePlan = useMemo(
     () => remoteCandidates && remoteLocation === locationKey && remoteMode === mode && remoteMorningOption === morningOption
@@ -1226,9 +1232,9 @@ export function PandaPlannerSheet({
               {remoteSearchPartial ? ' · Some Google venue searches were unavailable; showing available results' : ''}
               {remoteSearchState === 'idle' && !locationQuery && liveVenues.length ? ' · Nearby venues' : ''}
               {remoteSearchState === 'error'
-                ? locationQuery || !liveVenues.length
-                  ? ' · Planner search unavailable'
-                  : ' · Showing nearby venues; Planner search unavailable'
+                ? localPlan.some(Boolean)
+                  ? ` · Showing ${locationQuery ? 'matching Discovery' : 'nearby'} venues; live search unavailable`
+                  : ' · Planner search unavailable'
                 : ''}
             </Text>
 

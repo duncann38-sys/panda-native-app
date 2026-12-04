@@ -17,6 +17,7 @@ const {
   plannerDistanceMeters,
   plannerLocationQuery,
   plannerShuffleCandidate,
+  plannerDiscoveryVenueMatchesArea,
   plannerVenueMatchesArea,
   plannerVenueIsOpen,
   plannerVenueMatchesStop,
@@ -77,6 +78,16 @@ test('typed Planner searches cannot mix Chelsea, Battersea and Mayfair venues', 
   assert.equal(plannerVenueMatchesArea(battersea, 'Chelsea'), false);
   assert.equal(plannerVenueMatchesArea(mayfair, 'Mayfair'), true);
   assert.equal(plannerVenueMatchesArea(chelsea, 'Mayfair'), false);
+});
+
+test('typed-area Planner fallback uses only matching Discovery venues', () => {
+  const mayfair = venue('mayfair', 'Restaurant', 'Restaurant', { fullAddress: 'Brook Street, London W1K 4HR' });
+  const soho = venue('soho', 'Restaurant', 'Restaurant', { fullAddress: 'Wardour Street, London W1D 6QJ' });
+  const coventGarden = venue('covent-garden', 'Restaurant', 'Restaurant', { fullAddress: 'Covent Garden, London WC2E 8RF' });
+  assert.equal(plannerDiscoveryVenueMatchesArea(mayfair, 'Mayfair'), true);
+  assert.equal(plannerDiscoveryVenueMatchesArea(soho, 'Mayfair'), false);
+  assert.equal(plannerDiscoveryVenueMatchesArea(coventGarden, 'Covent Garden'), true);
+  assert.equal(plannerDiscoveryVenueMatchesArea(mayfair, 'Covent Garden'), false);
 });
 
 test('separate availability helper identifies closed or unknown venues', () => {
