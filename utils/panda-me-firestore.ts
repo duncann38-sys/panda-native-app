@@ -63,6 +63,7 @@ export type PandaFriendRequest = {
 export type PandaTable = {
   id: string;
   hostUid: string;
+  threadId?: string;
   venuePlaceId?: string | null;
   venueName: string;
   venuePhoto?: string | null;
@@ -91,6 +92,7 @@ export type PandaGuest = {
 };
 export type PandaThread = {
   id: string;
+  bookingId?: string;
   title?: string;
   participantUids: string[];
   participantProfiles?: PandaFriend[];
@@ -515,7 +517,7 @@ export async function createPandaTable(input: {
   partySize: number;
   notes?: string;
   guests: PandaFriend[];
-}): Promise<{ bookingId: string; failedGroupChat: boolean }> {
+}): Promise<{ bookingId: string; failedGroupChat: boolean; notificationStatus: string }> {
   const db = getPandaMeDb();
   const bookingRef = doc(collection(db, 'bookings'));
   const requestedPartySize = Math.max(2, Math.min(12, Math.floor(input.partySize)));
@@ -527,9 +529,11 @@ export async function createPandaTable(input: {
   }
   const guests = input.guests;
   const guestUids = [input.host.uid, ...guests.map((friend) => friend.uid)];
+  const threadRef = guests.length ? doc(collection(db, 'threads')) : null;
   const batch = writeBatch(db);
   batch.set(bookingRef, {
     hostUid: input.host.uid,
+    ...(threadRef ? { threadId: threadRef.id } : {}),
     venuePlaceId: input.venuePlaceId || null,
     venueName: input.venueName.trim(),
     venuePhoto: input.venuePhoto || null,
@@ -570,15 +574,17 @@ export async function createPandaTable(input: {
   await batch.commit();
 
   let failedGroupChat = false;
+  let notificationStatus = guests.length ? 'not_sent' : 'not_needed';
   if (guests.length > 0) {
     const thread: PandaThread = {
-      id: doc(collection(db, 'threads')).id,
+      id: threadRef!.id,
+      bookingId: bookingRef.id,
       title: 'Table at ' + input.venueName.trim().slice(0, 90),
       participantUids: guestUids,
       participantProfiles: [input.host, ...guests],
     };
     try {
-      await sendPandaMessage(
+      const result = await sendPandaMessage(
         thread,
         input.host.uid,
         input.host.name + ' invited everyone to a table at ' + input.venueName.trim(),
@@ -586,12 +592,14 @@ export async function createPandaTable(input: {
         undefined,
         bookingRef.id,
       );
+      notificationStatus = result.notificationStatus;
     } catch {
       failedGroupChat = true;
+      notificationStatus = 'chat_failed';
     }
   }
 
-  return { bookingId: bookingRef.id, failedGroupChat };
+  return { bookingId: bookingRef.id, failedGroupChat, notificationStatus };
 }
 
 export async function updatePandaTable(
@@ -625,6 +633,77 @@ export async function updatePandaTable(
   if (updates.notes !== undefined) payload.notes = updates.notes.trim();
   if (updates.status !== undefined) payload.status = updates.status;
   await updateDoc(doc(getPandaMeDb(), 'bookings', bookingId), payload);
+}
+
+export async function addPandaGuestsToTable(input: {
+  table: PandaTable;
+  host: PandaMeProfile;
+  guests: PandaFriend[];
+  friends: PandaFriend[];
+  inviteThread?: PandaThread | null;
+}): Promise<{ addedGuests: PandaFriend[]; notificationStatus: string }> {
+  const addedGuests = input.guests.filter((guest) => !input.table.guestUids.includes(guest.uid));
+  if (!addedGuests.length) return { addedGuests: [], notificationStatus: 'not_needed' };
+
+  const guestUids = [...new Set([...input.table.guestUids, ...addedGuests.map((guest) => guest.uid)])];
+  if (guestUids.length > input.table.partySize) {
+    throw new Error('Increase the party size or remove a guest before saving.');
+  }
+
+  const db = getPandaMeDb();
+  const threadId = input.table.threadId
+    || input.inviteThread?.id
+    || doc(collection(db, 'threads')).id;
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'bookings', input.table.id), {
+    guestUids,
+    threadId,
+    updatedAt: serverTimestamp(),
+  });
+  for (const friend of addedGuests) {
+    batch.set(doc(db, 'bookings', input.table.id, 'guests', friend.uid), {
+      uid: friend.uid,
+      name: friend.name,
+      handle: friend.handle,
+      avatar: friend.avatar ?? null,
+      status: 'invited',
+      invitedAt: serverTimestamp(),
+    });
+  }
+  await batch.commit();
+
+  const profileByUid = new Map(
+    [
+      input.host,
+      ...input.friends,
+      ...(input.inviteThread?.participantProfiles || []),
+    ].map((person) => [person.uid, person]),
+  );
+  const participantProfiles = guestUids.flatMap((uid) => {
+    const person = profileByUid.get(uid);
+    return person ? [person] : [];
+  });
+  const thread: PandaThread = {
+    id: threadId,
+    bookingId: input.table.id,
+    title: input.inviteThread?.title || `Table at ${input.table.venueName}`.slice(0, 100),
+    participantUids: guestUids,
+    participantProfiles,
+  };
+  const names = addedGuests.map((guest) => guest.name).join(', ');
+  try {
+    const result = await sendPandaMessage(
+      thread,
+      input.host.uid,
+      `${input.host.name} invited ${names} to join the table at ${input.table.venueName}.`,
+      'table_invite',
+      undefined,
+      input.table.id,
+    );
+    return { addedGuests, notificationStatus: result.notificationStatus };
+  } catch {
+    return { addedGuests, notificationStatus: 'chat_failed' };
+  }
 }
 
 export async function cancelPandaTable(bookingId: string) {
@@ -694,6 +773,39 @@ export function subscribePandaThreads(
     (snapshot) =>
       callback(snapshot.docs.map((item) => ({ id: item.id, ...item.data() }) as PandaThread)),
     onError,
+  );
+}
+
+export function subscribePandaHiddenThreads(
+  uid: string,
+  callback: (items: Record<string, number>) => void,
+  onError?: (error: Error) => void,
+): Unsubscribe {
+  return onSnapshot(
+    collection(getPandaMeDb(), 'users', uid, 'hidden_threads'),
+    (snapshot) => {
+      const hiddenAtByThread: Record<string, number> = {};
+      for (const item of snapshot.docs) {
+        const value = item.data().hiddenAt;
+        const hiddenAt = value && typeof value === 'object'
+          && 'toMillis' in value
+          && typeof (value as { toMillis?: unknown }).toMillis === 'function'
+          ? (value as { toMillis: () => number }).toMillis()
+          : 0;
+        hiddenAtByThread[item.id] = hiddenAt;
+      }
+      callback(hiddenAtByThread);
+    },
+    onError,
+  );
+}
+
+export async function hidePandaThreadForUser(uid: string, threadId: string) {
+  if (!uid || !threadId) return;
+  await setDoc(
+    doc(getPandaMeDb(), 'users', uid, 'hidden_threads', threadId),
+    { hiddenAt: serverTimestamp() },
+    { merge: true },
   );
 }
 
@@ -783,6 +895,7 @@ export async function sendPandaMessage(
     {
       participantUids: thread.participantUids,
       participantProfiles,
+      ...(thread.bookingId ? { bookingId: thread.bookingId } : {}),
       ...(thread.title ? { title: thread.title } : {}),
       lastMessage: {
         type,
@@ -806,10 +919,11 @@ export async function sendPandaMessage(
   await batch.commit();
   const app = getApps().find((candidate) => candidate.name === 'panda-native-auth');
   const currentUser = app ? getAuth(app).currentUser : null;
+  let notificationStatus = 'sender_not_authenticated';
   if (currentUser) {
     try {
       const idToken = await currentUser.getIdToken();
-      await fetch(`${PANDA_RUNTIME_API}/api/panda-message-notifications`, {
+      const response = await fetch(`${PANDA_RUNTIME_API}/api/panda-message-notifications`, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${idToken}`,
@@ -822,11 +936,18 @@ export async function sendPandaMessage(
           messageId: messageRef.id,
         }),
       });
+      const result = await response.json().catch(() => ({})) as { status?: unknown };
+      notificationStatus = response.ok && typeof result.status === 'string'
+        ? result.status
+        : typeof result.status === 'string'
+          ? result.status
+          : 'request_failed';
     } catch {
       // Message delivery must not fail because the optional push service is offline.
+      notificationStatus = 'request_failed';
     }
   }
-  return messageRef.id;
+  return { messageId: messageRef.id, notificationStatus };
 }
 
 export async function markPandaThreadRead(threadId: string, uid: string) {
