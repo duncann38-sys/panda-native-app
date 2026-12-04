@@ -21,6 +21,9 @@ import {
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ProfileAvatar } from '@/components/ProfileAvatar';
+import { PandaMessagesSheet } from '@/components/PandaMessagesSheet';
+import { PandaMeVenueSearch } from '@/components/PandaMeVenueSearch';
+import { PandaMePlanCards } from '@/components/PandaMePlanCards';
 import { SuggestionRow } from '@/components/SuggestionRow';
 import { PANDA_RUNTIME_API } from '@/constants/services';
 import { useAuth } from '@/context/auth';
@@ -54,6 +57,7 @@ import {
   subscribePandaPromotions,
   subscribePandaProfile,
   subscribePandaThreads,
+  togglePandaMessageReaction,
   updatePandaTable,
   type PandaCirclePulseItem,
   type PandaFriend,
@@ -179,7 +183,6 @@ export default function PandaMeScreen() {
   const [messages, setMessages] = useState<PandaMessage[]>([]);
   const [messageInput, setMessageInput] = useState('');
   const [sendingMessage, setSendingMessage] = useState(false);
-  const messageScrollRef = useRef<ScrollView>(null);
   const [venueName, setVenueName] = useState('');
   const [selectedVenue, setSelectedVenue] = useState<Venue | null>(null);
   const venueNameRef = useRef('');
@@ -315,16 +318,22 @@ export default function PandaMeScreen() {
     setSavedRetryKey((current) => current + 1);
   };
 
-  const reportPandaMeError = (error: Error) => {
+  const reportPandaMeError = (error: Error, source = 'account data') => {
     const isPermissionDenied = /permission[- ]denied|missing or insufficient permissions/i.test(
       `${error.name} ${error.message}`,
     );
+    const errorCode =
+      'code' in error && typeof (error as Error & { code?: unknown }).code === 'string'
+        ? ` (${(error as Error & { code: string }).code})`
+        : '';
     setPermissionNotice(
       isPermissionDenied
-        ? 'Panda Me account access is blocked by the current Firestore rules. Your device-saved places and home address remain available; account sync needs the Panda rules update.'
-        : error.message || 'Panda Me could not connect. Please try again.',
+        ? `Panda Me could not sync ${source}; Firestore denied access${errorCode}. Your plan may still be saved.`
+        : `Panda Me ${source} sync failed${errorCode}: ${error.message || 'Please try again.'}`,
     );
   };
+  const reportPandaMeSourceError = (source: string) => (error: Error) =>
+    reportPandaMeError(error, source);
 
   useEffect(() => {
     let active = true;
@@ -396,16 +405,21 @@ export default function PandaMeScreen() {
               }
             }
           },
-          reportPandaMeError,
+          reportPandaMeSourceError('your profile'),
         );
-        offFriends = subscribePandaFriends(account.uid, setFriends, reportPandaMeError);
-        offRequests = subscribeIncomingPandaRequests(account.uid, setRequests, reportPandaMeError);
-        offTables = subscribePandaBookings(account.uid, setTables, reportPandaMeError);
-        offThreads = subscribePandaThreads(account.uid, setThreads, reportPandaMeError);
-        offPromotions = subscribePandaPromotions(setPromotions, reportPandaMeError);
+        offFriends = subscribePandaFriends(account.uid, setFriends, reportPandaMeSourceError('your friends'));
+        offRequests = subscribeIncomingPandaRequests(account.uid, setRequests, reportPandaMeSourceError('friend requests'));
+        offTables = subscribePandaBookings(account.uid, setTables, reportPandaMeSourceError('your plans'));
+        offThreads = subscribePandaThreads(account.uid, setThreads, reportPandaMeSourceError('group chats'));
+        offPromotions = subscribePandaPromotions(setPromotions, reportPandaMeSourceError('offers'));
       })
       .catch((error) => {
-        if (live) reportPandaMeError(error instanceof Error ? error : new Error('Panda Me could not connect.'));
+        if (live) {
+          reportPandaMeError(
+            error instanceof Error ? error : new Error('Panda Me could not connect.'),
+            'profile setup',
+          );
+        }
       });
     return () => {
       live = false;
@@ -424,10 +438,17 @@ export default function PandaMeScreen() {
       return;
     }
     try {
-      return subscribePandaGuestStatuses(account.uid, setGuestStatuses, reportPandaMeError);
+      return subscribePandaGuestStatuses(
+        account.uid,
+        setGuestStatuses,
+        reportPandaMeSourceError('invite statuses'),
+      );
     } catch (error) {
       setGuestStatuses({});
-      reportPandaMeError(error instanceof Error ? error : new Error('Guest access is unavailable right now.'));
+      reportPandaMeError(
+        error instanceof Error ? error : new Error('Guest access is unavailable right now.'),
+        'invite statuses',
+      );
     }
   }, [account?.uid]);
 
@@ -438,14 +459,24 @@ export default function PandaMeScreen() {
     }
     let off = () => {};
     try {
-      off = subscribePandaMessages(activeThread.id, setMessages, reportPandaMeError);
+      off = subscribePandaMessages(
+        activeThread.id,
+        setMessages,
+        reportPandaMeSourceError('group chat messages'),
+      );
       if (account) {
         markPandaThreadRead(activeThread.id, account.uid).catch((error) => {
-          reportPandaMeError(error instanceof Error ? error : new Error('Could not mark this conversation as read.'));
+          reportPandaMeError(
+            error instanceof Error ? error : new Error('Could not mark this conversation as read.'),
+            'group chat read status',
+          );
         });
       }
     } catch (error) {
-      reportPandaMeError(error instanceof Error ? error : new Error('This conversation is unavailable right now.'));
+      reportPandaMeError(
+        error instanceof Error ? error : new Error('This conversation is unavailable right now.'),
+        'group chat messages',
+      );
     }
     return () => off();
   }, [activeThread?.id, account?.uid]);
@@ -475,10 +506,17 @@ export default function PandaMeScreen() {
       return;
     }
     try {
-      return subscribePandaCirclePulse(friends, setCirclePulse, reportPandaMeError);
+      return subscribePandaCirclePulse(
+        friends,
+        setCirclePulse,
+        reportPandaMeSourceError('friend activity'),
+      );
     } catch (error) {
       setCirclePulse([]);
-      reportPandaMeError(error instanceof Error ? error : new Error('Your circle activity is unavailable right now.'));
+      reportPandaMeError(
+        error instanceof Error ? error : new Error('Your circle activity is unavailable right now.'),
+        'friend activity',
+      );
     }
   }, [friends]);
 
@@ -526,7 +564,10 @@ export default function PandaMeScreen() {
           });
           synced = true;
         } catch (error) {
-          reportPandaMeError(error instanceof Error ? error : new Error('Panda account sync is unavailable.'));
+          reportPandaMeError(
+            error instanceof Error ? error : new Error('Panda account sync is unavailable.'),
+            'home address',
+          );
         }
       }
       setHomeSaveStatus(
@@ -555,7 +596,10 @@ export default function PandaMeScreen() {
     try {
       setFriendResults(await searchPandaProfiles(searchInput, account.uid));
     } catch (error) {
-      reportPandaMeError(error instanceof Error ? error : new Error('Friend search is unavailable right now.'));
+      reportPandaMeError(
+        error instanceof Error ? error : new Error('Friend search is unavailable right now.'),
+        'friend search',
+      );
     } finally {
       setSearchingFriends(false);
     }
@@ -568,7 +612,10 @@ export default function PandaMeScreen() {
       setFriendResults((current) => current.filter((item) => item.uid !== person.uid));
       Alert.alert('Request sent', 'Panda will let you know when ' + person.name + ' responds.');
     } catch (error) {
-      reportPandaMeError(error instanceof Error ? error : new Error('Could not send the friend request.'));
+      reportPandaMeError(
+        error instanceof Error ? error : new Error('Could not send the friend request.'),
+        'friend request',
+      );
     }
   };
 
@@ -577,7 +624,10 @@ export default function PandaMeScreen() {
     try {
       await respondToPandaRequest(item, profile, decision);
     } catch (error) {
-      reportPandaMeError(error instanceof Error ? error : new Error('Could not update the friend request.'));
+      reportPandaMeError(
+        error instanceof Error ? error : new Error('Could not update the friend request.'),
+        'friend request',
+      );
     }
   };
 
@@ -618,7 +668,10 @@ export default function PandaMeScreen() {
         );
         setVenueToShare(null);
       } catch (error) {
-        reportPandaMeError(error instanceof Error ? error : new Error('Place not shared. Please try again.'));
+        reportPandaMeError(
+          error instanceof Error ? error : new Error('Place not shared. Please try again.'),
+          'place share',
+        );
         return;
       }
     }
@@ -636,7 +689,10 @@ export default function PandaMeScreen() {
       await sendPandaMessage(activeThread, account.uid, messageInput.trim());
       setMessageInput('');
     } catch (error) {
-      reportPandaMeError(error instanceof Error ? error : new Error('Message not sent. Try again in a moment.'));
+      reportPandaMeError(
+        error instanceof Error ? error : new Error('Message not sent. Try again in a moment.'),
+        'group chat message',
+      );
     } finally {
       setSendingMessage(false);
     }
@@ -766,6 +822,10 @@ export default function PandaMeScreen() {
       if (editingTable) {
         await updatePandaTable(editingTable.id, {
           venueName: resolvedVenueName,
+          venuePhoto: selectedVenue?.photoUris?.[0]?.uri
+            ?? (resolvedVenueName === editingTable.venueName ? editingTable.venuePhoto ?? null : null),
+          venuePhotoAttribution: selectedVenue?.photoUris?.[0]?.attribution
+            ?? (resolvedVenueName === editingTable.venueName ? editingTable.venuePhotoAttribution ?? null : null),
           neighborhood: venueNeighborhood || liveArea || 'Nearby',
           venueAddress,
           venueLat: lat ?? null,
@@ -783,6 +843,7 @@ export default function PandaMeScreen() {
           venueName: resolvedVenueName,
           venuePlaceId: selectedVenue?.source === 'google_places' ? selectedVenue.id : null,
           venuePhoto: selectedVenue?.photoUris?.[0]?.uri ?? null,
+          venuePhotoAttribution: selectedVenue?.photoUris?.[0]?.attribution ?? null,
           neighborhood: venueNeighborhood || liveArea || 'Nearby',
           venueAddress,
           venueLat: lat,
@@ -811,7 +872,7 @@ export default function PandaMeScreen() {
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Could not save this plan. Please try again.';
       setTableValidationError(message);
-      reportPandaMeError(error instanceof Error ? error : new Error(message));
+      reportPandaMeError(error instanceof Error ? error : new Error(message), 'plan save');
     } finally {
       setCreatingTable(false);
     }
@@ -897,14 +958,26 @@ export default function PandaMeScreen() {
     });
   };
 
-  const openUber = async (destination: string) => {
-    const url =
-      'https://m.uber.com/ul/?action=setPickup&pickup=my_location&dropoff[formatted_address]=' +
-      encodeURIComponent(destination);
+  const openUber = async (destination: {
+    formattedAddress: string;
+    lat?: number;
+    lng?: number;
+  }) => {
+    const hasCoordinates =
+      typeof destination.lat === 'number' &&
+      Number.isFinite(destination.lat) &&
+      Math.abs(destination.lat) <= 90 &&
+      typeof destination.lng === 'number' &&
+      Number.isFinite(destination.lng) &&
+      Math.abs(destination.lng) <= 180;
+    const dropoff = hasCoordinates
+      ? `dropoff[latitude]=${destination.lat}&dropoff[longitude]=${destination.lng}&dropoff[formatted_address]=${encodeURIComponent(destination.formattedAddress)}`
+      : `dropoff[formatted_address]=${encodeURIComponent(destination.formattedAddress)}`;
+    const url = `https://m.uber.com/ul/?action=setPickup&pickup=my_location&${dropoff}`;
     try {
       await Linking.openURL(url);
     } catch {
-      Alert.alert('Uber link unavailable', 'Copy this destination into Uber: ' + destination);
+      Alert.alert('Uber link unavailable', 'Copy this destination into Uber: ' + destination.formattedAddress);
     }
   };
 
@@ -920,7 +993,6 @@ export default function PandaMeScreen() {
         })(),
     )
     .slice(0, 4);
-  const areaLabel = liveArea || (locationStatus === 'loading' ? 'Finding your area' : 'Your area');
   const unread =
     requests.length > 0 ||
     threads.some((thread) => thread.unreadBy?.includes(account?.uid || '')) ||
@@ -956,17 +1028,30 @@ export default function PandaMeScreen() {
       <View style={[styles.pinnedHeader, { paddingTop: Math.max(insets.top, 12) + 10 }]}>
         <View style={styles.topLine}>
           <Text style={styles.eyebrow}>THE PANDA CLUB</Text>
-          <Pressable
-            style={styles.iconButton}
-            onPress={() => {
-              setMessagesOpen(true);
-              setActiveThread(null);
-            }}
-            accessibilityLabel="Open messages"
-          >
-            <Ionicons name="chatbubble-ellipses-outline" size={21} color={colors.green900} />
-            {unread ? <View style={styles.unreadDot} /> : null}
-          </Pressable>
+          <View style={styles.topActions}>
+            <Pressable
+              style={styles.iconButton}
+              onPress={() => openPandaMap()}
+              accessibilityRole="button"
+              accessibilityLabel="Open Maps"
+              testID="panda-me-open-maps"
+            >
+              <Ionicons name="map-outline" size={20} color={colors.green900} />
+            </Pressable>
+            <Pressable
+              style={styles.iconButton}
+              onPress={() => {
+                setMessagesOpen(true);
+                setActiveThread(null);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Open messages"
+              testID="panda-me-open-messages"
+            >
+              <Ionicons name="chatbubble-ellipses-outline" size={21} color={colors.green900} />
+              {unread ? <View style={styles.unreadDot} /> : null}
+            </Pressable>
+          </View>
         </View>
         <View style={styles.profileRow}>
           <ProfileAvatar
@@ -1028,25 +1113,6 @@ export default function PandaMeScreen() {
         </View>
         {homeSaveStatus ? <Text style={styles.homeSaveStatus}>{homeSaveStatus}</Text> : null}
 
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`Search venues on Google Maps near ${areaLabel}`}
-          onPress={() => openPandaMap()}
-          style={({ pressed }) => [styles.discoveryRow, pressed && styles.discoveryRowPressed]}
-        >
-          <View style={styles.discoveryIcon}>
-            <Ionicons name="map-outline" size={20} color={colors.green800} />
-          </View>
-          <View style={styles.discoveryCopy}>
-            <Text style={styles.discoveryEyebrow}>EXPLORE WITH GOOGLE</Text>
-            <Text style={styles.discoveryTitle}>Search places anywhere</Text>
-            <Text style={styles.discoverySubtitle}>
-              {coordinates ? `Nearby first · currently around ${areaLabel}` : 'Search a venue or city worldwide'}
-            </Text>
-          </View>
-          <Ionicons name="arrow-forward" size={17} color={colors.green800} />
-        </Pressable>
-
         {requests.length ? (
           <View style={styles.requestSection}>
             <SectionTitle eyebrow="YOUR CIRCLE" title="Friend requests" />
@@ -1103,89 +1169,30 @@ export default function PandaMeScreen() {
             </View>
           </View>
           {upcomingTables.length ? (
-            upcomingTables.map((table) => {
-              const isGuest = table.hostUid !== account?.uid;
-              const destination =
-                table.venueAddress ||
-                [table.venueName, table.neighborhood].filter(Boolean).join(', ');
-              return (
-                <View key={table.id} style={styles.planCard}>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`Open restaurant details for ${table.venueName}`}
-                    onPress={() => openTableVenue(table)}
-                    style={styles.planHeader}
-                  >
-                    <View style={styles.planIcon}>
-                      <Ionicons name="restaurant-outline" size={19} color={colors.green800} />
-                    </View>
-                    <View style={styles.planCopy}>
-                      <Text style={styles.planVenue}>{table.venueName}</Text>
-                      <Text style={styles.planMeta}>
-                        {table.neighborhood} · {formatTableDate(table.dateTime)}
-                      </Text>
-                      <Text style={styles.planParty}>
-                        {table.partySize} guests ·{' '}
-                        {isGuest ? 'Invited by a friend' : 'Hosted by you'}
-                      </Text>
-                    </View>
-                    <Ionicons name="arrow-forward" size={16} color={colors.green800} />
-                  </Pressable>
-                  <View style={styles.planButtons}>
-                    {isGuest && guestStatuses[table.id] === 'invited' ? (
-                      <>
-                        <Pressable
-                          onPress={() =>
-                            respondToPandaInvite(table.id, account!.uid, 'going').catch(() =>
-                              Alert.alert('RSVP', 'Could not confirm just now.'),
-                            )
-                          }
-                          style={styles.rsvpButton}
-                        >
-                          <Text style={styles.rsvpText}>I’m in</Text>
-                        </Pressable>
-                        <Pressable
-                          onPress={() =>
-                            respondToPandaInvite(table.id, account!.uid, 'declined').catch(() =>
-                              Alert.alert('RSVP', 'Could not update just now.'),
-                            )
-                          }
-                          style={styles.outlineButton}
-                        >
-                          <Text style={styles.outlineText}>Can’t make it</Text>
-                        </Pressable>
-                      </>
-                    ) : isGuest && guestStatuses[table.id] === 'going' ? (
-                      <Text style={styles.rsvpStatus}>You’re going</Text>
-                    ) : isGuest && guestStatuses[table.id] === 'declined' ? (
-                      <Text style={styles.declinedStatus}>Declined</Text>
-                    ) : null}
-                    <Pressable onPress={() => openUber(destination)} style={styles.uberButton}>
-                      <Ionicons name="car-outline" size={16} color={colors.green900} />
-                      <Text style={styles.uberText}>Uber there</Text>
-                    </Pressable>
-                    {home ? (
-                      <Pressable
-                        onPress={() => openUber(home.formattedAddress)}
-                        style={styles.uberHome}
-                      >
-                        <Text style={styles.uberHomeText}>Uber home</Text>
-                      </Pressable>
-                    ) : null}
-                    {!isGuest && table.source === 'manual' ? (
-                      <>
-                        <Pressable onPress={() => editTable(table)} style={styles.uberHome}>
-                          <Text style={styles.uberHomeText}>Edit</Text>
-                        </Pressable>
-                        <Pressable onPress={() => askCancelTable(table)} style={styles.uberHome}>
-                          <Text style={styles.cancelText}>Cancel</Text>
-                        </Pressable>
-                      </>
-                    ) : null}
-                  </View>
-                </View>
-              );
-            })
+            <PandaMePlanCards
+              tables={upcomingTables}
+              accountUid={account?.uid}
+              profile={profile}
+              friends={friends}
+              guestStatuses={guestStatuses}
+              home={home}
+              onOpenVenue={openTableVenue}
+              onUberThere={(table) => openUber({
+                formattedAddress: table.venueAddress || [table.venueName, table.neighborhood].filter(Boolean).join(', '),
+                lat: table.venueLat ?? undefined,
+                lng: table.venueLng ?? undefined,
+              })}
+              onUberHome={openUber}
+              onSetHome={openHome}
+              onEdit={editTable}
+              onCancel={askCancelTable}
+              onRespond={(bookingId, status) => {
+                if (!account) return;
+                void respondToPandaInvite(bookingId, account.uid, status).catch(() => {
+                  Alert.alert('RSVP', 'Could not update your response just now.');
+                });
+              }}
+            />
           ) : (
             <View style={styles.emptyPlan}>
               <Text style={styles.emptyTitle}>No shared plans yet</Text>
@@ -1578,35 +1585,40 @@ export default function PandaMeScreen() {
                 keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
               >
                 <Text style={styles.inputLabel}>VENUE</Text>
-                <TextInput
-                  ref={venueInputRef}
+                <PandaMeVenueSearch
                   value={venueName}
+                  area={venueNeighborhood}
+                  location={coordinates}
+                  selectedVenue={selectedVenue}
+                  inputRef={venueInputRef}
+                  savedIds={savedIds}
                   onChangeText={(value) => {
                     venueNameRef.current = value;
                     setVenueName(value);
-                    if (selectedVenue && value !== selectedVenue.name) setSelectedVenue(null);
+                    if (selectedVenue && value.trim() !== selectedVenue.name) {
+                      setSelectedVenue(null);
+                      setVenueAddress('');
+                    }
                     if (tableValidationError) setTableValidationError('');
                   }}
-                  onEndEditing={(event) => { venueNameRef.current = event.nativeEvent.text; }}
-                  placeholder="Restaurant, pub or bar"
-                  placeholderTextColor={colors.mutedForeground}
-                  style={styles.input}
-                  accessibilityLabel="Venue name"
-                  returnKeyType="done"
-                  blurOnSubmit
-                  onSubmitEditing={() => {
-                    Keyboard.dismiss();
-                    venueInputRef.current?.blur();
+                  onSelect={(venue) => {
+                    venueNameRef.current = venue.name;
+                    setVenueName(venue.name);
+                    setSelectedVenue(venue);
+                    setVenueAddress(venue.fullAddress);
+                    if (tableValidationError) setTableValidationError('');
                   }}
-                />
-                <Text style={styles.inputLabel}>AREA</Text>
-                <TextInput
-                  value={venueNeighborhood}
-                  onChangeText={setVenueNeighborhood}
-                  placeholder="Neighbourhood or city"
-                  placeholderTextColor={colors.mutedForeground}
-                  style={styles.input}
-                />
+                  onToggleSaved={toggleSaved}
+                >
+                  <Text style={styles.inputLabel}>AREA</Text>
+                  <TextInput
+                    value={venueNeighborhood}
+                    onChangeText={setVenueNeighborhood}
+                    placeholder="Neighbourhood or city"
+                    placeholderTextColor={colors.mutedForeground}
+                    style={styles.input}
+                  />
+                </PandaMeVenueSearch>
                 <Text style={styles.inputLabel}>ADDRESS (OPTIONAL, FOR DIRECTIONS)</Text>
                 <TextInput
                   value={venueAddress}
@@ -1774,261 +1786,62 @@ export default function PandaMeScreen() {
         </View>
       </Modal>
 
-      <Modal
+      <PandaMessagesSheet
         visible={messagesOpen}
-        transparent
-        animationType="slide"
-        onRequestClose={() => {
+        accountUid={account?.uid}
+        activeThread={activeThread}
+        threads={threads}
+        messages={messages}
+        tables={tables}
+        guestStatuses={guestStatuses}
+        selectionMode={messageSelectionMode}
+        selectedMessageIds={selectedMessageIds}
+        messageInput={messageInput}
+        sendingMessage={sendingMessage}
+        onClose={() => {
           setMessagesOpen(false);
           setActiveThread(null);
           setSelectedMessageIds([]);
           setMessageSelectionMode(false);
         }}
-      >
-        <View style={styles.modalScrim}>
-          <KeyboardAvoidingView
-            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-            style={styles.sheetWrap}
-          >
-            <View style={[styles.sheet, styles.messageSheet]}>
-              <View style={styles.sheetHandle} />
-              <View style={styles.sheetTitleRow}>
-                <View>
-                  <Text style={styles.sheetEyebrow}>PANDA MESSAGES</Text>
-                  <Text style={styles.sheetTitle}>
-                    {activeThread
-                      ? activeThread.title ||
-                        activeThread.participantProfiles?.find(
-                          (person) => person.uid !== account?.uid,
-                        )?.name ||
-                        'Your conversation'
-                      : 'Your conversations'}
-                  </Text>
-                </View>
-                <View style={styles.messageHeaderActions}>
-                  {activeThread ? (
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={messageSelectionMode ? 'Cancel message selection' : 'Select messages'}
-                      onPress={() => {
-                        setMessageSelectionMode(current => !current);
-                        setSelectedMessageIds([]);
-                      }}
-                      style={styles.messageSelectButton}
-                    >
-                      <Text style={styles.messageSelectText}>{messageSelectionMode ? 'Cancel' : 'Select'}</Text>
-                    </Pressable>
-                  ) : null}
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Back to Panda Me"
-                    onPress={() => {
-                      setMessagesOpen(false);
-                      setActiveThread(null);
-                      setSelectedMessageIds([]);
-                      setMessageSelectionMode(false);
-                    }}
-                    style={styles.closeButton}
-                  >
-                    <Ionicons name="close" size={20} color={colors.green900} />
-                  </Pressable>
-                </View>
-              </View>
-              {activeThread ? (
-                <>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Back to conversations"
-                    onPress={() => {
-                      setActiveThread(null);
-                      setSelectedMessageIds([]);
-                      setMessageSelectionMode(false);
-                    }}
-                    style={styles.backToConversations}
-                  >
-                    <Ionicons name="arrow-back" size={14} color={colors.green800} />
-                    <Text style={styles.backToConversationsText}>Back to conversations</Text>
-                  </Pressable>
-                  {messageSelectionMode ? (
-                    <View style={styles.selectionToolbar}>
-                      <Text style={styles.selectionCount}>{selectedMessageIds.length} selected</Text>
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityState={{ disabled: selectedMessageIds.length === 0 }}
-                        disabled={selectedMessageIds.length === 0}
-                        onPress={deleteSelectedMessages}
-                        style={[styles.deleteMessagesButton, selectedMessageIds.length === 0 && styles.disabled]}
-                      >
-                        <Ionicons name="trash-outline" size={14} color={colors.ivory} />
-                        <Text style={styles.deleteMessagesText}>Delete for me</Text>
-                      </Pressable>
-                    </View>
-                  ) : null}
-                  <ScrollView
-                    ref={messageScrollRef}
-                    style={styles.messageList}
-                    contentContainerStyle={styles.messageListContent}
-                    keyboardShouldPersistTaps="handled"
-                    keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
-                    onContentSizeChange={() => messageScrollRef.current?.scrollToEnd({ animated: true })}
-                  >
-                    {messages.filter(message => !message.deletedForUids?.includes(account?.uid || '')).map((message) => (
-                      <Pressable
-                        key={message.id}
-                        onPress={() => {
-                          if (messageSelectionMode) toggleMessageSelection(message.id);
-                        }}
-                        onLongPress={() => toggleMessageSelection(message.id)}
-                        delayLongPress={350}
-                        style={[
-                          styles.messageBubble,
-                          message.senderUid === account?.uid
-                            ? styles.messageOwn
-                            : styles.messageOther,
-                          message.type === 'venue' && styles.messageBubbleWide,
-                          selectedMessageIds.includes(message.id) && styles.messageSelected,
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.messageText,
-                            message.senderUid === account?.uid && styles.messageOwnText,
-                          ]}
-                        >
-                          {message.text ||
-                            (message.type === 'venue'
-                              ? 'Shared a place: ' + message.venue?.name
-                              : message.type === 'table_invite'
-                                ? 'Shared a table invitation.'
-                                : '')}
-                        </Text>
-                        {message.type === 'venue' && message.venue ? (
-                          <View pointerEvents={messageSelectionMode ? 'none' : 'auto'} style={styles.sharedVenueCard}>
-                            {message.venue.photoUri ? (
-                              <Image
-                                source={{ uri: message.venue.photoUri }}
-                                style={styles.sharedVenueImage}
-                                contentFit="cover"
-                              />
-                            ) : null}
-                            <View style={styles.sharedVenueMeta}>
-                              <Text style={styles.sharedVenueTitle} numberOfLines={2}>
-                                {message.venue.name}
-                              </Text>
-                              <Text style={styles.sharedVenueDetails} numberOfLines={1}>
-                                {message.venue.category} · {message.venue.neighborhood}
-                              </Text>
-                              {message.venue.photoAttribution ? (
-                                <Text style={styles.sharedVenueAttribution} numberOfLines={1}>
-                                  Photo: {message.venue.photoAttribution}
-                                </Text>
-                              ) : null}
-                              <Pressable
-                                onPress={() => openSharedVenue(message.venue!)}
-                                style={styles.sharedVenueButton}
-                              >
-                                <Text style={styles.sharedVenueButtonText}>Open restaurant</Text>
-                                <Ionicons name="arrow-forward" size={15} color={colors.ivory} />
-                              </Pressable>
-                            </View>
-                          </View>
-                        ) : null}
-                        {message.type === 'table_invite' ? (
-                          <View pointerEvents={messageSelectionMode ? 'none' : 'auto'}>
-                            <Pressable
-                              onPress={() => {
-                                setMessagesOpen(false);
-                                router.push('/(tabs)/panda-me');
-                              }}
-                            >
-                              <Text style={styles.messageLink}>See plan in Panda Me</Text>
-                            </Pressable>
-                          </View>
-                        ) : null}
-                      </Pressable>
-                    ))}
-                  </ScrollView>
-                  <View style={styles.composeRow}>
-                    <TextInput
-                      value={messageInput}
-                      onChangeText={setMessageInput}
-                      placeholder="Write a message"
-                      maxLength={4000}
-                      placeholderTextColor={colors.mutedForeground}
-                      style={[styles.input, styles.composeInput]}
-                      returnKeyType="send"
-                      blurOnSubmit
-                      onSubmitEditing={() => {
-                        Keyboard.dismiss();
-                        void submitMessage();
-                      }}
-                    />
-                    <Pressable
-                      onPress={submitMessage}
-                      disabled={sendingMessage}
-                      style={styles.sendButton}
-                    >
-                      {sendingMessage ? (
-                        <ActivityIndicator color={colors.ivory} />
-                      ) : (
-                        <Ionicons name="send" size={17} color={colors.ivory} />
-                      )}
-                    </Pressable>
-                  </View>
-                </>
-              ) : (
-                <ScrollView
-                  style={styles.messageList}
-                  keyboardShouldPersistTaps="handled"
-                  keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
-                >
-                  {threads.length ? (
-                    threads.map((thread) => {
-                      const other = thread.participantProfiles?.find(
-                        (person) => person.uid !== account?.uid,
-                      );
-                      return (
-                        <Pressable
-                          key={thread.id}
-                          onPress={() => {
-                            setActiveThread(thread);
-                            setSelectedMessageIds([]);
-                            setMessageSelectionMode(false);
-                          }}
-                          style={styles.threadRow}
-                        >
-                          <ProfileAvatar
-                            size={44}
-                            name={thread.title || other?.name || 'Panda friend'}
-                            imageUri={thread.title ? undefined : other?.avatar}
-                          />
-                          <View style={styles.friendCopy}>
-                            <Text style={styles.friendName}>
-                              {thread.title || other?.name || 'Panda group'}
-                            </Text>
-                            <Text style={styles.handle} numberOfLines={1}>
-                              {thread.lastMessage?.text ||
-                                thread.lastMessage?.venueName ||
-                                'Start a conversation'}
-                            </Text>
-                          </View>
-                          {thread.unreadBy?.includes(account?.uid || '') ? (
-                            <View style={styles.unreadDot} />
-                          ) : null}
-                        </Pressable>
-                      );
-                    })
-                  ) : (
-                    <Text style={styles.sheetHint}>
-                      Your table invitations and friend conversations will appear here.
-                    </Text>
-                  )}
-                </ScrollView>
-              )}
-            </View>
-          </KeyboardAvoidingView>
-        </View>
-      </Modal>
+        onBackToInbox={() => {
+          setActiveThread(null);
+          setSelectedMessageIds([]);
+          setMessageSelectionMode(false);
+        }}
+        onOpenThread={(thread) => {
+          setActiveThread(thread);
+          setSelectedMessageIds([]);
+          setMessageSelectionMode(false);
+        }}
+        onSetSelectionMode={(selected) => {
+          setMessageSelectionMode(selected);
+          if (!selected) setSelectedMessageIds([]);
+        }}
+        onToggleMessageSelection={toggleMessageSelection}
+        onDeleteSelected={deleteSelectedMessages}
+        onChangeMessage={setMessageInput}
+        onSendMessage={() => {
+          void submitMessage();
+        }}
+        onOpenVenue={openSharedVenue}
+        onReact={(messageId, emoji) => {
+          if (!account || !activeThread) return;
+          void togglePandaMessageReaction(activeThread.id, messageId, account.uid, emoji).catch((error) => {
+            reportPandaMeError(
+              error instanceof Error ? error : new Error('Could not add that reaction.'),
+              'message reaction',
+            );
+          });
+        }}
+        onRespondToInvite={(bookingId, status) => {
+          if (!account) return;
+          void respondToPandaInvite(bookingId, account.uid, status).catch(() => {
+            Alert.alert('RSVP', 'Could not update your response just now.');
+          });
+        }}
+        onOpenBookings={() => router.push('/bookings')}
+      />
     </View>
   );
 }
@@ -2047,6 +1860,7 @@ function createStyles(c: ReturnType<typeof useColors>) {
     },
     scrollContent: { paddingHorizontal: 18, gap: 20 },
     topLine: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
+    topActions: { alignItems: 'center', flexDirection: 'row', gap: 8 },
     eyebrow: {
       color: c.green800,
       fontFamily: 'Inter_700Bold',
