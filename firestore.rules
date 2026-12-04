@@ -50,7 +50,7 @@ service cloud.firestore {
       }
 
       match /saved_venues/{venueId} {
-        allow read: if isOwner(uid);
+        allow read: if isOwner(uid) || isFriend(uid);
         allow create, update: if isOwner(uid)
           && request.resource.data.keys().hasOnly(['placeId', 'name', 'category', 'neighborhood', 'formattedAddress', 'latitude', 'longitude', 'photoUri', 'venueData', 'status', 'savedAt', 'updatedAt'])
           && request.resource.data.placeId == venueId
@@ -104,17 +104,22 @@ service cloud.firestore {
       allow create: if signedIn() && request.resource.data.hostUid == request.auth.uid
         && request.resource.data.guestUids is list
         && request.resource.data.guestUids[0] == request.auth.uid && request.resource.data.guestUids.size() >= 1 && request.resource.data.guestUids.size() <= 12 && request.resource.data.partySize is int && request.resource.data.partySize >= 2 && request.resource.data.partySize <= 12 && request.resource.data.guestUids.size() <= request.resource.data.partySize
-        && request.resource.data.keys().hasOnly(['hostUid', 'venuePlaceId', 'venueName', 'venuePhoto', 'neighborhood', 'venueAddress', 'venueLat', 'venueLng', 'dateTime', 'partySize', 'notes', 'status', 'source', 'promotionId', 'guestUids', 'createdAt', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['hostUid', 'venuePlaceId', 'venueName', 'venuePhoto', 'venuePhotoAttribution', 'neighborhood', 'venueAddress', 'venueLat', 'venueLng', 'dateTime', 'partySize', 'notes', 'status', 'source', 'promotionId', 'guestUids', 'createdAt', 'updatedAt'])
+        && (!('venuePhotoAttribution' in request.resource.data) || request.resource.data.venuePhotoAttribution == null
+          || (request.resource.data.venuePhotoAttribution is string && request.resource.data.venuePhotoAttribution.size() <= 500))
         && request.resource.data.status == 'upcoming' && request.resource.data.source in ['manual', 'opentable'];
       allow update: if signedIn() && resource.data.hostUid == request.auth.uid
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['venueName', 'venuePhoto', 'neighborhood', 'venueAddress', 'venueLat', 'venueLng', 'dateTime', 'partySize', 'notes', 'status', 'promotionId', 'updatedAt'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['venueName', 'venuePhoto', 'venuePhotoAttribution', 'neighborhood', 'venueAddress', 'venueLat', 'venueLng', 'dateTime', 'partySize', 'notes', 'status', 'promotionId', 'updatedAt'])
         && request.resource.data.partySize is int && request.resource.data.partySize >= 2 && request.resource.data.partySize <= 12
+        && (!('venuePhotoAttribution' in request.resource.data) || request.resource.data.venuePhotoAttribution == null
+          || (request.resource.data.venuePhotoAttribution is string && request.resource.data.venuePhotoAttribution.size() <= 500))
         && resource.data.guestUids.size() <= request.resource.data.partySize;
       allow delete: if signedIn() && resource.data.hostUid == request.auth.uid;
 
       match /guests/{guestUid} {
         allow read: if signedIn() && (resource.data.uid == request.auth.uid
-          || get(/databases/$(database)/documents/bookings/$(bookingId)).data.hostUid == request.auth.uid);
+          || get(/databases/$(database)/documents/bookings/$(bookingId)).data.hostUid == request.auth.uid
+          || get(/databases/$(database)/documents/bookings/$(bookingId)).data.guestUids.hasAny([request.auth.uid]));
         allow create: if signedIn()
           && getAfter(/databases/$(database)/documents/bookings/$(bookingId)).data.guestUids.hasAny([guestUid])
           && request.resource.data.uid == guestUid
@@ -128,6 +133,11 @@ service cloud.firestore {
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'respondedAt']);
         allow delete: if signedIn() && get(/databases/$(database)/documents/bookings/$(bookingId)).data.hostUid == request.auth.uid;
       }
+    }
+
+    // Collection-group subscriptions need a recursive match; guests can read only their own guest document here.
+    match /{path=**}/guests/{guestUid} {
+      allow read: if signedIn() && resource.data.uid == request.auth.uid;
     }
 
     match /threads/{threadId} {
@@ -170,14 +180,27 @@ service cloud.firestore {
             && (!('source' in request.resource.data.venue) || request.resource.data.venue.source in ['google_places', 'openstreetmap'])
           ))
           && request.resource.data.keys().hasOnly(['senderUid', 'type', 'text', 'venue', 'bookingId', 'createdAt']);
-        allow update: if isThreadParticipant(threadId)
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deletedForUids'])
-          && request.resource.data.deletedForUids is list
-          && request.resource.data.deletedForUids.hasAny([request.auth.uid])
-          && request.resource.data.deletedForUids.hasAll(resource.data.get('deletedForUids', []))
-          && !resource.data.get('deletedForUids', []).hasAny([request.auth.uid])
-          && request.resource.data.deletedForUids.size() == resource.data.get('deletedForUids', []).size() + 1
-          && request.resource.data.deletedForUids.size() <= get(/databases/$(database)/documents/threads/$(threadId)).data.participantUids.size();
+        allow update: if isThreadParticipant(threadId) && (
+          (
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deletedForUids'])
+            && request.resource.data.deletedForUids is list
+            && request.resource.data.deletedForUids.hasAny([request.auth.uid])
+            && request.resource.data.deletedForUids.hasAll(resource.data.get('deletedForUids', []))
+            && !resource.data.get('deletedForUids', []).hasAny([request.auth.uid])
+            && request.resource.data.deletedForUids.size() == resource.data.get('deletedForUids', []).size() + 1
+            && request.resource.data.deletedForUids.size() <= get(/databases/$(database)/documents/threads/$(threadId)).data.participantUids.size()
+          )
+          || (
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactionByUid'])
+            && request.resource.data.reactionByUid is map
+            && resource.data.get('reactionByUid', {}).diff(request.resource.data.reactionByUid).affectedKeys().hasOnly([request.auth.uid])
+            && request.resource.data.reactionByUid.keys().hasOnly(get(/databases/$(database)/documents/threads/$(threadId)).data.participantUids)
+            && (
+              !request.resource.data.reactionByUid.keys().hasAny([request.auth.uid])
+              || request.resource.data.reactionByUid[request.auth.uid] in ['❤️', '🔥', '🥂', '😂', '🙌']
+            )
+          )
+        );
         allow delete: if false;
       }
     }
