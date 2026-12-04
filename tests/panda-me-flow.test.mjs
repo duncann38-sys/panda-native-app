@@ -96,3 +96,31 @@ test('Panda Messages supports participant reactions, inbox tabs and emoji input'
   assert.match(pandaMeData, /togglePandaMessageReaction/);
   assert.match(pandaMeData, /venuePhotoAttribution/);
 });
+
+test('editing a plan adds new guests, sends an invite, and reports push delivery status', () => {
+  assert.match(pandaMe, /selectedGuests\.filter\([\s\S]*?editingTable\.guestUids/);
+  assert.match(pandaMe, /addPandaGuestsToTable\(/);
+  assert.match(pandaMe, /invitationDeliveryCopy/);
+  assert.match(pandaMe, /notificationStatus/);
+  assert.match(pandaMeData, /export async function addPandaGuestsToTable/);
+  assert.match(pandaMeData, /sendPandaMessage\([\s\S]*?'table_invite'/);
+  assert.match(pandaMeData, /api\/panda-message-notifications/);
+});
+
+test('Panda Messages shares saved venue cards and hides deleted conversations per account', () => {
+  assert.match(messagesSheet, /accessibilityLabel="Share a venue"/);
+  assert.match(messagesSheet, /messages-share-venue-/);
+  assert.match(messagesSheet, /onShareVenue\(venue\)/);
+  assert.match(messagesSheet, /<Swipeable/);
+  assert.match(messagesSheet, /onHideThread\(thread\)/);
+  assert.match(pandaMeData, /subscribePandaHiddenThreads/);
+  assert.match(pandaMeData, /hidePandaThreadForUser/);
+  assert.match(pandaMe, /hiddenThreads=\{hiddenThreads\}/);
+});
+
+test('plan cards show guest names and find an on-demand venue photo when available', () => {
+  assert.match(planCards, /With \$\{companionNames/);
+  assert.match(planCards, /resolvedPlanPhotos/);
+  assert.match(planCards, /\/photos/);
+  assert.match(pandaMe, /venuePhotosByPlaceId=\{venuePhotosByPlaceId\}/);
+});
