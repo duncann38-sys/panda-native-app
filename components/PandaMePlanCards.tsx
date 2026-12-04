@@ -65,6 +65,14 @@ function statusLabel(table: PandaTable, accountUid: string | undefined, statuses
   return 'Invited';
 }
 
+function resolvePhotoUri(value: unknown, apiBase: string): string | undefined {
+  if (typeof value !== 'string' || !value.trim()) return undefined;
+  const uri = value.trim();
+  if (/^(https?:|data:|file:)/i.test(uri)) return uri;
+  if (uri.startsWith('/')) return `${apiBase}${uri}`;
+  return undefined;
+}
+
 function guestPreview(
   table: PandaTable,
   profile: PandaMeProfile | null,
@@ -159,63 +167,74 @@ export function PandaMePlanCards({
   const [resolvedPlanPhotos, setResolvedPlanPhotos] = useState<
     Record<string, { uri: string; attribution: string }>
   >({});
-  const requestedPlanPhoto = useRef(false);
+  const [failedPlanPhotos, setFailedPlanPhotos] = useState<Record<string, boolean>>({});
+  const requestedPlanPhotoIds = useRef(new Set<string>());
+  const photoControllers = useRef(new Map<string, AbortController>());
+  const apiBase = PANDA_RUNTIME_API.replace(/\/+$/, '');
 
   useEffect(() => {
-    if (requestedPlanPhoto.current) return;
-    const missingPhotoTable = tables.find((table) =>
-      Boolean(
-        table.venuePlaceId
-        && !table.venuePhoto
-        && !venuePhotosByPlaceId[table.venuePlaceId],
-      ),
-    );
-    if (!missingPhotoTable?.venuePlaceId) return;
+    for (const table of tables.slice(0, 3)) {
+      const savedPhoto = table.venuePlaceId ? venuePhotosByPlaceId[table.venuePlaceId] : undefined;
+      const storedPhoto = failedPlanPhotos[table.id]
+        ? undefined
+        : resolvePhotoUri(table.venuePhoto, apiBase) || resolvePhotoUri(savedPhoto?.uri, apiBase);
+      if (
+        !table.venuePlaceId
+        || storedPhoto
+        || resolvedPlanPhotos[table.id]
+        || requestedPlanPhotoIds.current.has(table.id)
+      ) continue;
 
-    requestedPlanPhoto.current = true;
-    const controller = new AbortController();
-    const apiBase = PANDA_RUNTIME_API.replace(/\/+$/, '');
-    const timeout = setTimeout(() => controller.abort(), 15_000);
-    fetch(
-      `${apiBase}/api/partner/venues/${encodeURIComponent(missingPhotoTable.venuePlaceId)}/photos`,
-      { signal: controller.signal },
-    )
-      .then(async (response) => {
-        if (!response.ok) return null;
-        return await response.json() as { photos?: Array<{ path?: unknown; attribution?: unknown }> };
-      })
-      .then((payload) => {
-        const photo = payload?.photos?.find(
-          (item) => typeof item.path === 'string' && item.path.startsWith('/'),
-        );
-        if (!photo || typeof photo.path !== 'string') return;
-        const photoAttribution = Array.isArray(photo.attribution)
-          ? photo.attribution
-            .map((item) => item && typeof item === 'object' && 'displayName' in item
-              && typeof item.displayName === 'string'
-              ? item.displayName.trim()
-              : '')
-            .filter(Boolean)
-            .join(', ')
-          : typeof photo.attribution === 'string'
-            ? photo.attribution.trim()
-            : '';
-        setResolvedPlanPhotos((current) => ({
-          ...current,
-          [missingPhotoTable.id]: {
-            uri: `${apiBase}${photo.path}`,
-            attribution: photoAttribution || missingPhotoTable.venueName,
-          },
-        }));
-      })
-      .catch(() => undefined)
-      .finally(() => clearTimeout(timeout));
+      requestedPlanPhotoIds.current.add(table.id);
+      const controller = new AbortController();
+      photoControllers.current.set(table.id, controller);
+      const timeout = setTimeout(() => controller.abort(), 15_000);
+      void fetch(
+        `${apiBase}/api/partner/venues/${encodeURIComponent(table.venuePlaceId)}/photos?limit=1`,
+        { signal: controller.signal },
+      )
+        .then(async (response) => {
+          if (!response.ok) throw new Error(`Venue photo request failed (${response.status}).`);
+          return await response.json() as {
+            photos?: Array<{ path?: unknown; attribution?: unknown }>;
+          };
+        })
+        .then((payload) => {
+          const photo = payload.photos?.find((item) => resolvePhotoUri(item.path, apiBase));
+          if (!photo) return;
+          const uri = resolvePhotoUri(photo.path, apiBase);
+          if (!uri) return;
+          const attribution = Array.isArray(photo.attribution)
+            ? photo.attribution
+              .map((item) => item && typeof item === 'object' && 'displayName' in item
+                && typeof item.displayName === 'string'
+                ? item.displayName.trim()
+                : '')
+              .filter(Boolean)
+              .join(', ')
+            : typeof photo.attribution === 'string'
+              ? photo.attribution.trim()
+              : '';
+          setResolvedPlanPhotos((current) => ({
+            ...current,
+            [table.id]: { uri, attribution: attribution || table.venueName },
+          }));
+        })
+        .catch(() => {
+          // Retry on a later data refresh without cancelling other plan photo requests.
+          requestedPlanPhotoIds.current.delete(table.id);
+        })
+        .finally(() => {
+          clearTimeout(timeout);
+          photoControllers.current.delete(table.id);
+        });
+    }
+  }, [apiBase, failedPlanPhotos, resolvedPlanPhotos, tables, venuePhotosByPlaceId]);
 
-    return () => {
-      clearTimeout(timeout);
-      controller.abort();
-    };
-  }, [tables, venuePhotosByPlaceId]);
+  useEffect(() => () => {
+    for (const controller of photoControllers.current.values()) controller.abort();
+    photoControllers.current.clear();
+  }, []);
 
   useEffect(() => {
     if (!selectedTable) {
@@ -260,7 +279,11 @@ export function PandaMePlanCards({
         const status = statusLabel(table, accountUid, guestStatuses);
         const savedPhoto = table.venuePlaceId ? venuePhotosByPlaceId[table.venuePlaceId] : undefined;
         const resolvedPhoto = resolvedPlanPhotos[table.id];
-        const venuePhoto = table.venuePhoto || savedPhoto?.uri || resolvedPhoto?.uri;
+        const venuePhoto = failedPlanPhotos[table.id]
+          ? resolvedPhoto?.uri
+          : resolvePhotoUri(table.venuePhoto, apiBase)
+            || resolvePhotoUri(savedPhoto?.uri, apiBase)
+            || resolvedPhoto?.uri;
         const venuePhotoAttribution = table.venuePhotoAttribution
           || savedPhoto?.attribution
           || resolvedPhoto?.attribution;
@@ -288,6 +311,9 @@ export function PandaMePlanCards({
                   transition={160}
                   style={styles.heroPhoto}
                   accessibilityLabel={`${table.venueName} venue photo`}
+                  onError={() => setFailedPlanPhotos((current) => (
+                    current[table.id] ? current : { ...current, [table.id]: true }
+                  ))}
                 />
               ) : (
                 <View style={[styles.heroPhoto, styles.heroFallback]}>
@@ -304,7 +330,7 @@ export function PandaMePlanCards({
               </View>
               <View style={styles.heroCopy}>
                 <Text style={styles.heroEyebrow}>YOUR NEXT PLAN</Text>
-                <Text style={styles.heroName} numberOfLines={2}>{table.venueName}</Text>
+                <Text style={styles.heroName} numberOfLines={1}>{table.venueName}</Text>
                 <Text style={styles.heroMeta} numberOfLines={1}>
                   {[table.neighborhood, dateLabel(table.dateTime)].filter(Boolean).join(' · ')}
                 </Text>
@@ -498,7 +524,7 @@ function createStyles(c: ReturnType<typeof useColors>) {
       borderWidth: 1,
       overflow: 'hidden',
     },
-    hero: { aspectRatio: 16 / 9, overflow: 'hidden', position: 'relative', width: '100%' },
+    hero: { aspectRatio: 2.55, overflow: 'hidden', position: 'relative', width: '100%' },
     heroPhoto: { height: '100%', width: '100%' },
     heroFallback: { alignItems: 'center', backgroundColor: c.green700, justifyContent: 'center' },
     heroGradient: { ...StyleSheet.absoluteFillObject },
@@ -516,15 +542,15 @@ function createStyles(c: ReturnType<typeof useColors>) {
     statusText: { color: c.green900, fontFamily: 'Inter_700Bold', fontSize: 9 },
     heroCopy: { bottom: 13, left: 14, position: 'absolute', right: 14 },
     heroEyebrow: { color: c.mint100, fontFamily: 'Inter_700Bold', fontSize: 8, letterSpacing: 1.2 },
-    heroName: { color: c.ivory, fontFamily: 'Georgia', fontSize: 22, lineHeight: 27, marginTop: 4 },
+    heroName: { color: c.ivory, fontFamily: 'Georgia', fontSize: 20, lineHeight: 24, marginTop: 3 },
     heroMeta: { color: c.ivory, fontFamily: 'Inter_500Medium', fontSize: 10, marginTop: 4 },
     heroAttribution: { color: c.ivory, fontFamily: 'Inter_400Regular', fontSize: 8, marginTop: 3, opacity: 0.9 },
     guestSummary: {
       alignItems: 'center',
       flexDirection: 'row',
       gap: 9,
-      minHeight: 49,
-      paddingHorizontal: 12,
+      minHeight: 44,
+      paddingHorizontal: 11,
     },
     avatarStack: { alignItems: 'center', flexDirection: 'row', paddingLeft: 1 },
     stackedAvatar: {
@@ -540,7 +566,7 @@ function createStyles(c: ReturnType<typeof useColors>) {
     avatarPhoto: { height: '100%', width: '100%' },
     avatarInitials: { fontFamily: 'Inter_700Bold', fontSize: 8 },
     guestSummaryText: { color: c.mutedForeground, flex: 1, fontFamily: 'Inter_500Medium', fontSize: 10 },
-    actions: { flexDirection: 'row', gap: 6, paddingHorizontal: 10, paddingBottom: 10 },
+    actions: { flexDirection: 'row', gap: 6, paddingHorizontal: 10, paddingBottom: 8 },
     actionButton: {
       alignItems: 'center',
       backgroundColor: c.secondary,
@@ -548,7 +574,7 @@ function createStyles(c: ReturnType<typeof useColors>) {
       flex: 1,
       flexDirection: 'row',
       gap: 4,
-      height: 38,
+      height: 34,
       justifyContent: 'center',
       minWidth: 0,
       paddingHorizontal: 5,
@@ -556,7 +582,7 @@ function createStyles(c: ReturnType<typeof useColors>) {
     editAction: { backgroundColor: c.honeySoft },
     statusAction: { backgroundColor: c.secondary },
     actionText: { color: c.green900, fontFamily: 'Inter_600SemiBold', fontSize: 9 },
-    cancelLink: { alignSelf: 'flex-end', paddingBottom: 10, paddingHorizontal: 13, paddingTop: 0 },
+    cancelLink: { alignSelf: 'flex-end', paddingBottom: 8, paddingHorizontal: 13, paddingTop: 0 },
     cancelText: { color: c.destructive, fontFamily: 'Inter_600SemiBold', fontSize: 10 },
     sheetScrim: { backgroundColor: c.overlay, flex: 1, justifyContent: 'flex-end' },
     guestSheet: {
