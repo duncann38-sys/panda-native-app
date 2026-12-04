@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { GestureHandlerRootView, Swipeable } from 'react-native-gesture-handler';
 import {
   ActivityIndicator,
@@ -14,14 +14,22 @@ import {
   Text,
   TextInput,
   useWindowDimensions,
+  type ViewToken,
   View,
 } from 'react-native';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ProfileAvatar } from '@/components/ProfileAvatar';
+import { PANDA_RUNTIME_API } from '@/constants/services';
 import type { Venue } from '@/data/venues';
 import { useColors } from '@/hooks/useColors';
-import type { PandaFriend, PandaMessage, PandaTable, PandaThread } from '@/utils/panda-me-firestore';
+import type {
+  PandaFriend,
+  PandaMessage,
+  PandaSharedVenue,
+  PandaTable,
+  PandaThread,
+} from '@/utils/panda-me-firestore';
 
 const QUICK_REACTIONS = ['❤️', '🔥', '🥂', '😂', '🙌'];
 const EMOJI_CATEGORIES = [
@@ -75,6 +83,10 @@ function toDate(value: unknown): Date | null {
     return Number.isNaN(date.getTime()) ? null : date;
   }
   return null;
+}
+
+function formatSharedVenueType(value: string) {
+  return value.replace(/[_-]+/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
 function relativeTime(value: unknown): string {
@@ -159,6 +171,20 @@ export function PandaMessagesSheet({
   const [activeEmojiCategory, setActiveEmojiCategory] = useState(0);
   const [venuePickerOpen, setVenuePickerOpen] = useState(false);
   const [venueFilter, setVenueFilter] = useState('');
+  const [visibleMessageIds, setVisibleMessageIds] = useState<Set<string>>(() => new Set());
+  const messageViewabilityConfig = useRef({ itemVisiblePercentThreshold: 15 }).current;
+  const onMessageViewableItemsChanged = useRef(({
+    viewableItems,
+  }: {
+    viewableItems: ViewToken[];
+  }) => {
+    const nextVisibleIds = new Set(
+      viewableItems
+        .map((token) => (token.item as PandaMessage | undefined)?.id)
+        .filter((id): id is string => Boolean(id)),
+    );
+    setVisibleMessageIds(nextVisibleIds);
+  }).current;
   const currentPlan = selectedPlanId ? tables.find((table) => table.id === selectedPlanId) : null;
   const visibleMessages = messages.filter((message) => !message.deletedForUids?.includes(accountUid || ''));
   const visibleThreads = useMemo(
@@ -452,6 +478,8 @@ export function PandaMessagesSheet({
                   ]}
                   keyboardShouldPersistTaps="handled"
                   keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+                  viewabilityConfig={messageViewabilityConfig}
+                  onViewableItemsChanged={onMessageViewableItemsChanged}
                   renderItem={({ item: message }) => {
                     const isMine = message.senderUid === accountUid;
                     const sender = activeThread?.participantProfiles?.find(
@@ -551,41 +579,15 @@ export function PandaMessagesSheet({
                             </Text>
                           ) : null}
                           {message.type === 'venue' && message.venue ? (
-                            <Pressable
-                              accessibilityRole="button"
-                              accessibilityLabel={`Open ${message.venue.name}`}
+                            <SharedVenueMessageCard
+                              venue={message.venue}
+                              colors={colors}
+                              styles={styles}
+                              isVisible={visibleMessageIds.has(message.id)}
                               disabled={selectionMode}
-                              onPress={() => onOpenVenue(message.venue!)}
-                              style={styles.sharedCard}
+                              onOpen={() => onOpenVenue(message.venue!)}
                               testID={`message-venue-${message.id}`}
-                            >
-                              {message.venue.photoUri ? (
-                                <Image
-                                  source={{ uri: message.venue.photoUri }}
-                                  cachePolicy="memory"
-                                  contentFit="cover"
-                                  style={styles.sharedPhoto}
-                                />
-                              ) : null}
-                              <View style={styles.sharedCopy}>
-                                <Text style={styles.sharedName} numberOfLines={2}>
-                                  {message.venue.name}
-                                </Text>
-                                <Text style={styles.sharedMeta} numberOfLines={1}>
-                                  {message.venue.category}
-                                  {message.venue.neighborhood ? ` · ${message.venue.neighborhood}` : ''}
-                                </Text>
-                                {message.venue.photoAttribution ? (
-                                  <Text style={styles.sharedAttribution} numberOfLines={1}>
-                                    Photo: {message.venue.photoAttribution}
-                                  </Text>
-                                ) : null}
-                                <View style={styles.sharedAction}>
-                                  <Text style={styles.sharedActionText}>Open restaurant</Text>
-                                  <Ionicons name="arrow-forward" size={14} color={colors.green800} />
-                                </View>
-                              </View>
-                            </Pressable>
+                            />
                           ) : null}
                           {message.type === 'table_invite' ? (
                             <View style={styles.sharedPlanCard}>
@@ -1101,6 +1103,130 @@ export function PandaMessagesSheet({
   );
 }
 
+type SharedVenuePhoto = { uri: string; attribution: string };
+
+function resolveSharedVenuePhotoUri(value: unknown) {
+  if (typeof value !== 'string' || !value.trim()) return undefined;
+  const uri = value.trim();
+  if (/^(https?:|data:|file:)/i.test(uri)) return uri;
+  if (uri.startsWith('/')) return `${PANDA_RUNTIME_API.replace(/\/+$/, '')}${uri}`;
+  return undefined;
+}
+
+function SharedVenueMessageCard({
+  venue,
+  colors,
+  styles,
+  isVisible,
+  disabled,
+  onOpen,
+  testID,
+}: {
+  venue: PandaSharedVenue;
+  colors: ReturnType<typeof useColors>;
+  styles: ReturnType<typeof createStyles>;
+  isVisible: boolean;
+  disabled: boolean;
+  onOpen: () => void;
+  testID: string;
+}) {
+  const [photo, setPhoto] = useState<SharedVenuePhoto | null>(null);
+  const [photoRequestFinished, setPhotoRequestFinished] = useState(false);
+  const [imageFailed, setImageFailed] = useState(false);
+
+  useEffect(() => {
+    if (!isVisible || photoRequestFinished || venue.source !== 'google_places') return undefined;
+    const controller = new AbortController();
+    void fetch(
+      `${PANDA_RUNTIME_API.replace(/\/+$/, '')}/api/partner/venues/${encodeURIComponent(venue.placeId)}/photos?limit=1`,
+      { signal: controller.signal },
+    )
+      .then(async (response) => {
+        if (!response.ok) return null;
+        const payload = await response.json() as {
+          photos?: Array<{ path?: unknown; attribution?: unknown }>;
+        };
+        const candidate = payload.photos?.find((item) => resolveSharedVenuePhotoUri(item.path));
+        const uri = resolveSharedVenuePhotoUri(candidate?.path);
+        if (!candidate || !uri) return null;
+        const attribution = Array.isArray(candidate.attribution)
+          ? candidate.attribution
+            .map((item) => item && typeof item === 'object' && 'displayName' in item
+              && typeof item.displayName === 'string'
+              ? item.displayName.trim()
+              : '')
+            .filter(Boolean)
+            .join(', ')
+          : typeof candidate.attribution === 'string'
+            ? candidate.attribution.trim()
+            : '';
+        return { uri, attribution: attribution || venue.name };
+      })
+      .then((result) => {
+        if (!controller.signal.aborted) {
+          setPhoto(result);
+          setPhotoRequestFinished(true);
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setPhotoRequestFinished(true);
+      });
+    return () => controller.abort();
+  }, [isVisible, photoRequestFinished, venue.name, venue.placeId, venue.source]);
+
+  const legacyPhotoUri = resolveSharedVenuePhotoUri(venue.photoUri);
+  const photoUri = photo?.uri || legacyPhotoUri;
+  const attribution = photo?.attribution || (photoUri ? venue.photoAttribution : undefined);
+  useEffect(() => setImageFailed(false), [photoUri]);
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Open ${venue.name}`}
+      disabled={disabled}
+      onPress={onOpen}
+      style={styles.sharedCard}
+      testID={testID}
+    >
+      {photoUri && !imageFailed ? (
+        <Image
+          source={{ uri: photoUri }}
+          cachePolicy="memory"
+          contentFit="cover"
+          onError={() => setImageFailed(true)}
+          style={styles.sharedPhoto}
+        />
+      ) : (
+        <View style={[styles.sharedPhoto, styles.sharedPhotoFallback]}>
+          <Ionicons name="restaurant-outline" size={27} color={colors.honeySoft} />
+          <Text style={styles.sharedPhotoLabel}>A PLACE FOR YOUR CIRCLE</Text>
+        </View>
+      )}
+      <View style={styles.sharedCopy}>
+        <View style={styles.sharedTypePill}>
+          <Text style={styles.sharedTypeText} numberOfLines={1}>
+            {formatSharedVenueType(venue.type || venue.category)}
+          </Text>
+        </View>
+        <Text style={styles.sharedName} numberOfLines={2}>{venue.name}</Text>
+        <View style={styles.sharedAddressRow}>
+          <Ionicons name="location-outline" size={13} color={colors.green800} />
+          <Text style={styles.sharedAddressText} numberOfLines={2}>
+            {venue.fullAddress || venue.neighborhood || 'Address unavailable'}
+          </Text>
+        </View>
+        {attribution ? (
+          <Text style={styles.sharedAttribution} numberOfLines={1}>Photo: {attribution}</Text>
+        ) : null}
+        <View style={styles.sharedAction}>
+          <Text style={styles.sharedActionText}>Open venue</Text>
+          <Ionicons name="arrow-forward" size={14} color={colors.green800} />
+        </View>
+      </View>
+    </Pressable>
+  );
+}
+
 function createStyles(c: ReturnType<typeof useColors>) {
   return StyleSheet.create({
     inboxGestureRoot: { flex: 1 },
@@ -1348,11 +1474,29 @@ function createStyles(c: ReturnType<typeof useColors>) {
       marginTop: 9,
       overflow: 'hidden',
     },
-    sharedPhoto: { height: 116, width: '100%' },
-    sharedCopy: { padding: 11 },
+    sharedPhoto: { height: 142, width: '100%' },
+    sharedPhotoFallback: {
+      alignItems: 'center',
+      backgroundColor: c.green800,
+      gap: 7,
+      justifyContent: 'center',
+    },
+    sharedPhotoLabel: { color: c.ivory, fontFamily: 'Inter_700Bold', fontSize: 8, letterSpacing: 1.2 },
+    sharedCopy: { gap: 3, padding: 12 },
+    sharedTypePill: {
+      alignSelf: 'flex-start',
+      backgroundColor: c.honeySoft,
+      borderRadius: 999,
+      marginBottom: 3,
+      maxWidth: '100%',
+      paddingHorizontal: 9,
+      paddingVertical: 4,
+    },
+    sharedTypeText: { color: c.green900, fontFamily: 'Inter_700Bold', fontSize: 9 },
     sharedName: { color: c.foreground, fontFamily: 'Inter_700Bold', fontSize: 13, lineHeight: 18 },
-    sharedMeta: { color: c.mutedForeground, fontFamily: 'Inter_400Regular', fontSize: 10, marginTop: 3 },
-    sharedAttribution: { color: c.mutedForeground, fontFamily: 'Inter_400Regular', fontSize: 8, marginTop: 4 },
+    sharedAddressRow: { alignItems: 'flex-start', flexDirection: 'row', gap: 5, marginTop: 3 },
+    sharedAddressText: { color: c.mutedForeground, flex: 1, fontFamily: 'Inter_400Regular', fontSize: 10, lineHeight: 14 },
+    sharedAttribution: { color: c.mutedForeground, fontFamily: 'Inter_400Regular', fontSize: 8, marginTop: 2 },
     sharedAction: {
       alignItems: 'center',
       borderTopColor: c.border,
