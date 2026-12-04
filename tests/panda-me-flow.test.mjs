@@ -8,12 +8,31 @@ const tabs = fs.readFileSync(new URL('../app/(tabs)/_layout.tsx', import.meta.ur
 const map = fs.readFileSync(new URL('../app/(tabs)/map.tsx', import.meta.url), 'utf8');
 const root = fs.readFileSync(new URL('../app/_layout.tsx', import.meta.url), 'utf8');
 const pandaMeData = fs.readFileSync(new URL('../utils/panda-me-firestore.ts', import.meta.url), 'utf8');
+const venuePicker = fs.readFileSync(new URL('../components/PandaMeVenueSearch.tsx', import.meta.url), 'utf8');
+const venueSearch = fs.readFileSync(new URL('../utils/panda-me-venue-search.ts', import.meta.url), 'utf8');
+const messagesSheet = fs.readFileSync(new URL('../components/PandaMessagesSheet.tsx', import.meta.url), 'utf8');
+const planCards = fs.readFileSync(new URL('../components/PandaMePlanCards.tsx', import.meta.url), 'utf8');
 
 test('table plans use the live venue input and show validation inline', () => {
   assert.match(pandaMe, /venueNameRef\.current\.trim\(\)/);
   assert.match(pandaMe, /onChangeText=\{\(value\) => \{\s*venueNameRef\.current = value;/);
   assert.match(pandaMe, /tableValidationError/);
   assert.match(pandaMe, /DateTimePicker/);
+  assert.match(pandaMe, /<PandaMeVenueSearch/);
+});
+
+test('Plan venue results use Discovery search and cards without changing Discovery', () => {
+  assert.match(venueSearch, /venuesOnly:\s*true/);
+  assert.match(venueSearch, /queryWithArea/);
+  assert.match(venuePicker, /<DiscoverVenueCard/);
+  assert.match(venuePicker, /onToggleSaved=\{\(\) => onToggleSaved\(venue\)\}/);
+  assert.match(venuePicker, /activitySurface="saved"/);
+  assert.match(pandaMe, /savedIds=\{savedIds\}/);
+});
+
+test('Panda Me permission notices identify which account section failed', () => {
+  assert.match(pandaMe, /reportPandaMeSourceError\('your plans'\)/);
+  assert.match(pandaMe, /could not sync \$\{source\}; Firestore denied access/);
 });
 
 test('My Favourites live in Panda Me and use the same real venue cards as saved listings', () => {
@@ -45,4 +64,35 @@ test('the dedicated map tab is hidden and Panda Me can return from global map se
   assert.match(tabs, /name="map" options=\{\{ href: null \}\}/);
   assert.match(map, /Search places, food or areas|Searching Google Maps/);
   assert.match(map, /returnTo === 'panda-me'/);
+});
+
+test('the approved Messages screen is wired to live conversations and plans', () => {
+  assert.match(pandaMe, /<PandaMessagesSheet/);
+  assert.match(messagesSheet, /PANDA MESSAGES/);
+  assert.match(messagesSheet, /FlatList/);
+  assert.match(messagesSheet, /onBackToInbox/);
+  assert.match(messagesSheet, /message\.bookingId/);
+  assert.match(messagesSheet, /onOpenVenue\(message\.venue!\)/);
+});
+
+test('Panda Me keeps Maps compact and uses real venue plan cards', () => {
+  assert.match(pandaMe, /testID="panda-me-open-maps"/);
+  assert.match(pandaMe, /<PandaMePlanCards/);
+  assert.doesNotMatch(pandaMe, /EXPLORE WITH GOOGLE/);
+  assert.match(planCards, /aspectRatio: 16 \/ 9/);
+  assert.match(planCards, /subscribePandaBookingGuests/);
+  assert.match(planCards, /Uber there/);
+  assert.match(planCards, /Cancel plan/);
+});
+
+test('Panda Messages supports participant reactions, inbox tabs and emoji input', () => {
+  assert.match(messagesSheet, /QUICK_REACTIONS/);
+  assert.match(messagesSheet, /messages-tab-friends/);
+  assert.match(messagesSheet, /messages-tab-venues/);
+  assert.match(messagesSheet, /emojiPickerOpen/);
+  assert.match(messagesSheet, /message-more-reactions-/);
+  assert.match(messagesSheet, /canJoinPlan/);
+  assert.match(messagesSheet, /Direct concierge chat with partner venues/);
+  assert.match(pandaMeData, /togglePandaMessageReaction/);
+  assert.match(pandaMeData, /venuePhotoAttribution/);
 });
