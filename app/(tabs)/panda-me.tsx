@@ -1,9 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 import DateTimePicker from '@react-native-community/datetimepicker';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Image } from 'expo-image';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -23,6 +23,7 @@ import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { KeyboardAwareScrollViewCompat } from '@/components/KeyboardAwareScrollViewCompat';
 import { ProfileAvatar } from '@/components/ProfileAvatar';
+import { BookingHistorySection } from '@/components/BookingHistoryScreen';
 import { PandaMessagesSheet } from '@/components/PandaMessagesSheet';
 import { PandaMeVenueSearch } from '@/components/PandaMeVenueSearch';
 import { PandaMePlanCards } from '@/components/PandaMePlanCards';
@@ -49,7 +50,6 @@ import {
   markPandaThreadRead,
   respondToPandaInvite,
   respondToPandaRequest,
-  savePandaHome,
   searchPandaProfiles,
   sendPandaFriendRequest,
   sendPandaMessage,
@@ -61,7 +61,6 @@ import {
   subscribePandaHiddenThreads,
   subscribePandaMessages,
   subscribePandaPromotions,
-  subscribePandaProfile,
   subscribePandaThreads,
   togglePandaMessageReaction,
   updatePandaTable,
@@ -147,13 +146,12 @@ function toSharedPandaVenue(venue: Venue): PandaSharedVenue {
   return {
     placeId: venue.id,
     name: venue.name,
+    type: venue.type || venue.feature || venue.category,
     category: venue.category,
     neighborhood: venue.neighborhood,
-    fullAddress: venue.fullAddress,
+    fullAddress: venue.fullAddress || venue.neighborhood,
     latitude: venue.latitude,
     longitude: venue.longitude,
-    photoUri: venue.photoUris?.[0]?.uri,
-    photoAttribution: venue.photoUris?.[0]?.attribution,
     mapsUri: venue.mapsUri,
     website: venue.website,
     phone: venue.phone,
@@ -162,6 +160,61 @@ function toSharedPandaVenue(venue: Venue): PandaSharedVenue {
     openNow: venue.openNow,
     source,
   };
+}
+
+type PandaVenuePhoto = { uri: string; attribution: string };
+
+function resolvePandaPhotoUri(value: unknown): string | undefined {
+  if (typeof value !== 'string' || !value.trim()) return undefined;
+  const uri = value.trim();
+  if (/^(https?:|data:|file:)/i.test(uri)) return uri;
+  if (uri.startsWith('/')) return `${PANDA_RUNTIME_API.replace(/\/+$/, '')}${uri}`;
+  return undefined;
+}
+
+async function fetchPandaVenuePhoto(
+  placeId: string,
+  venueName: string,
+  signal?: AbortSignal,
+): Promise<PandaVenuePhoto | null> {
+  const apiBase = PANDA_RUNTIME_API.replace(/\/+$/, '');
+  const response = await fetch(
+    `${apiBase}/api/partner/venues/${encodeURIComponent(placeId)}/photos?limit=1`,
+    signal ? { signal } : undefined,
+  );
+  if (!response.ok) return null;
+  const payload = await response.json() as {
+    photos?: Array<{ path?: unknown; attribution?: unknown }>;
+  };
+  const photo = payload.photos?.find((item) => resolvePandaPhotoUri(item.path));
+  const uri = resolvePandaPhotoUri(photo?.path);
+  if (!photo || !uri) return null;
+  const attribution = Array.isArray(photo.attribution)
+    ? photo.attribution
+      .map((item) => item && typeof item === 'object' && 'displayName' in item
+        && typeof item.displayName === 'string'
+        ? item.displayName.trim()
+        : '')
+      .filter(Boolean)
+      .join(', ')
+    : typeof photo.attribution === 'string'
+      ? photo.attribution.trim()
+      : '';
+  return { uri, attribution: attribution || venueName };
+}
+
+function venueTypeLabel(value: string) {
+  return value
+    .replace(/[_-]+/g, ' ')
+    .replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+function circlePulseSavedByLabel(people: PandaCirclePulseItem['interactions']) {
+  const names = people.map((person) => person.name.trim()).filter(Boolean);
+  if (!names.length) return 'A friend saved this';
+  if (names.length === 1) return `${names[0]} saved this`;
+  if (names.length === 2) return `${names[0]} and ${names[1]} saved this`;
+  return `${names[0]}, ${names[1]} +${names.length - 2} saved this`;
 }
 
 function invitationDeliveryCopy(names: string[], status: string) {
@@ -180,9 +233,10 @@ function invitationDeliveryCopy(names: string[], status: string) {
 
 export default function PandaMeScreen() {
   const router = useRouter();
-  const { messageThreadId, notificationMessageId } = useLocalSearchParams<{
+  const { messageThreadId, notificationMessageId, showBookings } = useLocalSearchParams<{
     messageThreadId?: string | string[];
     notificationMessageId?: string | string[];
+    showBookings?: string | string[];
   }>();
   const insets = useSafeAreaInsets();
   const { height: windowHeight, width: windowWidth } = useWindowDimensions();
@@ -214,17 +268,15 @@ export default function PandaMeScreen() {
   const [hiddenThreads, setHiddenThreads] = useState<Record<string, number>>({});
   const [promotions, setPromotions] = useState<PandaPromotion[]>([]);
   const [circlePulse, setCirclePulse] = useState<PandaCirclePulseItem[]>([]);
-  const [homeOpen, setHomeOpen] = useState(false);
+  const [circlePulsePhotos, setCirclePulsePhotos] = useState<Record<string, PandaVenuePhoto>>({});
+  const [circlePulseVisible, setCirclePulseVisible] = useState(false);
   const [friendOpen, setFriendOpen] = useState(false);
   const [tableOpen, setTableOpen] = useState(false);
   const [messagesOpen, setMessagesOpen] = useState(false);
-  const [homeInput, setHomeInput] = useState('');
-  const [homeSaveStatus, setHomeSaveStatus] = useState('');
   const [permissionNotice, setPermissionNotice] = useState('');
   const [searchInput, setSearchInput] = useState('');
   const [friendResults, setFriendResults] = useState<PandaMeProfile[]>([]);
   const [searchingFriends, setSearchingFriends] = useState(false);
-  const [savingHome, setSavingHome] = useState(false);
   const [activeThread, setActiveThread] = useState<PandaThread | null>(null);
   const [messageSelectionMode, setMessageSelectionMode] = useState(false);
   const [selectedMessageIds, setSelectedMessageIds] = useState<string[]>([]);
@@ -252,6 +304,14 @@ export default function PandaMeScreen() {
   const [loadingSavedDetails, setLoadingSavedDetails] = useState(false);
   const [savedRetryKey, setSavedRetryKey] = useState(0);
   const [showAllFavourites, setShowAllFavourites] = useState(false);
+  const scrollRef = useRef<ScrollView>(null);
+  const plansSectionY = useRef(0);
+  const bookingsSectionY = useRef(0);
+  const scrollOffsetY = useRef(0);
+  const scrollViewportHeight = useRef(0);
+  const circlePulseSectionY = useRef(0);
+  const circlePulseSectionHeight = useRef(0);
+  const requestedCirclePulsePhotos = useRef(new Set<string>());
   const messageSenderProfiles = useMemo(
     () => [
       ...(profile ? [{ uid: profile.uid, name: profile.name, avatar: profile.avatar }] : []),
@@ -264,6 +324,23 @@ export default function PandaMeScreen() {
     Math.min(windowHeight * 0.94, windowHeight - insets.top - 8),
   );
   const sheetHorizontalPadding = Math.min(20, Math.max(15, windowWidth * 0.05));
+  const updateCirclePulseVisibility = useCallback(() => {
+    const sectionBottom = circlePulseSectionY.current + circlePulseSectionHeight.current;
+    const visible = circlePulseSectionHeight.current > 0
+      && circlePulseSectionY.current < scrollOffsetY.current + scrollViewportHeight.current
+      && sectionBottom > scrollOffsetY.current;
+    setCirclePulseVisible((current) => current === visible ? current : visible);
+  }, []);
+  const scrollToBookings = useCallback(() => {
+    requestAnimationFrame(() => {
+      scrollRef.current?.scrollTo({ y: bookingsSectionY.current, animated: true });
+    });
+  }, []);
+  const scrollToPlans = useCallback(() => {
+    requestAnimationFrame(() => {
+      scrollRef.current?.scrollTo({ y: plansSectionY.current, animated: true });
+    });
+  }, []);
 
   useEffect(() => {
     if (!savedHydrated || !savedIds.length) {
@@ -406,26 +483,30 @@ export default function PandaMeScreen() {
   const reportPandaMeSourceError = (source: string) => (error: Error) =>
     reportPandaMeError(error, source);
 
-  useEffect(() => {
+  useFocusEffect(
+    useCallback(() => {
     let active = true;
     profilePreferenceStore.read(account?.uid ?? null)
       .then((stored) => {
         if (!active) return;
         const preferences = parseProfilePreferences(stored);
-        if (preferences.homeAddress) {
-          setHome({
+        setHome(
+          preferences.homeAddress
+            ? {
             label: 'Home',
             formattedAddress: preferences.homeAddress,
             lat: preferences.homeLatitude ?? undefined,
             lng: preferences.homeLongitude ?? undefined,
-          });
-        }
+              }
+            : null,
+        );
       })
       .catch(() => {
-        if (active) setHomeSaveStatus('This device could not read its secure home-address storage.');
+        if (active) setHome(null);
       });
     return () => { active = false; };
-  }, [account?.uid]);
+    }, [account?.uid]),
+  );
 
   useEffect(() => {
     if (!account) {
@@ -442,7 +523,6 @@ export default function PandaMeScreen() {
       return;
     }
     let live = true;
-    let offProfile = () => {};
     let offFriends = () => {};
     let offRequests = () => {};
     let offTables = () => {};
@@ -453,34 +533,6 @@ export default function PandaMeScreen() {
       .then((value) => {
         if (!live) return;
         setProfile(value);
-        offProfile = subscribePandaProfile(
-          account.uid,
-          (data) => {
-            if (data) {
-              const remoteHome = data.homeAddress;
-              if (
-                remoteHome
-                && typeof remoteHome === 'object'
-                && 'formattedAddress' in remoteHome
-                && typeof remoteHome.formattedAddress === 'string'
-              ) {
-                const nextHome = remoteHome as { label?: string; formattedAddress: string; lat?: number; lng?: number };
-                setHome({
-                  label: nextHome.label || 'Home',
-                  formattedAddress: nextHome.formattedAddress,
-                  lat: nextHome.lat,
-                  lng: nextHome.lng,
-                });
-                void profilePreferenceStore.update(account.uid, {
-                  homeAddress: nextHome.formattedAddress,
-                  homeLatitude: typeof nextHome.lat === 'number' ? nextHome.lat : null,
-                  homeLongitude: typeof nextHome.lng === 'number' ? nextHome.lng : null,
-                }).catch(() => undefined);
-              }
-            }
-          },
-          reportPandaMeSourceError('your profile'),
-        );
         offFriends = subscribePandaFriends(account.uid, setFriends, reportPandaMeSourceError('your friends'));
         offRequests = subscribeIncomingPandaRequests(account.uid, setRequests, reportPandaMeSourceError('friend requests'));
         offTables = subscribePandaBookings(account.uid, setTables, reportPandaMeSourceError('your plans'));
@@ -498,7 +550,6 @@ export default function PandaMeScreen() {
       });
     return () => {
       live = false;
-      offProfile();
       offFriends();
       offRequests();
       offTables();
@@ -596,73 +647,62 @@ export default function PandaMeScreen() {
     }
   }, [friends]);
 
-  const openHome = () => {
-    setHomeInput(home?.formattedAddress || '');
-    setHomeSaveStatus('');
-    setHomeOpen(true);
+  useEffect(() => {
+    const requested = Array.isArray(showBookings) ? showBookings[0] : showBookings;
+    if (!requested) return;
+    const timer = setTimeout(scrollToBookings, 180);
+    return () => clearTimeout(timer);
+  }, [scrollToBookings, showBookings]);
+
+  useEffect(() => {
+    if (!circlePulseVisible) return;
+    let active = true;
+    const controllers = new Map<string, AbortController>();
+    const settled = new Set<string>();
+    for (const item of circlePulse.slice(0, 5)) {
+      const existingPhoto = resolvePandaPhotoUri(
+        item.photoUri || item.venue.photoUris?.[0]?.uri || item.venue.primaryPhotoPath,
+      );
+      if (
+        item.venue.source !== 'google_places'
+        || existingPhoto
+        || requestedCirclePulsePhotos.current.has(item.placeId)
+      ) continue;
+      requestedCirclePulsePhotos.current.add(item.placeId);
+      const controller = new AbortController();
+      controllers.set(item.placeId, controller);
+      void fetchPandaVenuePhoto(item.placeId, item.placeName, controller.signal)
+        .then((photo) => {
+          settled.add(item.placeId);
+          if (photo && active) {
+            setCirclePulsePhotos((current) => ({ ...current, [item.placeId]: photo }));
+          } else {
+            requestedCirclePulsePhotos.current.delete(item.placeId);
+          }
+        })
+        .catch(() => {
+          settled.add(item.placeId);
+          requestedCirclePulsePhotos.current.delete(item.placeId);
+        });
+    }
+    return () => {
+      active = false;
+      for (const [placeId, controller] of controllers) {
+        if (settled.has(placeId)) continue;
+        controller.abort();
+        requestedCirclePulsePhotos.current.delete(placeId);
+      }
+    };
+  }, [circlePulse, circlePulseVisible]);
+
+  const goToHomeSettings = () => {
+    router.push('/(tabs)/profile');
   };
   const openPandaMap = (params: Record<string, string> = {}) => {
     router.push({
       pathname: '/(tabs)/map',
       params: { returnTo: 'panda-me', ...params },
     });
-  };
-  const saveHomeAddress = async () => {
-    Keyboard.dismiss();
-    if (!homeInput.trim()) {
-      setHomeSaveStatus('Enter a home address before saving.');
-      return;
-    }
-    setSavingHome(true);
-    try {
-      const formattedAddress = homeInput.trim();
-      const locations = await Location.geocodeAsync(formattedAddress).catch(() => []);
-      const first = locations[0];
-      await profilePreferenceStore.update(account?.uid ?? null, {
-        homeAddress: formattedAddress,
-        homeLatitude: first?.latitude ?? null,
-        homeLongitude: first?.longitude ?? null,
-      });
-      const address = {
-        label: 'Home',
-        formattedAddress,
-        ...(first ? { lat: first.latitude, lng: first.longitude } : {}),
-      };
-      setHome(address);
-      let synced = false;
-      if (account && first) {
-        try {
-          await savePandaHome(account.uid, {
-            label: 'Home',
-            formattedAddress,
-            lat: first.latitude,
-            lng: first.longitude,
-          });
-          synced = true;
-        } catch (error) {
-          reportPandaMeError(
-            error instanceof Error ? error : new Error('Panda account sync is unavailable.'),
-            'home address',
-          );
-        }
-      }
-      setHomeSaveStatus(
-        synced
-          ? 'Home saved securely on this device and synced with your Panda account.'
-          : first
-            ? 'Home saved securely on this device. Account sync is unavailable right now.'
-            : 'Home saved securely on this device. Address coordinates could not be verified, but Uber can still use the address.',
-      );
-      setHomeOpen(false);
-    } catch (error) {
-      setHomeSaveStatus(
-        error instanceof Error
-          ? `Could not save securely: ${error.message}`
-          : 'Could not save securely on this device. Please try again.',
-      );
-    } finally {
-      setSavingHome(false);
-    }
   };
 
   const searchFriends = async () => {
@@ -1265,10 +1305,20 @@ export default function PandaMeScreen() {
         </View>
       </View>
       <ScrollView
+        ref={scrollRef}
         contentContainerStyle={[
           styles.scrollContent,
           { paddingTop: 14, paddingBottom: 132 },
         ]}
+        onLayout={(event) => {
+          scrollViewportHeight.current = event.nativeEvent.layout.height;
+          updateCirclePulseVisibility();
+        }}
+        onScroll={(event) => {
+          scrollOffsetY.current = event.nativeEvent.contentOffset.y;
+          updateCirclePulseVisibility();
+        }}
+        scrollEventThrottle={100}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
@@ -1286,22 +1336,6 @@ export default function PandaMeScreen() {
             </Pressable>
           </View>
         ) : null}
-        <View style={styles.homeCard}>
-          <View style={styles.homeIcon}>
-            <Ionicons name="home-outline" size={20} color={colors.goldDeep} />
-          </View>
-          <View style={styles.homeCopy}>
-            <Text style={styles.homeLabel}>YOUR HOME</Text>
-            <Text style={styles.homeAddress} numberOfLines={2}>
-              {home?.formattedAddress || 'Set your home for an easier ride back'}
-            </Text>
-          </View>
-          <Pressable onPress={openHome} style={styles.smallEditButton}>
-            <Text style={styles.smallEditText}>{home ? 'Edit' : 'Set'}</Text>
-          </Pressable>
-        </View>
-        {homeSaveStatus ? <Text style={styles.homeSaveStatus}>{homeSaveStatus}</Text> : null}
-
         {requests.length ? (
           <View style={styles.requestSection}>
             <SectionTitle eyebrow="YOUR CIRCLE" title="Friend requests" />
@@ -1343,13 +1377,13 @@ export default function PandaMeScreen() {
           </View>
         ) : null}
 
-        <View style={styles.section}>
-          <SectionTitle
-            eyebrow="YOUR PLANS"
-            title="Tables & experiences"
-            action="All plans"
-            onPress={() => router.push('/bookings')}
-          />
+        <View
+          style={styles.section}
+          onLayout={(event) => {
+            plansSectionY.current = event.nativeEvent.layout.y;
+          }}
+        >
+          <SectionTitle eyebrow="YOUR PLANS" title="Tables & experiences" />
           <View style={styles.tableHero}>
             <View style={styles.tableHeroTop}>
               <View>
@@ -1363,7 +1397,13 @@ export default function PandaMeScreen() {
                 <Ionicons name="add" size={18} color={colors.green950} />
                 <Text style={styles.tablePrimaryText}>Plan a table</Text>
               </Pressable>
-              <Pressable style={styles.tableSecondary} onPress={() => router.push('/bookings')}>
+              <Pressable
+                style={styles.tableSecondary}
+                onPress={scrollToBookings}
+                accessibilityRole="button"
+                accessibilityLabel="View confirmed bookings"
+                testID="panda-me-open-bookings"
+              >
                 <Text style={styles.tableSecondaryText}>Bookings</Text>
                 <Ionicons name="arrow-forward" size={14} color={colors.ivory} />
               </Pressable>
@@ -1385,7 +1425,7 @@ export default function PandaMeScreen() {
                 lng: table.venueLng ?? undefined,
               })}
               onUberHome={openUber}
-              onSetHome={openHome}
+              onSetHome={goToHomeSettings}
               onEdit={editTable}
               onCancel={askCancelTable}
               onRespond={(bookingId, status) => {
@@ -1403,6 +1443,17 @@ export default function PandaMeScreen() {
               </Text>
             </View>
           )}
+        </View>
+
+        <View
+          style={styles.section}
+          onLayout={(event) => {
+            bookingsSectionY.current = event.nativeEvent.layout.y;
+          }}
+          testID="panda-me-bookings-section"
+        >
+          <SectionTitle eyebrow="YOUR BOOKINGS" title="Confirmed bookings" />
+          <BookingHistorySection />
         </View>
 
         <View style={styles.section}>
@@ -1441,46 +1492,92 @@ export default function PandaMeScreen() {
           </ScrollView>
         </View>
 
-        <View style={styles.section}>
+        <View
+          style={styles.section}
+          onLayout={(event) => {
+            circlePulseSectionY.current = event.nativeEvent.layout.y;
+            circlePulseSectionHeight.current = event.nativeEvent.layout.height;
+            updateCirclePulseVisibility();
+          }}
+        >
           <SectionTitle eyebrow="CIRCLE PULSE" title="Lately in your circle" />
           {circlePulse.length ? (
             <View style={styles.pulseCard}>
               {circlePulse.slice(0, 5).map((item) => (
-                <Pressable
-                  key={item.id}
-                  testID={`circle-saved-${item.placeId}`}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Open ${item.placeName} venue card`}
-                  onPress={() => router.push({
-                    pathname: '/venue/[id]',
-                    params: {
-                      id: item.placeId,
-                      venueData: JSON.stringify(item.venue),
-                    },
-                  })}
-                  style={styles.pulseRow}
-                >
-                  {item.photoUri ? (
-                    <Image
-                      source={{ uri: item.photoUri }}
-                      contentFit="cover"
-                      style={styles.pulsePhoto}
-                    />
-                  ) : (
-                    <View style={[styles.pulsePhoto, styles.savedPhotoFallback]}>
-                      <Ionicons name="bookmark-outline" size={17} color={colors.goldDeep} />
-                    </View>
-                  )}
-                  <View style={styles.friendCopy}>
-                    <Text style={styles.pulsePlace} numberOfLines={1}>
-                      {item.placeName}
-                    </Text>
-                    <Text style={styles.pulseMeta} numberOfLines={1}>
-                      {item.friendName} saved this · {item.neighborhood || item.category}
-                    </Text>
-                  </View>
-                  <Ionicons name="arrow-forward" size={16} color={colors.green800} />
-                </Pressable>
+                (() => {
+                  const photoUri = resolvePandaPhotoUri(
+                    item.photoUri
+                      || item.venue.photoUris?.[0]?.uri
+                      || item.venue.primaryPhotoPath,
+                  ) || circlePulsePhotos[item.placeId]?.uri;
+                  const cuisine = venueTypeLabel(
+                    item.venue.type || item.venue.feature || item.category,
+                  );
+                  const savedBy = circlePulseSavedByLabel(item.interactions);
+                  return (
+                    <Pressable
+                      key={item.id}
+                      testID={`circle-saved-${item.placeId}`}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Open ${item.placeName}; ${cuisine}; ${savedBy}`}
+                      onPress={() => router.push({
+                        pathname: '/venue/[id]',
+                        params: {
+                          id: item.placeId,
+                          venueData: JSON.stringify(item.venue),
+                        },
+                      })}
+                      style={styles.pulseRow}
+                    >
+                      {photoUri ? (
+                        <Image
+                          source={{ uri: photoUri }}
+                          cachePolicy="memory"
+                          contentFit="cover"
+                          style={styles.pulsePhoto}
+                        />
+                      ) : (
+                        <View style={[styles.pulsePhoto, styles.pulsePhotoFallback]}>
+                          <Ionicons name="restaurant-outline" size={23} color={colors.green800} />
+                        </View>
+                      )}
+                      <View style={styles.pulseCopy}>
+                        <View style={styles.pulseBadgeRow}>
+                          <View style={styles.pulseCuisineBadge}>
+                            <Ionicons name="restaurant-outline" size={11} color={colors.green800} />
+                            <Text style={styles.pulseCuisineText} numberOfLines={1}>{cuisine}</Text>
+                          </View>
+                          {item.neighborhood ? (
+                            <Text style={styles.pulseLocation} numberOfLines={1}>
+                              {item.neighborhood}
+                            </Text>
+                          ) : null}
+                        </View>
+                        <Text style={styles.pulsePlace} numberOfLines={1}>
+                          {item.placeName}
+                        </Text>
+                        <View style={styles.pulsePeopleRow}>
+                          <View style={styles.pulsePeopleStack}>
+                            {item.interactions.slice(0, 3).map((person, index) => (
+                              <View
+                                key={person.uid}
+                                style={[styles.pulseAvatar, index > 0 && styles.pulseAvatarOverlap]}
+                              >
+                                <ProfileAvatar
+                                  size={23}
+                                  name={person.name}
+                                  imageUri={person.avatar}
+                                />
+                              </View>
+                            ))}
+                          </View>
+                          <Text style={styles.pulseMeta} numberOfLines={1}>{savedBy}</Text>
+                        </View>
+                      </View>
+                      <Ionicons name="arrow-forward" size={16} color={colors.green800} />
+                    </Pressable>
+                  );
+                })()
               ))}
             </View>
           ) : (
@@ -1603,58 +1700,6 @@ export default function PandaMeScreen() {
           Your map, location and directions still work as before — now they’re part of Panda Me.
         </Text>
       </ScrollView>
-
-      <Modal
-        visible={homeOpen}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setHomeOpen(false)}
-      >
-        <View style={styles.modalScrim}>
-          <KeyboardAvoidingView
-            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-            style={styles.sheetWrap}
-          >
-            <View style={styles.sheet}>
-              <View style={styles.sheetHandle} />
-              <Text style={styles.sheetEyebrow}>YOUR RIDE HOME</Text>
-              <Text style={styles.sheetTitle}>Set your home address</Text>
-              <Text style={styles.sheetBody}>
-                Panda stores this privately to make “Uber home” quicker. You can change or remove it
-                any time.
-              </Text>
-              <TextInput
-                value={homeInput}
-                onChangeText={setHomeInput}
-                placeholder="Start typing your address"
-                placeholderTextColor={colors.mutedForeground}
-                style={styles.input}
-                autoCapitalize="words"
-                returnKeyType="done"
-                blurOnSubmit
-                onSubmitEditing={() => {
-                  Keyboard.dismiss();
-                  void saveHomeAddress();
-                }}
-              />
-              <Pressable
-                disabled={savingHome}
-                onPress={saveHomeAddress}
-                style={[styles.sheetPrimary, savingHome && styles.disabled]}
-              >
-                {savingHome ? (
-                  <ActivityIndicator color={colors.green950} />
-                ) : (
-                  <Text style={styles.sheetPrimaryText}>Save home</Text>
-                )}
-              </Pressable>
-              <Pressable onPress={() => setHomeOpen(false)} style={styles.sheetCancel}>
-                <Text style={styles.sheetCancelText}>Not now</Text>
-              </Pressable>
-            </View>
-          </KeyboardAvoidingView>
-        </View>
-      </Modal>
 
       <Modal
         visible={friendOpen}
@@ -2094,7 +2139,11 @@ export default function PandaMeScreen() {
             Alert.alert('RSVP', 'Could not update your response just now.');
           });
         }}
-        onOpenBookings={() => router.push('/bookings')}
+        onOpenBookings={() => {
+          setMessagesOpen(false);
+          setActiveThread(null);
+          scrollToPlans();
+        }}
       />
     </View>
   );
@@ -2163,16 +2212,6 @@ function createStyles(c: ReturnType<typeof useColors>) {
       paddingVertical: 10,
     },
     addFriendText: { color: c.ivory, fontFamily: 'Inter_600SemiBold', fontSize: 12 },
-    homeCard: {
-      alignItems: 'center',
-      backgroundColor: c.card,
-      borderColor: c.border,
-      borderRadius: 18,
-      borderWidth: 1,
-      flexDirection: 'row',
-      gap: 12,
-      padding: 13,
-    },
     homeSaveStatus: {
       color: c.green700,
       fontFamily: 'Inter_500Medium',
@@ -2200,31 +2239,6 @@ function createStyles(c: ReturnType<typeof useColors>) {
       lineHeight: 15,
     },
     permissionNoticeClose: { alignItems: 'center', height: 28, justifyContent: 'center', width: 26 },
-    homeIcon: {
-      alignItems: 'center',
-      backgroundColor: c.honeySoft,
-      borderRadius: 14,
-      height: 42,
-      justifyContent: 'center',
-      width: 42,
-    },
-    homeCopy: { flex: 1 },
-    homeLabel: { color: c.goldDeep, fontFamily: 'Inter_700Bold', fontSize: 9, letterSpacing: 1.3 },
-    homeAddress: {
-      color: c.foreground,
-      fontFamily: 'Inter_500Medium',
-      fontSize: 13,
-      lineHeight: 18,
-      marginTop: 4,
-    },
-    smallEditButton: {
-      borderColor: c.border,
-      borderRadius: 12,
-      borderWidth: 1,
-      paddingHorizontal: 11,
-      paddingVertical: 8,
-    },
-    smallEditText: { color: c.green800, fontFamily: 'Inter_600SemiBold', fontSize: 12 },
     discoveryRow: {
       alignItems: 'center',
       backgroundColor: c.card,
@@ -2452,27 +2466,50 @@ function createStyles(c: ReturnType<typeof useColors>) {
       width: 54,
     },
     pulseCard: {
-      backgroundColor: c.card,
+      backgroundColor: c.secondary,
       borderColor: c.border,
-      borderRadius: 17,
+      borderRadius: 20,
       borderWidth: 1,
-      paddingHorizontal: 12,
+      gap: 8,
+      padding: 8,
     },
     pulseRow: {
       alignItems: 'center',
-      borderBottomColor: c.border,
-      borderBottomWidth: StyleSheet.hairlineWidth,
+      backgroundColor: c.card,
+      borderColor: c.border,
+      borderRadius: 15,
+      borderWidth: 1,
       flexDirection: 'row',
       gap: 10,
-      minHeight: 66,
+      minHeight: 92,
+      padding: 8,
     },
-    pulsePhoto: { borderRadius: 11, height: 44, width: 44 },
-    pulsePlace: { color: c.foreground, fontFamily: 'Inter_600SemiBold', fontSize: 12 },
+    pulsePhoto: { borderRadius: 12, height: 74, width: 78 },
+    pulsePhotoFallback: { alignItems: 'center', backgroundColor: c.honeySoft, justifyContent: 'center' },
+    pulseCopy: { flex: 1, gap: 5 },
+    pulseBadgeRow: { alignItems: 'center', flexDirection: 'row', gap: 6 },
+    pulseCuisineBadge: {
+      alignItems: 'center',
+      backgroundColor: c.honeySoft,
+      borderRadius: 999,
+      flexDirection: 'row',
+      gap: 4,
+      maxWidth: '75%',
+      paddingHorizontal: 7,
+      paddingVertical: 4,
+    },
+    pulseCuisineText: { color: c.green800, flexShrink: 1, fontFamily: 'Inter_700Bold', fontSize: 8 },
+    pulseLocation: { color: c.mutedForeground, flex: 1, fontFamily: 'Inter_500Medium', fontSize: 9 },
+    pulsePlace: { color: c.foreground, fontFamily: 'Inter_700Bold', fontSize: 12 },
+    pulsePeopleRow: { alignItems: 'center', flexDirection: 'row', gap: 5 },
+    pulsePeopleStack: { alignItems: 'center', flexDirection: 'row' },
+    pulseAvatar: { borderColor: c.card, borderRadius: 13, borderWidth: 1.5, height: 26, width: 26 },
+    pulseAvatarOverlap: { marginLeft: -8 },
     pulseMeta: {
       color: c.mutedForeground,
       fontFamily: 'Inter_400Regular',
-      fontSize: 10,
-      marginTop: 3,
+      flex: 1,
+      fontSize: 9,
     },
     savedRail: { gap: 12, paddingRight: 4 },
     savedCard: {
