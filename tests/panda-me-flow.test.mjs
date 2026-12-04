@@ -79,7 +79,7 @@ test('Panda Me keeps Maps compact and uses real venue plan cards', () => {
   assert.match(pandaMe, /testID="panda-me-open-maps"/);
   assert.match(pandaMe, /<PandaMePlanCards/);
   assert.doesNotMatch(pandaMe, /EXPLORE WITH GOOGLE/);
-  assert.match(planCards, /aspectRatio: 16 \/ 9/);
+  assert.match(planCards, /aspectRatio: 2\.55/);
   assert.match(planCards, /subscribePandaBookingGuests/);
   assert.match(planCards, /Uber there/);
   assert.match(planCards, /Cancel plan/);
@@ -121,6 +121,9 @@ test('Panda Messages shares saved venue cards and hides deleted conversations pe
 test('plan cards show guest names and find an on-demand venue photo when available', () => {
   assert.match(planCards, /With \$\{companionNames/);
   assert.match(planCards, /resolvedPlanPhotos/);
-  assert.match(planCards, /\/photos/);
+  assert.match(planCards, /tables\.slice\(0, 3\)/);
+  assert.match(planCards, /requestedPlanPhotoIds/);
+  assert.match(planCards, /\/photos\?limit=1/);
+  assert.match(planCards, /resolvePhotoUri/);
   assert.match(pandaMe, /venuePhotosByPlaceId=\{venuePhotosByPlaceId\}/);
 });
