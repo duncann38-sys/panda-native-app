@@ -42,6 +42,7 @@ import {
   cancelPandaTable,
   createPandaTable,
   addPandaGuestsToTable,
+  deletePandaFriend,
   deletePandaMessagesForUser,
   ensurePandaMeProfile,
   hidePandaThreadForUser,
@@ -205,6 +206,8 @@ export default function PandaMeScreen() {
   } | null>(null);
   const [friends, setFriends] = useState<PandaFriend[]>([]);
   const [requests, setRequests] = useState<PandaFriendRequest[]>([]);
+  const [respondingRequestId, setRespondingRequestId] = useState<string | null>(null);
+  const [removingFriendUid, setRemovingFriendUid] = useState<string | null>(null);
   const [tables, setTables] = useState<PandaTable[]>([]);
   const [guestStatuses, setGuestStatuses] = useState<Record<string, string>>({});
   const [threads, setThreads] = useState<PandaThread[]>([]);
@@ -429,6 +432,8 @@ export default function PandaMeScreen() {
       setProfile(null);
       setFriends([]);
       setRequests([]);
+      setRespondingRequestId(null);
+      setRemovingFriendUid(null);
       setTables([]);
       setThreads([]);
       setPromotions([]);
@@ -691,15 +696,51 @@ export default function PandaMeScreen() {
   };
 
   const decideRequest = async (item: PandaFriendRequest, decision: 'accepted' | 'declined') => {
-    if (!profile) return;
+    if (!profile || respondingRequestId) return;
+    setRespondingRequestId(item.id);
     try {
       await respondToPandaRequest(item, profile, decision);
+      if (decision === 'accepted') {
+        Alert.alert('Friend added', `${item.fromName} is now in your circle.`);
+      }
     } catch (error) {
       reportPandaMeError(
         error instanceof Error ? error : new Error('Could not update the friend request.'),
         'friend request',
       );
+    } finally {
+      setRespondingRequestId(null);
     }
+  };
+
+  const removeFriend = async (friend: PandaFriend) => {
+    if (!account?.uid || removingFriendUid) return;
+    setRemovingFriendUid(friend.uid);
+    try {
+      await deletePandaFriend(account.uid, friend.uid);
+    } catch (error) {
+      reportPandaMeError(
+        error instanceof Error ? error : new Error('Could not remove this friend.'),
+        'friend removal',
+      );
+    } finally {
+      setRemovingFriendUid(null);
+    }
+  };
+
+  const confirmRemoveFriend = (friend: PandaFriend) => {
+    Alert.alert(
+      'Remove from your circle?',
+      `${friend.name} will be removed from your friend list on this account. Existing chats and plans will remain.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Remove',
+          style: 'destructive',
+          onPress: () => { void removeFriend(friend); },
+        },
+      ],
+    );
   };
 
   const openDirectMessage = async (friend: PandaFriend) => {
@@ -1274,13 +1315,25 @@ export default function PandaMeScreen() {
                   </View>
                   <Pressable
                     style={styles.acceptButton}
+                    testID={`friend-request-accept-${request.id}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Accept friend request from ${request.fromName}`}
+                    disabled={respondingRequestId !== null}
                     onPress={() => decideRequest(request, 'accepted')}
                   >
-                    <Text style={styles.acceptText}>Accept</Text>
+                    {respondingRequestId === request.id ? (
+                      <ActivityIndicator size="small" color={colors.ivory} />
+                    ) : (
+                      <Text style={styles.acceptText}>Accept</Text>
+                    )}
                   </Pressable>
                   <Pressable
+                    testID={`friend-request-decline-${request.id}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Decline friend request from ${request.fromName}`}
+                    disabled={respondingRequestId !== null}
                     onPress={() => decideRequest(request, 'declined')}
-                    style={styles.declineButton}
+                    style={[styles.declineButton, respondingRequestId !== null && styles.disabled]}
                   >
                     <Ionicons name="close" size={17} color={colors.mutedForeground} />
                   </Pressable>
@@ -1691,6 +1744,23 @@ export default function PandaMeScreen() {
                       <Text style={styles.messageFriendText}>
                         {venueToShare ? 'Share' : 'Message'}
                       </Text>
+                    </Pressable>
+                    <Pressable
+                      testID={`remove-friend-${friend.uid}`}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Remove ${friend.name} from your circle`}
+                      disabled={removingFriendUid !== null}
+                      onPress={() => confirmRemoveFriend(friend)}
+                      style={[
+                        styles.removeFriendButton,
+                        removingFriendUid === friend.uid && styles.disabled,
+                      ]}
+                    >
+                      {removingFriendUid === friend.uid ? (
+                        <ActivityIndicator size="small" color={colors.mutedForeground} />
+                      ) : (
+                        <Ionicons name="person-remove-outline" size={17} color={colors.mutedForeground} />
+                      )}
                     </Pressable>
                   </View>
                 ))}
@@ -2661,6 +2731,15 @@ function createStyles(c: ReturnType<typeof useColors>) {
       paddingVertical: 8,
     },
     messageFriendText: { color: c.green900, fontFamily: 'Inter_600SemiBold', fontSize: 10 },
+    removeFriendButton: {
+      alignItems: 'center',
+      borderColor: c.border,
+      borderRadius: 11,
+      borderWidth: 1,
+      height: 34,
+      justifyContent: 'center',
+      width: 34,
+    },
     inputLabel: {
       color: c.green800,
       fontFamily: 'Inter_700Bold',
