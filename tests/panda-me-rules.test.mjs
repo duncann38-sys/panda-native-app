@@ -15,6 +15,7 @@ test('Panda Me rules protect profile data and allow only accepted-friend feature
     const bob = env.authenticatedContext('bob').firestore();
     const mallory = env.authenticatedContext('mallory').firestore();
     const hidden = env.authenticatedContext('hidden').firestore();
+    const charlie = env.authenticatedContext('charlie').firestore();
 
     const profile = (uid, name) => ({
       uid, name, handle: name.toLowerCase() + '-1234',
@@ -143,6 +144,17 @@ test('Panda Me rules protect profile data and allow only accepted-friend feature
     )));
     await assertFails(getDoc(doc(mallory, 'threads', 'table-chat')));
     await assertFails(getDoc(doc(mallory, 'threads', 'table-chat', 'messages', 'invite')));
+    await assertSucceeds(setDoc(doc(alice, 'users', 'alice', 'hidden_threads', 'table-chat'), {
+      hiddenAt: serverTimestamp(),
+    }));
+    await assertSucceeds(getDoc(doc(alice, 'users', 'alice', 'hidden_threads', 'table-chat')));
+    await assertFails(getDoc(doc(bob, 'users', 'alice', 'hidden_threads', 'table-chat')));
+    await assertFails(setDoc(doc(mallory, 'users', 'alice', 'hidden_threads', 'forged'), {
+      hiddenAt: serverTimestamp(),
+    }));
+    await assertFails(setDoc(doc(alice, 'users', 'alice', 'hidden_threads', 'bad'), {
+      hiddenAt: serverTimestamp(), deletedForEveryone: true,
+    }));
     await assertSucceeds(updateDoc(doc(bob, 'threads', 'table-chat', 'messages', 'invite'), {
       deletedForUids: arrayUnion('bob'),
     }));
@@ -225,6 +237,42 @@ test('Panda Me rules protect profile data and allow only accepted-friend feature
       limit(1),
     )));
     assert.equal(bobInvites.size, 1);
+    await env.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), 'users', 'alice', 'friends', 'charlie'), {
+        uid: 'charlie', name: 'Charlie', handle: 'charlie-1234', avatar: null,
+      });
+    });
+    await assertSucceeds(updateDoc(booking, {
+      guestUids: ['alice', 'bob', 'charlie'],
+      threadId: 'table-chat',
+      updatedAt: serverTimestamp(),
+    }));
+    await assertSucceeds(setDoc(doc(alice, 'bookings', 'plan-1', 'guests', 'charlie'), {
+      uid: 'charlie', name: 'Charlie', handle: 'charlie-1234', avatar: null,
+      status: 'invited', invitedAt: serverTimestamp(),
+    }));
+    await assertSucceeds(updateDoc(doc(alice, 'threads', 'table-chat'), {
+      participantUids: ['alice', 'bob', 'charlie'],
+      participantProfiles: [
+        { uid: 'alice', name: 'Alice', handle: 'alice-1234', avatar: null },
+        { uid: 'bob', name: 'Bob', handle: 'bob-1234', avatar: null },
+        { uid: 'charlie', name: 'Charlie', handle: 'charlie-1234', avatar: null },
+      ],
+      bookingId: 'plan-1',
+      lastMessage: { type: 'table_invite', text: 'Alice invited Charlie.' },
+      unreadBy: ['bob', 'charlie'],
+      updatedAt: serverTimestamp(),
+    }));
+    await assertSucceeds(setDoc(doc(alice, 'threads', 'table-chat', 'messages', 'invite-charlie'), {
+      senderUid: 'alice', type: 'table_invite', text: 'Alice invited Charlie to dinner.',
+      bookingId: 'plan-1', createdAt: serverTimestamp(),
+    }));
+    await assertSucceeds(getDoc(doc(charlie, 'threads', 'table-chat')));
+    await assertSucceeds(getDoc(doc(charlie, 'threads', 'table-chat', 'messages', 'invite-charlie')));
+    await assertFails(updateDoc(doc(mallory, 'bookings', 'plan-1'), {
+      guestUids: ['alice', 'bob', 'charlie', 'mallory'],
+      updatedAt: serverTimestamp(),
+    }));
     await assertFails(getDocs(query(
       collectionGroup(mallory, 'guests'),
       where('uid', '==', 'bob'),
