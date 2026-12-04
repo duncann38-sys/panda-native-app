@@ -125,7 +125,11 @@ test('Panda Messages shares saved venue cards and hides deleted conversations pe
   assert.match(messagesSheet, /accessibilityLabel="Share a venue"/);
   assert.match(messagesSheet, /messages-share-venue-/);
   assert.match(messagesSheet, /onShareVenue\(venue\)/);
+  assert.match(messagesSheet, /<GestureHandlerRootView style=\{styles\.inboxGestureRoot\}>/);
   assert.match(messagesSheet, /<Swipeable/);
+  assert.match(messagesSheet, /friction=\{1\}/);
+  assert.match(messagesSheet, /rightThreshold=\{32\}/);
+  assert.match(messagesSheet, /Swipe left to reveal the delete action/);
   assert.match(messagesSheet, /onHideThread\(thread\)/);
   assert.match(pandaMeData, /subscribePandaHiddenThreads/);
   assert.match(pandaMeData, /hidePandaThreadForUser/);
