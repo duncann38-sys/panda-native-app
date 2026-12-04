@@ -1,0 +1,1250 @@
+import { Ionicons } from '@expo/vector-icons';
+import { Image } from 'expo-image';
+import React, { useMemo, useState } from 'react';
+import {
+  ActivityIndicator,
+  FlatList,
+  Keyboard,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ProfileAvatar } from '@/components/ProfileAvatar';
+import { useColors } from '@/hooks/useColors';
+import type { PandaMessage, PandaTable, PandaThread } from '@/utils/panda-me-firestore';
+
+const QUICK_REACTIONS = ['❤️', '🔥', '🥂', '😂', '🙌'];
+const EMOJI_CATEGORIES = [
+  { label: 'Faces', items: ['😀', '😂', '🥹', '😍', '😊', '😎', '😌', '😉', '🙃', '😢', '🤔', '😮'] },
+  { label: 'Hands', items: ['👋', '👏', '🙌', '🤝', '👍', '👎', '🙏', '💪', '🤌', '🫶', '✌️', '🤞'] },
+  { label: 'Hearts', items: ['❤️', '🧡', '💛', '💚', '💙', '💜', '🤍', '💖', '💘', '💝', '💞', '💓'] },
+  { label: 'Food', items: ['🍽️', '🍕', '🍣', '🍝', '🍔', '🥗', '🍰', '🍷', '🍸', '🥂', '☕', '🍻'] },
+  { label: 'Celebration', items: ['🎉', '🎊', '✨', '🎂', '🎁', '🎶', '💐', '🌹', '🥳', '🎈', '🪩', '🌟'] },
+];
+
+type PandaMessagesSheetProps = {
+  visible: boolean;
+  accountUid?: string;
+  activeThread: PandaThread | null;
+  threads: PandaThread[];
+  messages: PandaMessage[];
+  tables: PandaTable[];
+  guestStatuses: Record<string, string>;
+  selectionMode: boolean;
+  selectedMessageIds: string[];
+  messageInput: string;
+  sendingMessage: boolean;
+  onClose: () => void;
+  onBackToInbox: () => void;
+  onOpenThread: (thread: PandaThread) => void;
+  onSetSelectionMode: (selected: boolean) => void;
+  onToggleMessageSelection: (messageId: string) => void;
+  onDeleteSelected: () => void;
+  onChangeMessage: (value: string) => void;
+  onSendMessage: () => void;
+  onOpenVenue: (venue: NonNullable<PandaMessage['venue']>) => void;
+  onReact: (messageId: string, emoji: string) => void;
+  onRespondToInvite: (bookingId: string, status: 'going' | 'declined') => void;
+  onOpenBookings: () => void;
+};
+
+function toDate(value: unknown): Date | null {
+  if (value && typeof value === 'object' && 'toDate' in value
+    && typeof (value as { toDate?: unknown }).toDate === 'function') {
+    const date = (value as { toDate: () => Date }).toDate();
+    return Number.isNaN(date.getTime()) ? null : date;
+  }
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
+  if (typeof value === 'string' || typeof value === 'number') {
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? null : date;
+  }
+  return null;
+}
+
+function relativeTime(value: unknown): string {
+  const date = toDate(value);
+  if (!date) return '';
+  const minutes = Math.max(0, Math.floor((Date.now() - date.getTime()) / 60_000));
+  if (minutes < 1) return 'Now';
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h`;
+  const days = Math.floor(hours / 24);
+  if (days === 1) return 'Yesterday';
+  if (days < 7) return `${days}d`;
+  return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+}
+
+function messageTime(value: unknown): string {
+  return toDate(value)?.toLocaleTimeString('en-GB', {
+    hour: '2-digit',
+    minute: '2-digit',
+  }) ?? '';
+}
+
+function tableDate(value: unknown): string {
+  return toDate(value)?.toLocaleString('en-GB', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  }) ?? 'Date to be confirmed';
+}
+
+export function PandaMessagesSheet({
+  visible,
+  accountUid,
+  activeThread,
+  threads,
+  messages,
+  tables,
+  guestStatuses,
+  selectionMode,
+  selectedMessageIds,
+  messageInput,
+  sendingMessage,
+  onClose,
+  onBackToInbox,
+  onOpenThread,
+  onSetSelectionMode,
+  onToggleMessageSelection,
+  onDeleteSelected,
+  onChangeMessage,
+  onSendMessage,
+  onOpenVenue,
+  onReact,
+  onRespondToInvite,
+  onOpenBookings,
+}: PandaMessagesSheetProps) {
+  const colors = useColors();
+  const insets = useSafeAreaInsets();
+  const styles = useMemo(() => createStyles(colors), [colors]);
+  const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null);
+  const [activeInboxTab, setActiveInboxTab] = useState<'friends' | 'venues'>('friends');
+  const [quickReactionMessageId, setQuickReactionMessageId] = useState<string | null>(null);
+  const [reactionPickerMessageId, setReactionPickerMessageId] = useState<string | null>(null);
+  const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
+  const [activeEmojiCategory, setActiveEmojiCategory] = useState(0);
+  const currentPlan = selectedPlanId ? tables.find((table) => table.id === selectedPlanId) : null;
+  const visibleMessages = messages.filter((message) => !message.deletedForUids?.includes(accountUid || ''));
+  const threadName = activeThread?.title ||
+    activeThread?.participantProfiles?.filter((person) => person.uid !== accountUid)
+      .map((person) => person.name).join(', ') ||
+    'Your conversation';
+
+  const close = () => {
+    setSelectedPlanId(null);
+    setQuickReactionMessageId(null);
+    setReactionPickerMessageId(null);
+    setEmojiPickerOpen(false);
+    onClose();
+  };
+
+  const openThread = (thread: PandaThread) => {
+    setSelectedPlanId(null);
+    setQuickReactionMessageId(null);
+    setReactionPickerMessageId(null);
+    setEmojiPickerOpen(false);
+    onOpenThread(thread);
+  };
+
+  const openPlanFromMessage = (bookingId?: string) => {
+    if (!bookingId) {
+      setSelectedPlanId('');
+      return;
+    }
+    setSelectedPlanId(bookingId);
+  };
+
+  return (
+    <Modal
+      visible={visible}
+      transparent
+      animationType="slide"
+      onRequestClose={close}
+      statusBarTranslucent
+    >
+      <View style={styles.scrim}>
+        <KeyboardAvoidingView
+          behavior="padding"
+          keyboardVerticalOffset={0}
+          style={styles.sheetWrap}
+        >
+          <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 18) }]}>
+            <View style={styles.handle} />
+            {selectedPlanId !== null ? (
+              <View style={styles.flexContent}>
+                <View style={styles.header}>
+                  <View style={styles.titleCopy}>
+                    <Text style={styles.eyebrow}>PANDA ME · SHARED PLAN</Text>
+                    <Text style={styles.title}>A table together</Text>
+                  </View>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Back to conversation"
+                    onPress={() => setSelectedPlanId(null)}
+                    style={styles.closeButton}
+                    testID="messages-plan-back"
+                  >
+                    <Ionicons name="close" size={20} color={colors.green900} />
+                  </Pressable>
+                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Back to messages"
+                  onPress={() => setSelectedPlanId(null)}
+                  style={styles.backLink}
+                >
+                  <Ionicons name="arrow-back" size={15} color={colors.green800} />
+                  <Text style={styles.backLinkText}>Back to messages</Text>
+                </Pressable>
+                {currentPlan ? (
+                  <View style={styles.planPreview}>
+                    {currentPlan.venuePhoto ? (
+                      <Image
+                        source={{ uri: currentPlan.venuePhoto }}
+                        cachePolicy="memory"
+                        contentFit="cover"
+                        style={styles.planPhoto}
+                        accessibilityLabel={`${currentPlan.venueName} venue photo`}
+                      />
+                    ) : (
+                      <View style={[styles.planPhoto, styles.planPhotoFallback]}>
+                        <Ionicons name="restaurant-outline" size={28} color={colors.green800} />
+                      </View>
+                    )}
+                    <View style={styles.planPreviewBody}>
+                      <Text style={styles.planEyebrow}>DINNER INVITATION</Text>
+                      <Text style={styles.planName}>{currentPlan.venueName}</Text>
+                      <Text style={styles.planDetails}>
+                        {[currentPlan.neighborhood, tableDate(currentPlan.dateTime)]
+                          .filter(Boolean).join(' · ')}
+                      </Text>
+                      <Text style={styles.planDetails}>
+                        {Math.max(0, currentPlan.guestUids.length - 1)} invited · {currentPlan.partySize} places
+                      </Text>
+                      {currentPlan.venuePhotoAttribution ? (
+                        <Text style={styles.planAttribution}>
+                          Photo: {currentPlan.venuePhotoAttribution}
+                        </Text>
+                      ) : null}
+                      {currentPlan.hostUid !== accountUid
+                        && currentPlan.status === 'upcoming'
+                        && guestStatuses[currentPlan.id] === 'invited' ? (
+                        <View style={styles.planActions}>
+                          <Pressable
+                            accessibilityRole="button"
+                            onPress={() => onRespondToInvite(currentPlan.id, 'going')}
+                            style={styles.planPrimary}
+                            testID="messages-plan-going"
+                          >
+                            <Text style={styles.planPrimaryText}>I’m in</Text>
+                          </Pressable>
+                          <Pressable
+                            accessibilityRole="button"
+                            onPress={() => onRespondToInvite(currentPlan.id, 'declined')}
+                            style={styles.planSecondary}
+                            testID="messages-plan-decline"
+                          >
+                            <Text style={styles.planSecondaryText}>Can’t make it</Text>
+                          </Pressable>
+                        </View>
+                      ) : currentPlan.hostUid !== accountUid
+                        && guestStatuses[currentPlan.id] === 'going' ? (
+                        <Text style={styles.planStatus}>You’re going</Text>
+                      ) : currentPlan.hostUid !== accountUid
+                        && guestStatuses[currentPlan.id] === 'declined' ? (
+                        <Text style={styles.planStatus}>You declined this invitation</Text>
+                      ) : null}
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() => {
+                          close();
+                          onOpenBookings();
+                        }}
+                        style={styles.planOpen}
+                        testID="messages-open-bookings"
+                      >
+                        <Text style={styles.planOpenText}>Open my plans</Text>
+                        <Ionicons name="arrow-forward" size={15} color={colors.ivory} />
+                      </Pressable>
+                    </View>
+                  </View>
+                ) : selectedPlanId ? (
+                  <View style={styles.emptyState}>
+                    <Ionicons name="calendar-outline" size={24} color={colors.green800} />
+                    <Text style={styles.emptyTitle}>Plan unavailable</Text>
+                    <Text style={styles.emptyBody}>
+                      This invitation is not in your plans right now.
+                    </Text>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => {
+                        close();
+                        onOpenBookings();
+                      }}
+                      style={styles.planOpen}
+                      testID="messages-open-bookings-fallback"
+                    >
+                      <Text style={styles.planOpenText}>Open my plans</Text>
+                      <Ionicons name="arrow-forward" size={15} color={colors.ivory} />
+                    </Pressable>
+                  </View>
+                ) : (
+                  <View style={styles.emptyState}>
+                    <Ionicons name="calendar-outline" size={24} color={colors.green800} />
+                    <Text style={styles.emptyTitle}>Plan details unavailable</Text>
+                    <Text style={styles.emptyBody}>
+                      This older invitation does not include a plan link.
+                    </Text>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => {
+                        close();
+                        onOpenBookings();
+                      }}
+                      style={styles.planOpen}
+                      testID="messages-open-bookings-legacy"
+                    >
+                      <Text style={styles.planOpenText}>Open my plans</Text>
+                      <Ionicons name="arrow-forward" size={15} color={colors.ivory} />
+                    </Pressable>
+                  </View>
+                )}
+              </View>
+            ) : activeThread ? (
+              <View style={styles.flexContent}>
+                <View style={styles.header}>
+                  <View style={styles.titleCopy}>
+                    <Text style={styles.eyebrow}>PANDA MESSAGES</Text>
+                    <Text style={styles.title} numberOfLines={2}>{threadName}</Text>
+                  </View>
+                  <View style={styles.headerActions}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={selectionMode ? 'Cancel message selection' : 'Select messages'}
+                      onPress={() => onSetSelectionMode(!selectionMode)}
+                      style={[styles.selectButton, selectionMode && styles.selectButtonActive]}
+                      testID="messages-select-mode"
+                    >
+                      <Text style={[styles.selectText, selectionMode && styles.selectTextActive]}>
+                        {selectionMode ? 'Done' : 'Select'}
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Close conversation"
+                      onPress={close}
+                      style={styles.closeButton}
+                      testID="messages-close"
+                    >
+                      <Ionicons name="close" size={20} color={colors.green900} />
+                    </Pressable>
+                  </View>
+                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Back to conversations"
+                  onPress={() => {
+                    setSelectedPlanId(null);
+                    setQuickReactionMessageId(null);
+                    setReactionPickerMessageId(null);
+                    setEmojiPickerOpen(false);
+                    onSetSelectionMode(false);
+                    onBackToInbox();
+                  }}
+                  style={styles.backLink}
+                  testID="messages-back-to-inbox"
+                >
+                  <Ionicons name="arrow-back" size={15} color={colors.green800} />
+                  <Text style={styles.backLinkText}>Back to conversations</Text>
+                </Pressable>
+                {selectionMode ? (
+                  <View style={styles.selectionToolbar}>
+                    <Text style={styles.selectionCount}>
+                      {selectedMessageIds.length
+                        ? `${selectedMessageIds.length} selected`
+                        : 'Tap messages to select'}
+                    </Text>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityState={{ disabled: selectedMessageIds.length === 0 }}
+                      disabled={selectedMessageIds.length === 0}
+                      onPress={onDeleteSelected}
+                      style={[styles.deleteButton, selectedMessageIds.length === 0 && styles.disabled]}
+                      testID="messages-delete-selected"
+                    >
+                      <Ionicons name="trash-outline" size={14} color={colors.ivory} />
+                      <Text style={styles.deleteButtonText}>Delete for me</Text>
+                    </Pressable>
+                  </View>
+                ) : null}
+                <FlatList
+                  data={[...visibleMessages].reverse()}
+                  inverted
+                  keyExtractor={(message) => message.id}
+                  style={styles.messageList}
+                  contentContainerStyle={[
+                    styles.messageListContent,
+                    visibleMessages.length === 0 && styles.messageListEmpty,
+                  ]}
+                  keyboardShouldPersistTaps="handled"
+                  keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+                  renderItem={({ item: message }) => {
+                    const isMine = message.senderUid === accountUid;
+                    const selected = selectedMessageIds.includes(message.id);
+                    const attachedPlan = message.bookingId
+                      ? tables.find((table) => table.id === message.bookingId)
+                      : undefined;
+                    const reactionSummary = Object.entries(message.reactionByUid || {})
+                      .reduce<Record<string, { count: number; mine: boolean }>>((summary, [uid, emoji]) => {
+                        if (!emoji) return summary;
+                        const current = summary[emoji] || { count: 0, mine: false };
+                        current.count += 1;
+                        if (uid === accountUid) current.mine = true;
+                        summary[emoji] = current;
+                        return summary;
+                      }, {});
+                    const canJoinPlan = Boolean(attachedPlan
+                      && attachedPlan.hostUid !== accountUid
+                      && attachedPlan.status === 'upcoming'
+                      && guestStatuses[attachedPlan.id] === 'invited');
+                    return (
+                      <View style={[styles.messageRow, isMine && styles.messageRowMine]}>
+                        <Pressable
+                          accessibilityRole={selectionMode ? 'button' : undefined}
+                          accessibilityLabel={selectionMode
+                            ? `${selected ? 'Deselect' : 'Select'} message`
+                            : message.text || 'Message'}
+                          accessibilityState={selectionMode ? { selected } : undefined}
+                          onPress={() => {
+                            if (selectionMode) onToggleMessageSelection(message.id);
+                          }}
+                          onLongPress={() => {
+                            if (selectionMode) onToggleMessageSelection(message.id);
+                            else {
+                              setEmojiPickerOpen(false);
+                              setReactionPickerMessageId(null);
+                              setQuickReactionMessageId(message.id);
+                            }
+                          }}
+                          delayLongPress={350}
+                          style={[
+                            styles.messageBubble,
+                            isMine ? styles.messageOwn : styles.messageOther,
+                            message.type === 'venue' && styles.messageBubbleWide,
+                            selected && styles.messageSelected,
+                          ]}
+                          testID={`message-${message.id}`}
+                        >
+                          {quickReactionMessageId === message.id && !selectionMode ? (
+                            <View style={styles.quickReactionBar}>
+                              {QUICK_REACTIONS.map((emoji) => (
+                                <Pressable
+                                  accessibilityRole="button"
+                                  accessibilityLabel={`React with ${emoji}`}
+                                  key={emoji}
+                                  onPress={() => {
+                                    onReact(message.id, emoji);
+                                    setQuickReactionMessageId(null);
+                                  }}
+                                  style={styles.quickReactionButton}
+                                  testID={`message-react-${message.id}-${emoji}`}
+                                >
+                                  <Text style={styles.quickReactionEmoji}>{emoji}</Text>
+                                </Pressable>
+                              ))}
+                              <Pressable
+                                accessibilityRole="button"
+                                accessibilityLabel="More reactions"
+                                onPress={() => {
+                                  setQuickReactionMessageId(null);
+                                  setEmojiPickerOpen(false);
+                                  setActiveEmojiCategory(0);
+                                  setReactionPickerMessageId(message.id);
+                                }}
+                                style={styles.quickReactionButton}
+                                testID={`message-more-reactions-${message.id}`}
+                              >
+                                <Ionicons name="add" size={22} color={colors.green800} />
+                              </Pressable>
+                            </View>
+                          ) : null}
+                          {message.text ? (
+                            <Text style={[styles.messageText, isMine && styles.messageOwnText]}>
+                              {message.text}
+                            </Text>
+                          ) : null}
+                          {message.type === 'venue' && message.venue ? (
+                            <Pressable
+                              accessibilityRole="button"
+                              accessibilityLabel={`Open ${message.venue.name}`}
+                              disabled={selectionMode}
+                              onPress={() => onOpenVenue(message.venue!)}
+                              style={styles.sharedCard}
+                              testID={`message-venue-${message.id}`}
+                            >
+                              {message.venue.photoUri ? (
+                                <Image
+                                  source={{ uri: message.venue.photoUri }}
+                                  cachePolicy="memory"
+                                  contentFit="cover"
+                                  style={styles.sharedPhoto}
+                                />
+                              ) : null}
+                              <View style={styles.sharedCopy}>
+                                <Text style={styles.sharedName} numberOfLines={2}>
+                                  {message.venue.name}
+                                </Text>
+                                <Text style={styles.sharedMeta} numberOfLines={1}>
+                                  {message.venue.category}
+                                  {message.venue.neighborhood ? ` · ${message.venue.neighborhood}` : ''}
+                                </Text>
+                                {message.venue.photoAttribution ? (
+                                  <Text style={styles.sharedAttribution} numberOfLines={1}>
+                                    Photo: {message.venue.photoAttribution}
+                                  </Text>
+                                ) : null}
+                                <View style={styles.sharedAction}>
+                                  <Text style={styles.sharedActionText}>Open restaurant</Text>
+                                  <Ionicons name="arrow-forward" size={14} color={colors.green800} />
+                                </View>
+                              </View>
+                            </Pressable>
+                          ) : null}
+                          {message.type === 'table_invite' ? (
+                            <View style={styles.sharedPlanCard}>
+                              {attachedPlan?.venuePhoto ? (
+                                <Image
+                                  source={{ uri: attachedPlan.venuePhoto }}
+                                  cachePolicy="memory"
+                                  contentFit="cover"
+                                  style={styles.sharedPlanPhoto}
+                                  accessibilityLabel={`${attachedPlan.venueName} venue photo`}
+                                />
+                              ) : (
+                                <View style={[styles.sharedPlanPhoto, styles.sharedPlanPhotoFallback]}>
+                                  <Ionicons name="restaurant-outline" size={22} color={colors.green800} />
+                                </View>
+                              )}
+                              <View style={styles.sharedPlanCopy}>
+                                <Text style={styles.sharedPlanEyebrow}>SHARED PLAN</Text>
+                                <Text style={styles.sharedPlanName} numberOfLines={2}>
+                                  {attachedPlan?.venueName || 'A table invitation'}
+                                </Text>
+                                <Text style={styles.sharedPlanMeta} numberOfLines={2}>
+                                  {attachedPlan
+                                    ? [attachedPlan.neighborhood, tableDate(attachedPlan.dateTime)]
+                                      .filter(Boolean).join(' · ')
+                                    : 'Open your Panda Me plans to view the invitation'}
+                                </Text>
+                                {attachedPlan?.venuePhotoAttribution ? (
+                                  <Text style={styles.sharedAttribution} numberOfLines={1}>
+                                    Photo: {attachedPlan.venuePhotoAttribution}
+                                  </Text>
+                                ) : null}
+                                <Pressable
+                                  accessibilityRole="button"
+                                  accessibilityLabel={canJoinPlan ? 'Join shared plan' : 'Open shared plan'}
+                                  disabled={selectionMode}
+                                  onPress={() => {
+                                    if (canJoinPlan && message.bookingId) {
+                                      onRespondToInvite(message.bookingId, 'going');
+                                    } else {
+                                      openPlanFromMessage(message.bookingId);
+                                    }
+                                  }}
+                                  style={styles.sharedPlanAction}
+                                  testID={`message-plan-${message.id}`}
+                                >
+                                  <Text style={styles.sharedPlanActionText}>
+                                    {canJoinPlan
+                                      ? 'Join plan'
+                                      : 'View plan'}
+                                  </Text>
+                                  <Ionicons name="arrow-forward" size={14} color={colors.ivory} />
+                                </Pressable>
+                              </View>
+                            </View>
+                          ) : null}
+                          {Object.keys(reactionSummary).length ? (
+                            <View style={styles.reactionChips}>
+                              {Object.entries(reactionSummary).map(([emoji, value]) => (
+                                <Pressable
+                                  accessibilityRole="button"
+                                  accessibilityLabel={`${emoji}, ${value.count} reactions`}
+                                  key={emoji}
+                                  onPress={() => onReact(message.id, emoji)}
+                                  style={[
+                                    styles.reactionChip,
+                                    value.mine && styles.reactionChipMine,
+                                  ]}
+                                  testID={`message-reaction-${message.id}-${emoji}`}
+                                >
+                                  <Text style={styles.reactionEmoji}>{emoji}</Text>
+                                  <Text style={styles.reactionCount}>{value.count}</Text>
+                                </Pressable>
+                              ))}
+                            </View>
+                          ) : null}
+                          {message.createdAt ? (
+                            <Text style={[styles.messageTime, isMine && styles.messageOwnTime]}>
+                              {messageTime(message.createdAt)}
+                            </Text>
+                          ) : null}
+                        </Pressable>
+                      </View>
+                    );
+                  }}
+                  ListEmptyComponent={
+                    <View style={styles.emptyState}>
+                      <Text style={styles.emptyTitle}>Start the conversation</Text>
+                      <Text style={styles.emptyBody}>Send a message to your Panda circle.</Text>
+                    </View>
+                  }
+                />
+                {emojiPickerOpen || reactionPickerMessageId ? (
+                  <View style={styles.emojiPicker}>
+                    {reactionPickerMessageId ? (
+                      <Text style={styles.reactionPickerLabel}>Add a reaction</Text>
+                    ) : null}
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      contentContainerStyle={styles.emojiCategories}
+                    >
+                      {EMOJI_CATEGORIES.map((category, index) => (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: activeEmojiCategory === index }}
+                          key={category.label}
+                          onPress={() => setActiveEmojiCategory(index)}
+                          style={[
+                            styles.emojiCategory,
+                            activeEmojiCategory === index && styles.emojiCategoryActive,
+                          ]}
+                        >
+                          <Text style={[
+                            styles.emojiCategoryText,
+                            activeEmojiCategory === index && styles.emojiCategoryTextActive,
+                          ]}>
+                            {category.label}
+                          </Text>
+                        </Pressable>
+                      ))}
+                    </ScrollView>
+                    <View style={styles.emojiGrid}>
+                      {EMOJI_CATEGORIES[activeEmojiCategory].items.map((emoji) => (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={reactionPickerMessageId
+                            ? `React with ${emoji}`
+                            : `Insert ${emoji}`}
+                          key={emoji}
+                          onPress={() => {
+                            if (reactionPickerMessageId) {
+                              onReact(reactionPickerMessageId, emoji);
+                              setReactionPickerMessageId(null);
+                            } else {
+                              onChangeMessage(messageInput + emoji);
+                              setEmojiPickerOpen(false);
+                            }
+                          }}
+                          style={styles.emojiCell}
+                          testID={`emoji-${emoji}`}
+                        >
+                          <Text style={styles.emojiCharacter}>{emoji}</Text>
+                        </Pressable>
+                      ))}
+                    </View>
+                  </View>
+                ) : null}
+                <View style={[styles.composer, { paddingBottom: Math.max(insets.bottom, 8) }]}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={emojiPickerOpen || reactionPickerMessageId
+                      ? 'Close emoji picker'
+                      : 'Open emoji picker'}
+                    onPress={() => {
+                      Keyboard.dismiss();
+                      if (reactionPickerMessageId) {
+                        setReactionPickerMessageId(null);
+                      } else {
+                        setEmojiPickerOpen((current) => !current);
+                      }
+                    }}
+                    style={styles.emojiToggle}
+                    testID="messages-emoji-picker"
+                  >
+                    <Ionicons
+                      name={emojiPickerOpen || reactionPickerMessageId ? 'close' : 'happy-outline'}
+                      size={20}
+                      color={colors.green800}
+                    />
+                  </Pressable>
+                  <TextInput
+                    value={messageInput}
+                    onChangeText={onChangeMessage}
+                    placeholder="Write a message"
+                    maxLength={4000}
+                    placeholderTextColor={colors.mutedForeground}
+                    style={styles.composeInput}
+                    returnKeyType="send"
+                    blurOnSubmit={false}
+                    onSubmitEditing={() => {
+                      Keyboard.dismiss();
+                      setEmojiPickerOpen(false);
+                      setReactionPickerMessageId(null);
+                      onSendMessage();
+                    }}
+                    accessibilityLabel="Write a message"
+                    testID="messages-input"
+                  />
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Send message"
+                    accessibilityState={{ disabled: sendingMessage || !messageInput.trim() }}
+                    disabled={sendingMessage || !messageInput.trim()}
+                    onPress={() => {
+                      setEmojiPickerOpen(false);
+                      setReactionPickerMessageId(null);
+                      onSendMessage();
+                    }}
+                    style={[styles.sendButton, (sendingMessage || !messageInput.trim()) && styles.disabled]}
+                    testID="messages-send"
+                  >
+                    {sendingMessage ? (
+                      <ActivityIndicator color={colors.ivory} />
+                    ) : (
+                      <Ionicons name="send" size={17} color={colors.ivory} />
+                    )}
+                  </Pressable>
+                </View>
+              </View>
+            ) : (
+              <View style={styles.flexContent}>
+                <View style={styles.header}>
+                  <View style={styles.titleCopy}>
+                    <Text style={styles.eyebrow}>PANDA MESSAGES</Text>
+                    <Text style={styles.title}>Conversations</Text>
+                  </View>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Close messages"
+                    onPress={close}
+                    style={styles.closeButton}
+                    testID="messages-close"
+                  >
+                    <Ionicons name="close" size={20} color={colors.green900} />
+                  </Pressable>
+                </View>
+                <Text style={styles.inboxSubtitle}>Good plans start with your circle.</Text>
+                <View style={styles.inboxTabs}>
+                  <Pressable
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected: activeInboxTab === 'friends' }}
+                    onPress={() => setActiveInboxTab('friends')}
+                    style={[
+                      styles.inboxTab,
+                      activeInboxTab === 'friends' && styles.inboxTabActive,
+                    ]}
+                    testID="messages-tab-friends"
+                  >
+                    <Text style={[
+                      styles.inboxTabText,
+                      activeInboxTab === 'friends' && styles.inboxTabTextActive,
+                    ]}>
+                      Friends
+                    </Text>
+                    {threads.some((thread) => thread.unreadBy?.includes(accountUid || '')) ? (
+                      <View style={styles.inboxUnreadDot} />
+                    ) : null}
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected: activeInboxTab === 'venues' }}
+                    onPress={() => setActiveInboxTab('venues')}
+                    style={[
+                      styles.inboxTab,
+                      activeInboxTab === 'venues' && styles.inboxTabActive,
+                    ]}
+                    testID="messages-tab-venues"
+                  >
+                    <Text style={[
+                      styles.inboxTabText,
+                      activeInboxTab === 'venues' && styles.inboxTabTextActive,
+                    ]}>
+                      Venues
+                    </Text>
+                  </Pressable>
+                </View>
+                {activeInboxTab === 'friends' ? (
+                  <FlatList
+                  data={threads}
+                  keyExtractor={(thread) => thread.id}
+                  style={styles.inboxList}
+                  keyboardShouldPersistTaps="handled"
+                  keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+                  renderItem={({ item: thread }) => {
+                    const otherPeople = thread.participantProfiles
+                      ?.filter((person) => person.uid !== accountUid) ?? [];
+                    const other = otherPeople[0];
+                    const title = thread.title || otherPeople.map((person) => person.name).join(', ') || 'Panda friend';
+                    const preview = thread.lastMessage?.text
+                      || (thread.lastMessage?.type === 'venue'
+                        ? `Shared ${thread.lastMessage.venueName || 'a place'}`
+                        : thread.lastMessage?.type === 'table_invite'
+                          ? 'Shared a table invitation'
+                          : 'Start a conversation');
+                    const unread = Boolean(accountUid && thread.unreadBy?.includes(accountUid));
+                    return (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Open conversation with ${title}`}
+                        onPress={() => openThread(thread)}
+                        style={styles.threadRow}
+                        testID={`thread-${thread.id}`}
+                      >
+                        <View style={styles.threadAvatarWrap}>
+                          <ProfileAvatar size={48} name={title} imageUri={thread.title ? undefined : other?.avatar} />
+                          {unread ? <View style={styles.threadUnreadDot} /> : null}
+                        </View>
+                        <View style={styles.threadCopy}>
+                          <View style={styles.threadTitleRow}>
+                            <Text style={[styles.threadName, unread && styles.threadNameUnread]} numberOfLines={1}>
+                              {title}
+                            </Text>
+                            <Text style={styles.threadTime}>{relativeTime(thread.updatedAt)}</Text>
+                          </View>
+                          <Text style={[styles.threadPreview, unread && styles.threadPreviewUnread]} numberOfLines={1}>
+                            {preview}
+                          </Text>
+                        </View>
+                        <Ionicons name="chevron-forward" size={16} color={colors.mutedForeground} />
+                      </Pressable>
+                    );
+                  }}
+                  ListEmptyComponent={
+                    <View style={styles.emptyState}>
+                      <Ionicons name="chatbubble-ellipses-outline" size={25} color={colors.green800} />
+                      <Text style={styles.emptyTitle}>No conversations yet</Text>
+                      <Text style={styles.emptyBody}>
+                        Your friend conversations and table invitations will appear here.
+                      </Text>
+                    </View>
+                  }
+                  />
+                ) : (
+                  <View style={styles.venuesComingSoon}>
+                    <View style={styles.venuesComingSoonIcon}>
+                      <Ionicons name="restaurant-outline" size={23} color={colors.green800} />
+                    </View>
+                    <View style={styles.comingSoonBadge}>
+                      <Text style={styles.comingSoonBadgeText}>COMING SOON</Text>
+                    </View>
+                    <Text style={styles.emptyTitle}>Venue conversations</Text>
+                    <Text style={styles.emptyBody}>
+                      Direct concierge chat with partner venues. Your friend chats stay here.
+                    </Text>
+                  </View>
+                )}
+              </View>
+            )}
+          </View>
+        </KeyboardAvoidingView>
+      </View>
+    </Modal>
+  );
+}
+
+function createStyles(c: ReturnType<typeof useColors>) {
+  return StyleSheet.create({
+    scrim: { backgroundColor: c.overlay, flex: 1, justifyContent: 'flex-end' },
+    sheetWrap: { maxHeight: '94%' },
+    sheet: {
+      backgroundColor: c.card,
+      borderTopLeftRadius: 28,
+      borderTopRightRadius: 28,
+      height: '92%',
+      paddingHorizontal: 22,
+      paddingTop: 10,
+    },
+    flexContent: { flex: 1, minHeight: 0 },
+    handle: {
+      alignSelf: 'center',
+      backgroundColor: c.border,
+      borderRadius: 4,
+      height: 4,
+      marginBottom: 18,
+      width: 40,
+    },
+    header: { alignItems: 'center', flexDirection: 'row', gap: 10, justifyContent: 'space-between' },
+    titleCopy: { flex: 1, minWidth: 0 },
+    eyebrow: {
+      color: c.green800,
+      fontFamily: 'Inter_700Bold',
+      fontSize: 9,
+      letterSpacing: 1.6,
+    },
+    title: {
+      color: c.foreground,
+      fontFamily: 'Georgia',
+      fontSize: 24,
+      letterSpacing: -0.6,
+      marginTop: 5,
+    },
+    headerActions: { alignItems: 'center', flexDirection: 'row', gap: 7 },
+    selectButton: {
+      alignItems: 'center',
+      backgroundColor: c.secondary,
+      borderRadius: 14,
+      justifyContent: 'center',
+      minHeight: 38,
+      paddingHorizontal: 12,
+    },
+    selectButtonActive: { backgroundColor: c.green800 },
+    selectText: { color: c.green800, fontFamily: 'Inter_700Bold', fontSize: 11 },
+    selectTextActive: { color: c.ivory },
+    closeButton: {
+      alignItems: 'center',
+      backgroundColor: c.secondary,
+      borderRadius: 20,
+      height: 39,
+      justifyContent: 'center',
+      width: 39,
+    },
+    backLink: { alignItems: 'center', alignSelf: 'flex-start', flexDirection: 'row', gap: 5, paddingVertical: 12 },
+    backLinkText: { color: c.green800, fontFamily: 'Inter_600SemiBold', fontSize: 12 },
+    inboxSubtitle: {
+      color: c.mutedForeground,
+      fontFamily: 'Inter_400Regular',
+      fontSize: 12,
+      marginBottom: 12,
+      marginTop: 5,
+    },
+    inboxTabs: {
+      backgroundColor: c.secondary,
+      borderRadius: 14,
+      flexDirection: 'row',
+      gap: 5,
+      marginBottom: 8,
+      padding: 4,
+    },
+    inboxTab: {
+      alignItems: 'center',
+      borderRadius: 11,
+      flex: 1,
+      flexDirection: 'row',
+      gap: 6,
+      height: 36,
+      justifyContent: 'center',
+    },
+    inboxTabActive: { backgroundColor: c.card },
+    inboxTabText: { color: c.mutedForeground, fontFamily: 'Inter_600SemiBold', fontSize: 11 },
+    inboxTabTextActive: { color: c.green900 },
+    inboxUnreadDot: { backgroundColor: c.honey, borderRadius: 4, height: 7, width: 7 },
+    inboxList: { flex: 1 },
+    threadRow: {
+      alignItems: 'center',
+      borderBottomColor: c.border,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      flexDirection: 'row',
+      gap: 12,
+      minHeight: 76,
+      paddingVertical: 11,
+    },
+    threadAvatarWrap: { height: 50, width: 50 },
+    threadUnreadDot: {
+      backgroundColor: c.honey,
+      borderColor: c.card,
+      borderRadius: 6,
+      borderWidth: 2,
+      height: 12,
+      position: 'absolute',
+      right: 0,
+      top: 0,
+      width: 12,
+    },
+    threadCopy: { flex: 1, minWidth: 0 },
+    threadTitleRow: { alignItems: 'center', flexDirection: 'row', gap: 8, justifyContent: 'space-between' },
+    threadName: { color: c.foreground, flex: 1, fontFamily: 'Inter_500Medium', fontSize: 13 },
+    threadNameUnread: { fontFamily: 'Inter_700Bold' },
+    threadTime: { color: c.mutedForeground, fontFamily: 'Inter_400Regular', fontSize: 10 },
+    threadPreview: { color: c.mutedForeground, fontFamily: 'Inter_400Regular', fontSize: 11, marginTop: 5 },
+    threadPreviewUnread: { color: c.green800, fontFamily: 'Inter_600SemiBold' },
+    venuesComingSoon: {
+      alignItems: 'center',
+      backgroundColor: c.secondary,
+      borderColor: c.border,
+      borderRadius: 20,
+      borderWidth: 1,
+      gap: 8,
+      justifyContent: 'center',
+      marginTop: 8,
+      minHeight: 210,
+      padding: 24,
+    },
+    venuesComingSoonIcon: {
+      alignItems: 'center',
+      backgroundColor: c.card,
+      borderRadius: 18,
+      height: 54,
+      justifyContent: 'center',
+      marginBottom: 3,
+      width: 54,
+    },
+    comingSoonBadge: {
+      backgroundColor: c.honeySoft,
+      borderRadius: 8,
+      paddingHorizontal: 8,
+      paddingVertical: 4,
+    },
+    comingSoonBadgeText: { color: c.goldDeep, fontFamily: 'Inter_700Bold', fontSize: 8, letterSpacing: 0.8 },
+    selectionToolbar: {
+      alignItems: 'center',
+      backgroundColor: c.secondary,
+      borderRadius: 12,
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      marginBottom: 8,
+      paddingHorizontal: 11,
+      paddingVertical: 8,
+    },
+    selectionCount: { color: c.green900, fontFamily: 'Inter_600SemiBold', fontSize: 11 },
+    deleteButton: {
+      alignItems: 'center',
+      backgroundColor: c.destructive,
+      borderRadius: 9,
+      flexDirection: 'row',
+      gap: 5,
+      paddingHorizontal: 9,
+      paddingVertical: 7,
+    },
+    deleteButtonText: { color: c.ivory, fontFamily: 'Inter_600SemiBold', fontSize: 10 },
+    messageList: { flex: 1, minHeight: 0 },
+    messageListContent: { paddingBottom: 16, paddingTop: 8 },
+    messageListEmpty: { flexGrow: 1, justifyContent: 'center' },
+    messageRow: { alignItems: 'flex-start', flexDirection: 'row', marginBottom: 9 },
+    messageRowMine: { justifyContent: 'flex-end' },
+    messageBubble: {
+      borderRadius: 18,
+      borderWidth: 1,
+      maxWidth: '88%',
+      paddingHorizontal: 13,
+      paddingVertical: 11,
+    },
+    messageOther: {
+      backgroundColor: c.secondary,
+      borderBottomLeftRadius: 7,
+      borderColor: c.border,
+    },
+    messageOwn: {
+      backgroundColor: c.green800,
+      borderBottomRightRadius: 7,
+      borderColor: c.green800,
+    },
+    messageBubbleWide: { maxWidth: '94%', minWidth: '72%' },
+    messageSelected: { borderColor: c.honey, borderWidth: 2 },
+    messageText: { color: c.foreground, fontFamily: 'Inter_400Regular', fontSize: 13, lineHeight: 19 },
+    messageOwnText: { color: c.ivory },
+    messageTime: { color: c.mutedForeground, fontFamily: 'Inter_400Regular', fontSize: 9, marginTop: 5, textAlign: 'right' },
+    messageOwnTime: { color: c.mint100 },
+    quickReactionBar: {
+      alignItems: 'center',
+      alignSelf: 'flex-start',
+      backgroundColor: c.card,
+      borderColor: c.border,
+      borderRadius: 18,
+      borderWidth: 1,
+      flexDirection: 'row',
+      gap: 3,
+      marginBottom: 8,
+      paddingHorizontal: 5,
+      paddingVertical: 4,
+    },
+    quickReactionButton: { alignItems: 'center', height: 33, justifyContent: 'center', width: 34 },
+    quickReactionEmoji: { fontSize: 19 },
+    reactionChips: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 5, marginTop: 7 },
+    reactionChip: {
+      alignItems: 'center',
+      backgroundColor: c.card,
+      borderColor: c.border,
+      borderRadius: 10,
+      borderWidth: 1,
+      flexDirection: 'row',
+      gap: 4,
+      paddingHorizontal: 7,
+      paddingVertical: 3,
+    },
+    reactionChipMine: { backgroundColor: c.honeySoft, borderColor: c.goldLine },
+    reactionEmoji: { fontSize: 12 },
+    reactionCount: { color: c.green900, fontFamily: 'Inter_600SemiBold', fontSize: 9 },
+    sharedCard: {
+      backgroundColor: c.card,
+      borderColor: c.border,
+      borderRadius: 14,
+      borderWidth: 1,
+      marginTop: 9,
+      overflow: 'hidden',
+    },
+    sharedPhoto: { height: 116, width: '100%' },
+    sharedCopy: { padding: 11 },
+    sharedName: { color: c.foreground, fontFamily: 'Inter_700Bold', fontSize: 13, lineHeight: 18 },
+    sharedMeta: { color: c.mutedForeground, fontFamily: 'Inter_400Regular', fontSize: 10, marginTop: 3 },
+    sharedAttribution: { color: c.mutedForeground, fontFamily: 'Inter_400Regular', fontSize: 8, marginTop: 4 },
+    sharedAction: {
+      alignItems: 'center',
+      borderTopColor: c.border,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      marginTop: 9,
+      paddingTop: 8,
+    },
+    sharedActionText: { color: c.green800, fontFamily: 'Inter_700Bold', fontSize: 10 },
+    sharedPlanCard: {
+      backgroundColor: c.card,
+      borderColor: c.border,
+      borderRadius: 14,
+      borderWidth: 1,
+      marginTop: 9,
+      overflow: 'hidden',
+    },
+    sharedPlanPhoto: { height: 100, width: '100%' },
+    sharedPlanPhotoFallback: { alignItems: 'center', backgroundColor: c.mint100, justifyContent: 'center' },
+    sharedPlanCopy: { padding: 10 },
+    sharedPlanEyebrow: { color: c.goldDeep, fontFamily: 'Inter_700Bold', fontSize: 8, letterSpacing: 1.1 },
+    sharedPlanName: { color: c.foreground, fontFamily: 'Inter_700Bold', fontSize: 12, marginTop: 4 },
+    sharedPlanMeta: { color: c.mutedForeground, fontFamily: 'Inter_400Regular', fontSize: 9, lineHeight: 14, marginTop: 4 },
+    sharedPlanAction: {
+      alignItems: 'center',
+      backgroundColor: c.green800,
+      borderRadius: 10,
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      marginTop: 9,
+      paddingHorizontal: 10,
+      paddingVertical: 8,
+    },
+    sharedPlanActionText: { color: c.ivory, fontFamily: 'Inter_700Bold', fontSize: 10 },
+    emojiPicker: {
+      backgroundColor: c.secondary,
+      borderColor: c.border,
+      borderRadius: 15,
+      borderWidth: 1,
+      marginBottom: 6,
+      paddingBottom: 8,
+      paddingTop: 6,
+    },
+    reactionPickerLabel: {
+      color: c.green900,
+      fontFamily: 'Inter_700Bold',
+      fontSize: 10,
+      marginBottom: 4,
+      paddingHorizontal: 10,
+    },
+    emojiCategories: { gap: 6, paddingHorizontal: 8 },
+    emojiCategory: { borderRadius: 10, paddingHorizontal: 9, paddingVertical: 6 },
+    emojiCategoryActive: { backgroundColor: c.card },
+    emojiCategoryText: { color: c.mutedForeground, fontFamily: 'Inter_600SemiBold', fontSize: 9 },
+    emojiCategoryTextActive: { color: c.green900 },
+    emojiGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', paddingHorizontal: 9, paddingTop: 5 },
+    emojiCell: { alignItems: 'center', height: 36, justifyContent: 'center', width: '16.4%' },
+    emojiCharacter: { fontSize: 21 },
+    emojiToggle: {
+      alignItems: 'center',
+      backgroundColor: c.secondary,
+      borderRadius: 14,
+      height: 42,
+      justifyContent: 'center',
+      width: 42,
+    },
+    composer: { alignItems: 'center', flexDirection: 'row', gap: 9, paddingTop: 10 },
+    composeInput: {
+      backgroundColor: c.secondary,
+      borderColor: c.border,
+      borderRadius: 15,
+      borderWidth: 1,
+      color: c.foreground,
+      flex: 1,
+      fontFamily: 'Inter_400Regular',
+      fontSize: 14,
+      height: 52,
+      minWidth: 0,
+      paddingHorizontal: 14,
+    },
+    sendButton: {
+      alignItems: 'center',
+      backgroundColor: c.green800,
+      borderRadius: 15,
+      height: 52,
+      justifyContent: 'center',
+      width: 52,
+    },
+    disabled: { opacity: 0.55 },
+    planPreview: {
+      backgroundColor: c.secondary,
+      borderColor: c.border,
+      borderRadius: 20,
+      borderWidth: 1,
+      marginTop: 14,
+      overflow: 'hidden',
+    },
+    planPhoto: { height: 180, width: '100%' },
+    planPhotoFallback: { alignItems: 'center', backgroundColor: c.mint100, justifyContent: 'center' },
+    planPreviewBody: { padding: 16 },
+    planEyebrow: { color: c.goldDeep, fontFamily: 'Inter_700Bold', fontSize: 9, letterSpacing: 1.2 },
+    planName: { color: c.foreground, fontFamily: 'Georgia', fontSize: 24, marginTop: 7 },
+    planDetails: { color: c.mutedForeground, fontFamily: 'Inter_400Regular', fontSize: 11, lineHeight: 17, marginTop: 7 },
+    planAttribution: { color: c.mutedForeground, fontFamily: 'Inter_400Regular', fontSize: 8, marginTop: 5 },
+    planActions: { flexDirection: 'row', gap: 8, marginTop: 15 },
+    planStatus: {
+      color: c.green800,
+      fontFamily: 'Inter_600SemiBold',
+      fontSize: 11,
+      marginTop: 14,
+    },
+    planPrimary: {
+      alignItems: 'center',
+      backgroundColor: c.green800,
+      borderRadius: 12,
+      flex: 1,
+      justifyContent: 'center',
+      minHeight: 42,
+    },
+    planPrimaryText: { color: c.ivory, fontFamily: 'Inter_700Bold', fontSize: 11 },
+    planSecondary: {
+      alignItems: 'center',
+      borderColor: c.border,
+      borderRadius: 12,
+      borderWidth: 1,
+      flex: 1,
+      justifyContent: 'center',
+      minHeight: 42,
+    },
+    planSecondaryText: { color: c.foreground, fontFamily: 'Inter_600SemiBold', fontSize: 11 },
+    planOpen: {
+      alignItems: 'center',
+      backgroundColor: c.green800,
+      borderRadius: 12,
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      marginTop: 10,
+      minHeight: 42,
+      paddingHorizontal: 12,
+    },
+    planOpenText: { color: c.ivory, fontFamily: 'Inter_700Bold', fontSize: 11 },
+    emptyState: { alignItems: 'center', gap: 7, justifyContent: 'center', paddingHorizontal: 22, paddingVertical: 28 },
+    emptyTitle: { color: c.foreground, fontFamily: 'Inter_700Bold', fontSize: 13, marginTop: 4, textAlign: 'center' },
+    emptyBody: { color: c.mutedForeground, fontFamily: 'Inter_400Regular', fontSize: 11, lineHeight: 16, textAlign: 'center' },
+  });
+}
