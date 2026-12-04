@@ -30,6 +30,14 @@ service cloud.firestore {
     function isThreadParticipant(threadId) {
       return signedIn() && get(/databases/$(database)/documents/threads/$(threadId)).data.participantUids.hasAny([request.auth.uid]);
     }
+    function planThreadMatches(threadId) {
+      return 'bookingId' in request.resource.data
+        && request.resource.data.bookingId is string
+        && exists(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId))
+        && get(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)).data.hostUid == request.auth.uid
+        && get(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)).data.threadId == threadId
+        && get(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)).data.guestUids.hasAll(request.resource.data.participantUids);
+    }
 
     match /users/{uid} {
       allow read: if isOwner(uid);
@@ -71,6 +79,14 @@ service cloud.firestore {
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['seenInChat', 'seenAt']);
         allow create, delete: if false;
       }
+
+      match /hidden_threads/{threadId} {
+        allow read: if isOwner(uid);
+        allow create, update: if isOwner(uid)
+          && request.resource.data.keys().hasOnly(['hiddenAt'])
+          && request.resource.data.hiddenAt is timestamp;
+        allow delete: if isOwner(uid);
+      }
     }
 
     match /panda_profiles/{uid} {
@@ -104,13 +120,25 @@ service cloud.firestore {
       allow create: if signedIn() && request.resource.data.hostUid == request.auth.uid
         && request.resource.data.guestUids is list
         && request.resource.data.guestUids[0] == request.auth.uid && request.resource.data.guestUids.size() >= 1 && request.resource.data.guestUids.size() <= 12 && request.resource.data.partySize is int && request.resource.data.partySize >= 2 && request.resource.data.partySize <= 12 && request.resource.data.guestUids.size() <= request.resource.data.partySize
-        && request.resource.data.keys().hasOnly(['hostUid', 'venuePlaceId', 'venueName', 'venuePhoto', 'venuePhotoAttribution', 'neighborhood', 'venueAddress', 'venueLat', 'venueLng', 'dateTime', 'partySize', 'notes', 'status', 'source', 'promotionId', 'guestUids', 'createdAt', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['hostUid', 'threadId', 'venuePlaceId', 'venueName', 'venuePhoto', 'venuePhotoAttribution', 'neighborhood', 'venueAddress', 'venueLat', 'venueLng', 'dateTime', 'partySize', 'notes', 'status', 'source', 'promotionId', 'guestUids', 'createdAt', 'updatedAt'])
+        && (!('threadId' in request.resource.data) || (request.resource.data.threadId is string && request.resource.data.threadId.size() <= 150 && request.resource.data.guestUids.size() > 1))
         && (!('venuePhotoAttribution' in request.resource.data) || request.resource.data.venuePhotoAttribution == null
           || (request.resource.data.venuePhotoAttribution is string && request.resource.data.venuePhotoAttribution.size() <= 500))
         && request.resource.data.status == 'upcoming' && request.resource.data.source in ['manual', 'opentable'];
       allow update: if signedIn() && resource.data.hostUid == request.auth.uid
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['venueName', 'venuePhoto', 'venuePhotoAttribution', 'neighborhood', 'venueAddress', 'venueLat', 'venueLng', 'dateTime', 'partySize', 'notes', 'status', 'promotionId', 'updatedAt'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['threadId', 'guestUids', 'venueName', 'venuePhoto', 'venuePhotoAttribution', 'neighborhood', 'venueAddress', 'venueLat', 'venueLng', 'dateTime', 'partySize', 'notes', 'status', 'promotionId', 'updatedAt'])
         && request.resource.data.partySize is int && request.resource.data.partySize >= 2 && request.resource.data.partySize <= 12
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['guestUids']) || (
+          request.resource.data.guestUids is list
+          && request.resource.data.guestUids.hasAll(resource.data.guestUids)
+          && request.resource.data.guestUids.size() <= request.resource.data.partySize
+          && validFriendList(request.resource.data.guestUids)
+        ))
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['threadId']) || (
+          request.resource.data.threadId is string
+          && request.resource.data.threadId.size() <= 150
+          && request.resource.data.guestUids.size() > 1
+        ))
         && (!('venuePhotoAttribution' in request.resource.data) || request.resource.data.venuePhotoAttribution == null
           || (request.resource.data.venuePhotoAttribution is string && request.resource.data.venuePhotoAttribution.size() <= 500))
         && resource.data.guestUids.size() <= request.resource.data.partySize;
@@ -143,12 +171,32 @@ service cloud.firestore {
     match /threads/{threadId} {
       allow read: if signedIn() && resource.data.participantUids.hasAny([request.auth.uid]);
       allow create: if signedIn() && request.resource.data.participantUids is list
-        && request.resource.data.keys().hasOnly(['participantUids', 'participantProfiles', 'title', 'createdBy', 'createdAt', 'lastMessage', 'unreadBy', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['participantUids', 'participantProfiles', 'title', 'bookingId', 'createdBy', 'createdAt', 'lastMessage', 'unreadBy', 'updatedAt'])
         && (!('title' in request.resource.data) || (request.resource.data.title is string && request.resource.data.title.size() <= 100))
-        && validFriendList(request.resource.data.participantUids);
+        && validFriendList(request.resource.data.participantUids)
+        && (!('bookingId' in request.resource.data) || (
+          request.resource.data.bookingId is string
+          && existsAfter(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId))
+          && getAfter(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)).data.hostUid == request.auth.uid
+          && getAfter(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)).data.threadId == threadId
+          && getAfter(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)).data.guestUids.hasAll(request.resource.data.participantUids)
+        ));
       allow update: if signedIn() && resource.data.participantUids.hasAny([request.auth.uid])
-        && request.resource.data.participantUids == resource.data.participantUids
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastMessage', 'unreadBy', 'updatedAt', 'participantProfiles']);
+        && (
+          (
+            request.resource.data.participantUids == resource.data.participantUids
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastMessage', 'unreadBy', 'updatedAt', 'participantProfiles', 'bookingId'])
+            && (!('bookingId' in request.resource.data) || planThreadMatches(threadId))
+          )
+          || (
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['participantUids', 'participantProfiles', 'lastMessage', 'unreadBy', 'updatedAt', 'bookingId'])
+            && request.resource.data.participantUids is list
+            && request.resource.data.participantUids.hasAll(resource.data.participantUids)
+            && request.resource.data.participantUids.size() <= 12
+            && validFriendList(request.resource.data.participantUids)
+            && planThreadMatches(threadId)
+          )
+        );
       allow delete: if false;
 
       match /messages/{messageId} {
