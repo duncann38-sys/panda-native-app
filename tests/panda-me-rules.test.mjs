@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { arrayUnion, collection, collectionGroup, doc, getDoc, getDocs, limit, orderBy, query, serverTimestamp, setDoc, updateDoc, where, writeBatch, Timestamp } from 'firebase/firestore';
+import { arrayUnion, collection, collectionGroup, deleteDoc, doc, getDoc, getDocs, limit, orderBy, query, runTransaction, serverTimestamp, setDoc, updateDoc, where, writeBatch, Timestamp } from 'firebase/firestore';
 
 test('Panda Me rules protect profile data and allow only accepted-friend features', async () => {
   const env = await initializeTestEnvironment({
@@ -72,7 +72,6 @@ test('Panda Me rules protect profile data and allow only accepted-friend feature
       collection(bob, 'friend_requests'),
       where('toUid', '==', 'bob'),
       where('status', '==', 'pending'),
-      orderBy('createdAt', 'desc'),
       limit(20),
     )));
     await assertFails(getDocs(query(
@@ -84,17 +83,19 @@ test('Panda Me rules protect profile data and allow only accepted-friend feature
     await assertFails(getDoc(doc(mallory, 'friend_requests', requestRef.id)));
 
     const bobRequestRef = doc(bob, 'friend_requests', requestRef.id);
-    const accept = writeBatch(bob);
-    accept.update(bobRequestRef, { status: 'accepted', respondedAt: serverTimestamp() });
-    accept.set(doc(bob, 'users', 'alice', 'friends', 'bob'), {
-      uid: 'bob', name: 'Bob', handle: 'bob-1234', avatar: null,
-      requestId: requestRef.id, since: serverTimestamp(),
-    });
-    accept.set(doc(bob, 'users', 'bob', 'friends', 'alice'), {
-      uid: 'alice', name: 'Alice', handle: 'alice-1234', avatar: null,
-      requestId: requestRef.id, since: serverTimestamp(),
-    });
-    await assertSucceeds(accept.commit());
+    await assertSucceeds(runTransaction(bob, async (transaction) => {
+      const requestSnapshot = await transaction.get(bobRequestRef);
+      assert.equal(requestSnapshot.data().status, 'pending');
+      transaction.update(bobRequestRef, { status: 'accepted', respondedAt: serverTimestamp() });
+      transaction.set(doc(bob, 'users', 'alice', 'friends', 'bob'), {
+        uid: 'bob', name: 'Bob', handle: 'bob-1234', avatar: null,
+        requestId: requestRef.id, since: serverTimestamp(),
+      });
+      transaction.set(doc(bob, 'users', 'bob', 'friends', 'alice'), {
+        uid: 'alice', name: 'Alice', handle: 'alice-1234', avatar: null,
+        requestId: requestRef.id, since: serverTimestamp(),
+      });
+    }));
 
     const venueRef = doc(alice, 'users', 'alice', 'saved_venues', 'place-1');
     await assertSucceeds(setDoc(venueRef, {
@@ -285,6 +286,8 @@ test('Panda Me rules protect profile data and allow only accepted-friend feature
     await assertFails(updateDoc(booking, { partySize: 3.5, updatedAt: serverTimestamp() }));
     await assertSucceeds(updateDoc(booking, { partySize: 3, updatedAt: serverTimestamp() }));
     await assertSucceeds(updateDoc(booking, { status: 'cancelled', updatedAt: serverTimestamp() }));
+    await assertSucceeds(deleteDoc(doc(alice, 'users', 'alice', 'friends', 'bob')));
+    await assertFails(deleteDoc(doc(alice, 'users', 'bob', 'friends', 'alice')));
   } finally {
     await env.cleanup();
   }
