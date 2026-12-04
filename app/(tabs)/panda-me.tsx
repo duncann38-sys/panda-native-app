@@ -16,10 +16,12 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { KeyboardAwareScrollViewCompat } from '@/components/KeyboardAwareScrollViewCompat';
 import { ProfileAvatar } from '@/components/ProfileAvatar';
 import { PandaMessagesSheet } from '@/components/PandaMessagesSheet';
 import { PandaMeVenueSearch } from '@/components/PandaMeVenueSearch';
@@ -140,6 +142,7 @@ export default function PandaMeScreen() {
     notificationMessageId?: string | string[];
   }>();
   const insets = useSafeAreaInsets();
+  const { height: windowHeight, width: windowWidth } = useWindowDimensions();
   const colors = useColors();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const { account } = useAuth();
@@ -203,6 +206,18 @@ export default function PandaMeScreen() {
   const [loadingSavedDetails, setLoadingSavedDetails] = useState(false);
   const [savedRetryKey, setSavedRetryKey] = useState(0);
   const [showAllFavourites, setShowAllFavourites] = useState(false);
+  const messageSenderProfiles = useMemo(
+    () => [
+      ...(profile ? [{ uid: profile.uid, name: profile.name, avatar: profile.avatar }] : []),
+      ...friends,
+    ],
+    [friends, profile],
+  );
+  const tableSheetHeight = Math.max(
+    320,
+    Math.min(windowHeight * 0.94, windowHeight - insets.top - 8),
+  );
+  const sheetHorizontalPadding = Math.min(20, Math.max(15, windowWidth * 0.05));
 
   useEffect(() => {
     if (!savedHydrated || !savedIds.length) {
@@ -871,7 +886,12 @@ export default function PandaMeScreen() {
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Could not save this plan. Please try again.';
-      setTableValidationError(message);
+      const code = (error as { code?: string })?.code;
+      setTableValidationError(
+        code === 'permission-denied'
+          ? 'Panda still cannot save this plan. Check that this app session and Firebase Console use panda-partners and that each invitee is an accepted friend.'
+          : message,
+      );
       reportPandaMeError(error instanceof Error ? error : new Error(message), 'plan save');
     } finally {
       setCreatingTable(false);
@@ -1557,15 +1577,27 @@ export default function PandaMeScreen() {
         animationType="slide"
         onRequestClose={() => setTableOpen(false)}
       >
-        <View style={styles.modalScrim}>
+        <View style={[styles.modalScrim, { paddingTop: Math.max(insets.top, 8) }]}>
           <KeyboardAvoidingView
-            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-            style={styles.sheetWrap}
+            behavior="padding"
+            keyboardVerticalOffset={0}
+            style={[styles.sheetWrap, { height: tableSheetHeight, maxHeight: tableSheetHeight }]}
           >
-            <View style={[styles.sheet, styles.tallSheet]}>
+            <View
+              style={[
+                styles.sheet,
+                styles.tallSheet,
+                styles.tableSheet,
+                {
+                  height: '100%',
+                  paddingBottom: Math.max(insets.bottom, 12),
+                  paddingHorizontal: sheetHorizontalPadding,
+                },
+              ]}
+            >
               <View style={styles.sheetHandle} />
               <View style={styles.sheetTitleRow}>
-                <View>
+                <View style={styles.tableHeaderCopy}>
                   <Text style={styles.sheetEyebrow}>MAKE A PLAN</Text>
                   <Text style={styles.sheetTitle}>
                     {editingTable ? 'Edit your plan' : 'Plan a table'}
@@ -1579,10 +1611,13 @@ export default function PandaMeScreen() {
                   <Ionicons name="close" size={20} color={colors.green900} />
                 </Pressable>
               </View>
-              <ScrollView
+              <KeyboardAwareScrollViewCompat
                 style={styles.formScroll}
+                contentContainerStyle={styles.formScrollContent}
+                bottomOffset={16}
                 keyboardShouldPersistTaps="handled"
                 keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+                showsVerticalScrollIndicator
               >
                 <Text style={styles.inputLabel}>VENUE</Text>
                 <PandaMeVenueSearch
@@ -1705,6 +1740,9 @@ export default function PandaMeScreen() {
                     return (
                       <Pressable
                         key={friend.uid}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${selected ? 'Remove' : 'Invite'} ${friend.name}`}
+                        accessibilityState={{ selected }}
                         onPress={() =>
                           setSelectedGuests((current) =>
                             selected
@@ -1717,8 +1755,10 @@ export default function PandaMeScreen() {
                         }
                         style={[styles.guestChip, selected && styles.guestChipSelected]}
                       >
+                        <ProfileAvatar size={22} name={friend.name} imageUri={friend.avatar} />
                         <Text
                           style={[styles.guestChipText, selected && styles.guestChipTextSelected]}
+                          numberOfLines={1}
                         >
                           {friend.name}
                         </Text>
@@ -1744,7 +1784,7 @@ export default function PandaMeScreen() {
                   style={[styles.input, styles.notesInput]}
                   multiline
                 />
-              </ScrollView>
+              </KeyboardAwareScrollViewCompat>
               {tableValidationError ? (
                 <Text accessibilityLiveRegion="polite" style={styles.formError}>{tableValidationError}</Text>
               ) : null}
@@ -1789,6 +1829,7 @@ export default function PandaMeScreen() {
       <PandaMessagesSheet
         visible={messagesOpen}
         accountUid={account?.uid}
+        senderProfiles={messageSenderProfiles}
         activeThread={activeThread}
         threads={threads}
         messages={messages}
@@ -2390,6 +2431,7 @@ function createStyles(c: ReturnType<typeof useColors>) {
       paddingTop: 10,
     },
     tallSheet: { height: '86%' },
+    tableSheet: { maxHeight: '100%' },
     messageSheet: { height: '92%' },
     sheetHandle: {
       alignSelf: 'center',
@@ -2400,6 +2442,7 @@ function createStyles(c: ReturnType<typeof useColors>) {
       width: 42,
     },
     sheetTitleRow: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
+    tableHeaderCopy: { flex: 1, minWidth: 0, paddingRight: 8 },
     sheetEyebrow: {
       color: c.green800,
       fontFamily: 'Inter_700Bold',
@@ -2490,7 +2533,8 @@ function createStyles(c: ReturnType<typeof useColors>) {
       marginTop: 6,
       paddingHorizontal: 2,
     },
-    formScroll: { flexGrow: 0, marginTop: 4 },
+    formScroll: { flex: 1, minHeight: 0, marginTop: 4 },
+    formScrollContent: { paddingBottom: 10 },
     notesInput: { minHeight: 72, paddingTop: 12, textAlignVertical: 'top' },
     dateTimeRow: { flexDirection: 'row', gap: 9, marginTop: 9 },
     dateTimeChoice: {
@@ -2524,15 +2568,20 @@ function createStyles(c: ReturnType<typeof useColors>) {
     partySizeTextSelected: { color: c.ivory },
     guestChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 7, marginTop: 9 },
     guestChip: {
+      alignItems: 'center',
       backgroundColor: c.secondary,
       borderColor: c.border,
       borderRadius: 15,
       borderWidth: 1,
-      paddingHorizontal: 10,
-      paddingVertical: 7,
+      flexDirection: 'row',
+      gap: 6,
+      maxWidth: '100%',
+      minHeight: 38,
+      paddingHorizontal: 8,
+      paddingVertical: 5,
     },
     guestChipSelected: { backgroundColor: c.green800, borderColor: c.green800 },
-    guestChipText: { color: c.foreground, fontFamily: 'Inter_500Medium', fontSize: 11 },
+    guestChipText: { color: c.foreground, flexShrink: 1, fontFamily: 'Inter_500Medium', fontSize: 11 },
     guestChipTextSelected: { color: c.ivory },
     messageList: { flex: 1, marginTop: 12 },
     messageListContent: { gap: 9, paddingVertical: 8 },
