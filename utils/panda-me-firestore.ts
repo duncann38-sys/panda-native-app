@@ -66,6 +66,7 @@ export type PandaTable = {
   venuePlaceId?: string | null;
   venueName: string;
   venuePhoto?: string | null;
+  venuePhotoAttribution?: string | null;
   neighborhood: string;
   venueAddress?: string;
   venueLat?: number | null;
@@ -123,6 +124,7 @@ export type PandaMessage = {
   venue?: PandaSharedVenue;
   bookingId?: string;
   deletedForUids?: string[];
+  reactionByUid?: Record<string, string>;
   createdAt?: unknown;
 };
 export type PandaPromotion = {
@@ -504,6 +506,7 @@ export async function createPandaTable(input: {
   venueName: string;
   venuePlaceId?: string | null;
   venuePhoto?: string | null;
+  venuePhotoAttribution?: string | null;
   neighborhood: string;
   venueAddress?: string;
   venueLat?: number;
@@ -530,6 +533,7 @@ export async function createPandaTable(input: {
     venuePlaceId: input.venuePlaceId || null,
     venueName: input.venueName.trim(),
     venuePhoto: input.venuePhoto || null,
+    venuePhotoAttribution: input.venuePhotoAttribution || null,
     neighborhood: input.neighborhood.trim(),
     venueAddress: input.venueAddress?.trim() || '',
     venueLat: input.venueLat ?? null,
@@ -594,6 +598,8 @@ export async function updatePandaTable(
   bookingId: string,
   updates: {
     venueName?: string;
+    venuePhoto?: string | null;
+    venuePhotoAttribution?: string | null;
     neighborhood?: string;
     venueAddress?: string;
     venueLat?: number | null;
@@ -606,6 +612,9 @@ export async function updatePandaTable(
 ) {
   const payload: Record<string, unknown> = { updatedAt: serverTimestamp() };
   if (updates.venueName !== undefined) payload.venueName = updates.venueName.trim();
+  if (updates.venuePhoto !== undefined) payload.venuePhoto = updates.venuePhoto;
+  if (updates.venuePhotoAttribution !== undefined)
+    payload.venuePhotoAttribution = updates.venuePhotoAttribution;
   if (updates.neighborhood !== undefined) payload.neighborhood = updates.neighborhood.trim();
   if (updates.venueAddress !== undefined) payload.venueAddress = updates.venueAddress.trim();
   if (updates.venueLat !== undefined) payload.venueLat = updates.venueLat;
@@ -653,6 +662,18 @@ export function subscribePandaGuestStatuses(
       }
       callback(statuses);
     },
+    onError,
+  );
+}
+
+export function subscribePandaBookingGuests(
+  bookingId: string,
+  callback: (guests: PandaGuest[]) => void,
+  onError?: (error: Error) => void,
+): Unsubscribe {
+  return onSnapshot(
+    collection(getPandaMeDb(), 'bookings', bookingId, 'guests'),
+    (snapshot) => callback(snapshot.docs.map((item) => item.data() as PandaGuest)),
     onError,
   );
 }
@@ -706,6 +727,33 @@ export async function deletePandaMessagesForUser(threadId: string, messageIds: s
     });
   });
   await batch.commit();
+}
+
+export async function togglePandaMessageReaction(
+  threadId: string,
+  messageId: string,
+  uid: string,
+  emoji: string,
+) {
+  const allowedReactions = ['❤️', '🔥', '🥂', '😂', '🙌'];
+  if (!allowedReactions.includes(emoji)) throw new Error('This reaction is not available.');
+  const db = getPandaMeDb();
+  const messageRef = doc(db, 'threads', threadId, 'messages', messageId);
+  await runTransaction(db, async (transaction) => {
+    const snapshot = await transaction.get(messageRef);
+    if (!snapshot.exists()) throw new Error('This message is no longer available.');
+    const data = snapshot.data();
+    const reactions = data.reactionByUid && typeof data.reactionByUid === 'object'
+      && !Array.isArray(data.reactionByUid)
+      ? { ...data.reactionByUid as Record<string, string> }
+      : {};
+    if (reactions[uid] === emoji) {
+      delete reactions[uid];
+    } else {
+      reactions[uid] = emoji;
+    }
+    transaction.update(messageRef, { reactionByUid: reactions });
+  });
 }
 
 export async function sendPandaMessage(
@@ -784,7 +832,6 @@ export async function sendPandaMessage(
 export async function markPandaThreadRead(threadId: string, uid: string) {
   await updateDoc(doc(getPandaMeDb(), 'threads', threadId), {
     unreadBy: arrayRemove(uid),
-    updatedAt: serverTimestamp(),
   });
 }
 
