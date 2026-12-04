@@ -356,15 +356,17 @@ export function subscribeIncomingPandaRequests(
     collection(getPandaMeDb(), 'friend_requests'),
     where('toUid', '==', uid),
     where('status', '==', 'pending'),
-    orderBy('createdAt', 'desc'),
     limit(20),
   );
   return onSnapshot(
     requests,
-    (snapshot) =>
-      callback(
-        snapshot.docs.map((item) => ({ id: item.id, ...item.data() }) as PandaFriendRequest),
-      ),
+    (snapshot) => {
+      const items = snapshot.docs.map(
+        (item) => ({ id: item.id, ...item.data() }) as PandaFriendRequest,
+      );
+      items.sort((a, b) => toDate(b.createdAt) - toDate(a.createdAt));
+      callback(items);
+    },
     onError,
   );
 }
@@ -428,6 +430,13 @@ export function subscribePandaFriends(
       callback(snapshot.docs.map((item) => ({ uid: item.id, ...item.data() }) as PandaFriend)),
     onError,
   );
+}
+
+export async function deletePandaFriend(ownerUid: string, friendUid: string): Promise<void> {
+  if (!ownerUid || !friendUid || ownerUid === friendUid) {
+    throw new Error('Choose a friend to remove from your circle.');
+  }
+  await deleteDoc(doc(getPandaMeDb(), 'users', ownerUid, 'friends', friendUid));
 }
 
 export function subscribePandaBookings(
