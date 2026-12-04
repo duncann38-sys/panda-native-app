@@ -41,8 +41,10 @@ import {
 import {
   cancelPandaTable,
   createPandaTable,
+  addPandaGuestsToTable,
   deletePandaMessagesForUser,
   ensurePandaMeProfile,
+  hidePandaThreadForUser,
   markPandaThreadRead,
   respondToPandaInvite,
   respondToPandaRequest,
@@ -55,6 +57,7 @@ import {
   subscribePandaCirclePulse,
   subscribePandaFriends,
   subscribePandaGuestStatuses,
+  subscribePandaHiddenThreads,
   subscribePandaMessages,
   subscribePandaPromotions,
   subscribePandaProfile,
@@ -67,6 +70,7 @@ import {
   type PandaMeProfile,
   type PandaMessage,
   type PandaPromotion,
+  type PandaSharedVenue,
   type PandaTable,
   type PandaThread,
 } from '@/utils/panda-me-firestore';
@@ -135,6 +139,44 @@ function makeDateInput() {
   );
 }
 
+function toSharedPandaVenue(venue: Venue): PandaSharedVenue {
+  const source = venue.source === 'google_places' || venue.source === 'openstreetmap'
+    ? venue.source
+    : undefined;
+  return {
+    placeId: venue.id,
+    name: venue.name,
+    category: venue.category,
+    neighborhood: venue.neighborhood,
+    fullAddress: venue.fullAddress,
+    latitude: venue.latitude,
+    longitude: venue.longitude,
+    photoUri: venue.photoUris?.[0]?.uri,
+    photoAttribution: venue.photoUris?.[0]?.attribution,
+    mapsUri: venue.mapsUri,
+    website: venue.website,
+    phone: venue.phone,
+    rating: venue.rating || undefined,
+    price: venue.price || undefined,
+    openNow: venue.openNow,
+    source,
+  };
+}
+
+function invitationDeliveryCopy(names: string[], status: string) {
+  const people = names.length ? names.join(', ') : 'Your friends';
+  if (status === 'sent') {
+    return `${people} were added to the plan. Panda sent an alert to their registered devices.`;
+  }
+  if (status === 'no_enabled_recipients' || status === 'no_deliveries') {
+    return `${people} were added to the plan, but no phone alert was delivered. Their invitation is still in Panda Me. Check Friend message alerts and use Test message alert on their phone.`;
+  }
+  if (status === 'chat_failed') {
+    return `${people} were added to the plan, but Panda could not send the group invitation message. They can still find the plan in Panda Me.`;
+  }
+  return `${people} were added to the plan. Panda could not confirm phone delivery; the invitation remains in Panda Me.`;
+}
+
 export default function PandaMeScreen() {
   const router = useRouter();
   const { messageThreadId, notificationMessageId } = useLocalSearchParams<{
@@ -166,6 +208,7 @@ export default function PandaMeScreen() {
   const [tables, setTables] = useState<PandaTable[]>([]);
   const [guestStatuses, setGuestStatuses] = useState<Record<string, string>>({});
   const [threads, setThreads] = useState<PandaThread[]>([]);
+  const [hiddenThreads, setHiddenThreads] = useState<Record<string, number>>({});
   const [promotions, setPromotions] = useState<PandaPromotion[]>([]);
   const [circlePulse, setCirclePulse] = useState<PandaCirclePulseItem[]>([]);
   const [homeOpen, setHomeOpen] = useState(false);
@@ -328,6 +371,16 @@ export default function PandaMeScreen() {
     });
   }, [liveSavedVenues, savedIds, savedVenues]);
 
+  const venuePhotosByPlaceId = useMemo(
+    () => Object.fromEntries(favouriteVenues.flatMap((venue) => {
+      const photo = venue.photoUris?.[0];
+      return photo?.uri
+        ? [[venue.id, { uri: photo.uri, attribution: photo.attribution || '' }]]
+        : [];
+    })),
+    [favouriteVenues],
+  );
+
   const retrySavedDetails = () => {
     setFailedSavedIds([]);
     setSavedRetryKey((current) => current + 1);
@@ -389,6 +442,7 @@ export default function PandaMeScreen() {
     let offRequests = () => {};
     let offTables = () => {};
     let offThreads = () => {};
+    let offHiddenThreads = () => {};
     let offPromotions = () => {};
     ensurePandaMeProfile(account.uid, account.name)
       .then((value) => {
@@ -426,6 +480,7 @@ export default function PandaMeScreen() {
         offRequests = subscribeIncomingPandaRequests(account.uid, setRequests, reportPandaMeSourceError('friend requests'));
         offTables = subscribePandaBookings(account.uid, setTables, reportPandaMeSourceError('your plans'));
         offThreads = subscribePandaThreads(account.uid, setThreads, reportPandaMeSourceError('group chats'));
+        offHiddenThreads = subscribePandaHiddenThreads(account.uid, setHiddenThreads, reportPandaMeSourceError('hidden conversations'));
         offPromotions = subscribePandaPromotions(setPromotions, reportPandaMeSourceError('offers'));
       })
       .catch((error) => {
@@ -443,6 +498,7 @@ export default function PandaMeScreen() {
       offRequests();
       offTables();
       offThreads();
+      offHiddenThreads();
       offPromotions();
     };
   }, [account]);
@@ -662,24 +718,7 @@ export default function PandaMeScreen() {
           account.uid,
           'Thought you might like ' + venue.name + '.',
           'venue',
-          {
-            placeId: venue.id,
-            name: venue.name,
-            category: venue.category,
-            neighborhood: venue.neighborhood,
-            fullAddress: venue.fullAddress,
-            latitude: venue.latitude,
-            longitude: venue.longitude,
-            photoUri: venue.photoUris?.[0]?.uri,
-            photoAttribution: venue.photoUris?.[0]?.attribution,
-            mapsUri: venue.mapsUri,
-            website: venue.website,
-            phone: venue.phone,
-            rating: venue.rating,
-            price: venue.price,
-            openNow: venue.openNow,
-            source: venue.source,
-          },
+          toSharedPandaVenue(venue),
         );
         setVenueToShare(null);
       } catch (error) {
@@ -711,6 +750,50 @@ export default function PandaMeScreen() {
     } finally {
       setSendingMessage(false);
     }
+  };
+
+  const shareVenueInConversation = async (venue: Venue) => {
+    if (!account || !activeThread) return;
+    setSendingMessage(true);
+    try {
+      await sendPandaMessage(
+        activeThread,
+        account.uid,
+        `Thought you might like ${venue.name}.`,
+        'venue',
+        toSharedPandaVenue(venue),
+      );
+    } catch (error) {
+      reportPandaMeError(
+        error instanceof Error ? error : new Error('Place not shared. Please try again.'),
+        'place share',
+      );
+    } finally {
+      setSendingMessage(false);
+    }
+  };
+
+  const hideConversation = (thread: PandaThread) => {
+    if (!account) return;
+    Alert.alert(
+      'Delete conversation for you?',
+      'It will disappear from your inbox. Other people will keep their messages.',
+      [
+        { text: 'Keep conversation', style: 'cancel' },
+        {
+          text: 'Delete for me',
+          style: 'destructive',
+          onPress: () => {
+            void hidePandaThreadForUser(account.uid, thread.id).catch((error: unknown) => {
+              Alert.alert(
+                'Could not delete conversation',
+                error instanceof Error ? error.message : 'Please try again.',
+              );
+            });
+          },
+        },
+      ],
+    );
   };
 
   const toggleMessageSelection = (messageId: string) => {
@@ -766,7 +849,7 @@ export default function PandaMeScreen() {
 
   const editTable = (table: PandaTable) => {
     setEditingTable(table);
-    setSelectedVenue(null);
+    setSelectedVenue(favouriteVenues.find((venue) => venue.id === table.venuePlaceId) || null);
     venueNameRef.current = table.venueName;
     setVenueName(table.venueName);
     setTableValidationError('');
@@ -775,6 +858,7 @@ export default function PandaMeScreen() {
     setTableDate(asLocalDateInput(table.dateTime));
     setPartySize(String(table.partySize));
     setTableNotes(table.notes || '');
+    setSelectedGuests(friends.filter((friend) => table.guestUids.includes(friend.uid)));
     setTableOpen(true);
   };
 
@@ -849,9 +933,53 @@ export default function PandaMeScreen() {
           partySize: requestedPartySize,
           notes: tableNotes,
         });
+        const addedGuests = selectedGuests.filter(
+          (friend) => !editingTable.guestUids.includes(friend.uid),
+        );
+        let inviteResult: { notificationStatus: string } | null = null;
+        let inviteFailure: unknown = null;
+        if (addedGuests.length) {
+          const inviteThread = threads.find((thread) =>
+            thread.id === editingTable.threadId
+            || thread.bookingId === editingTable.id
+            || thread.lastMessage?.bookingId === editingTable.id,
+          );
+          try {
+            inviteResult = await addPandaGuestsToTable({
+              table: {
+                ...editingTable,
+                venueName: resolvedVenueName,
+                partySize: requestedPartySize,
+              },
+              host: profile,
+              guests: addedGuests,
+              friends,
+              inviteThread,
+            });
+          } catch (error) {
+            inviteFailure = error;
+          }
+        }
         setTableOpen(false);
         setEditingTable(null);
-        Alert.alert('Plan updated', 'Your shared table details are saved.');
+        if (inviteFailure) {
+          const code = (inviteFailure as { code?: string })?.code;
+          Alert.alert(
+            'Plan updated, invite not added',
+            code === 'permission-denied'
+              ? 'The plan details were saved, but Panda could not add the guest. Publish the updated Firestore rules in Firebase Console, then try again.'
+              : inviteFailure instanceof Error
+                ? inviteFailure.message
+                : 'The plan details were saved, but Panda could not add the guest.',
+          );
+        } else {
+          Alert.alert(
+            'Plan updated',
+            addedGuests.length && inviteResult
+              ? invitationDeliveryCopy(addedGuests.map((friend) => friend.name), inviteResult.notificationStatus)
+              : 'Your shared table details are saved.',
+          );
+        }
       } else {
         const created = await createPandaTable({
           host: profile,
@@ -880,7 +1008,7 @@ export default function PandaMeScreen() {
           created.failedGroupChat
             ? 'The plan is saved. Panda could not start the group chat, but your friends can still see their invitations in Panda Me.'
             : selectedGuests.length
-              ? 'Your friends were invited in a shared Panda group chat.'
+              ? invitationDeliveryCopy(selectedGuests.map((friend) => friend.name), created.notificationStatus)
               : 'Your plan is saved in Panda Me.',
         );
       }
@@ -1194,6 +1322,7 @@ export default function PandaMeScreen() {
               accountUid={account?.uid}
               profile={profile}
               friends={friends}
+              venuePhotosByPlaceId={venuePhotosByPlaceId}
               guestStatuses={guestStatuses}
               home={home}
               onOpenVenue={openTableVenue}
@@ -1732,17 +1861,21 @@ export default function PandaMeScreen() {
                 <Text style={styles.inputLabel}>INVITE FRIENDS</Text>
                 <Text style={styles.planMeta}>
                   Choose up to {Math.min(9, Math.max(1, Math.floor(Number(partySize) || 4) - 1))}{' '}
-                  friends. Everyone invited can chat together here.
+                  friends. Existing guests stay on the plan; new guests receive an invitation.
                 </Text>
                 <View style={styles.guestChips}>
                   {friends.map((friend) => {
                     const selected = selectedGuests.some((item) => item.uid === friend.uid);
+                    const alreadyInvited = Boolean(editingTable?.guestUids.includes(friend.uid));
                     return (
                       <Pressable
                         key={friend.uid}
                         accessibilityRole="button"
-                        accessibilityLabel={`${selected ? 'Remove' : 'Invite'} ${friend.name}`}
+                        accessibilityLabel={alreadyInvited
+                          ? `${friend.name} is already invited`
+                          : `${selected ? 'Remove' : 'Invite'} ${friend.name}`}
                         accessibilityState={{ selected }}
+                        disabled={alreadyInvited}
                         onPress={() =>
                           setSelectedGuests((current) =>
                             selected
@@ -1753,7 +1886,11 @@ export default function PandaMeScreen() {
                                 : current,
                           )
                         }
-                        style={[styles.guestChip, selected && styles.guestChipSelected]}
+                        style={[
+                          styles.guestChip,
+                          selected && styles.guestChipSelected,
+                          alreadyInvited && styles.guestChipExisting,
+                        ]}
                       >
                         <ProfileAvatar size={22} name={friend.name} imageUri={friend.avatar} />
                         <Text
@@ -1832,8 +1969,10 @@ export default function PandaMeScreen() {
         senderProfiles={messageSenderProfiles}
         activeThread={activeThread}
         threads={threads}
+        hiddenThreads={hiddenThreads}
         messages={messages}
         tables={tables}
+        shareableVenues={favouriteVenues}
         guestStatuses={guestStatuses}
         selectionMode={messageSelectionMode}
         selectedMessageIds={selectedMessageIds}
@@ -1855,6 +1994,7 @@ export default function PandaMeScreen() {
           setSelectedMessageIds([]);
           setMessageSelectionMode(false);
         }}
+        onHideThread={hideConversation}
         onSetSelectionMode={(selected) => {
           setMessageSelectionMode(selected);
           if (!selected) setSelectedMessageIds([]);
@@ -1864,6 +2004,9 @@ export default function PandaMeScreen() {
         onChangeMessage={setMessageInput}
         onSendMessage={() => {
           void submitMessage();
+        }}
+        onShareVenue={(venue) => {
+          void shareVenueInConversation(venue);
         }}
         onOpenVenue={openSharedVenue}
         onReact={(messageId, emoji) => {
@@ -2581,6 +2724,7 @@ function createStyles(c: ReturnType<typeof useColors>) {
       paddingVertical: 5,
     },
     guestChipSelected: { backgroundColor: c.green800, borderColor: c.green800 },
+    guestChipExisting: { opacity: 0.82 },
     guestChipText: { color: c.foreground, flexShrink: 1, fontFamily: 'Inter_500Medium', fontSize: 11 },
     guestChipTextSelected: { color: c.ivory },
     messageList: { flex: 1, marginTop: 12 },
