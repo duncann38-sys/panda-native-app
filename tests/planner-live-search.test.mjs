@@ -86,11 +86,11 @@ test('Planner widens its Google Places pool on Shuffle without any price-tier fi
   assert.doesNotMatch(plannerSource, /accessibilityLabel=\{`Plan up to/);
 });
 
-test('Planner has a smart morning default and lets users switch breakfast styles', () => {
-  assert.match(plannerSource, /getDefaultPlannerMorningOption\(\)/);
+test('Morning Planner shows both stops without a redundant style selector', () => {
   assert.match(plannerSource, /displayLabel: 'On the go'/);
   assert.match(plannerSource, /displayLabel: 'Proper breakfast'/);
-  assert.match(plannerSource, /planner-morning-option-\$\{option\.value\}/);
+  assert.doesNotMatch(plannerSource, /planner-morning-option-/);
+  assert.doesNotMatch(plannerSource, /morningOptions/);
 });
 
 test('Planner adds direct Quick Reserve only for meal stops and never changes Discovery', () => {

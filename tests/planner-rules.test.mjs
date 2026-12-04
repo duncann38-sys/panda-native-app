@@ -41,7 +41,7 @@ const venue = (id, category, type, extra = {}) => ({
   ...extra,
 });
 
-test('Morning, lunch and night searches target distinct venue roles in the chosen area', () => {
+test('Morning always searches both stops; lunch and night target their own roles', () => {
   assert.equal(plannerLocationQuery('Current location'), '');
   assert.equal(plannerLocationQuery('Plan my morning in Chelsea'), 'chelsea');
   assert.equal(plannerLocationQuery('Sutton in Ashfield'), 'sutton in ashfield');
@@ -51,9 +51,9 @@ test('Morning, lunch and night searches target distinct venue roles in the chose
   const allPriceCoffee = plannerLiveSearchQueries('morning', 'Chelsea', 'on-the-go', '£');
   const allPriceBreakfast = plannerLiveSearchQueries('morning', 'Chelsea', 'proper-brekkie', '£££');
   const night = plannerLiveSearchQueries('night', 'Chelsea', 'on-the-go', '£££');
-  assert.equal(onTheGo.length, 3);
-  assert.match(onTheGo.join(' '), /coffee shops.*bakeries.*Starbucks, Pret and Black Sheep Coffee.*in chelsea/i);
-  assert.match(properBreakfast.join(' '), /sit-down breakfast cafes.*breakfast restaurants.*independent cafes.*in chelsea/i);
+  assert.equal(onTheGo.length, 4);
+  assert.deepEqual(properBreakfast, onTheGo);
+  assert.match(onTheGo.join(' '), /coffee shops.*bakeries.*sit-down breakfast cafes.*brunch restaurants.*in chelsea/i);
   assert.match(lunch.join(' '), /restaurants serving lunch.*pubs, bars and wine bars.*afternoon drinks.*in chelsea/i);
   assert.deepEqual(allPriceCoffee, onTheGo);
   assert.deepEqual(allPriceBreakfast, properBreakfast);

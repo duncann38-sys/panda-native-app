@@ -1081,36 +1081,6 @@ export function PandaPlannerSheet({
                 </Fragment>
               ))}
             </View>
-            {mode === 'morning' ? (
-              <View style={[styles.morningOptions, { backgroundColor: colors.secondary }]}>
-                {([
-                  { value: 'on-the-go' as const, label: '☕  On the go' },
-                  { value: 'proper-brekkie' as const, label: '🍳  Proper breakfast' },
-                ]).map((option) => (
-                  <Pressable
-                    key={option.value}
-                    accessibilityRole="tab"
-                    accessibilityState={{ selected: morningOption === option.value }}
-                    testID={`planner-morning-option-${option.value}`}
-                    onPress={() => {
-                      if (option.value !== morningOption) resetRemoteSearch();
-                      setMorningOption(option.value);
-                      clearLockedStops();
-                      setShuffle(0);
-                    }}
-                    style={[
-                      styles.morningOptionButton,
-                      morningOption === option.value && { backgroundColor: colors.honey },
-                    ]}
-                  >
-                    <Text style={[
-                      styles.morningOptionText,
-                      { color: morningOption === option.value ? colors.honeyInk : colors.foreground },
-                    ]}>{option.label}</Text>
-                  </Pressable>
-                ))}
-              </View>
-            ) : null}
             <View style={styles.filters}>
               <View style={[styles.locationField, { backgroundColor: colors.card, borderColor: colors.border }]}>
                 <Ionicons name="location-outline" size={17} color={colors.green700} />
@@ -1662,9 +1632,6 @@ const styles = StyleSheet.create({
   modeButton: { alignItems: 'center', borderRadius: 12, flex: 1, justifyContent: 'center', minHeight: 42 },
   modeDivider: { alignSelf: 'center', height: 22, width: StyleSheet.hairlineWidth },
   modeText: { fontFamily: 'Inter_700Bold', fontSize: 11, letterSpacing: 0.1 },
-  morningOptions: { borderRadius: 14, flexDirection: 'row', gap: 4, marginTop: 7, padding: 4 },
-  morningOptionButton: { alignItems: 'center', borderRadius: 11, flex: 1, justifyContent: 'center', minHeight: 36, paddingHorizontal: 5 },
-  morningOptionText: { fontFamily: 'Inter_700Bold', fontSize: 9, letterSpacing: 0.1 },
   filters: { alignItems: 'center', flexDirection: 'row', gap: 8, marginTop: 11 },
   locationField: { alignItems: 'center', borderRadius: 13, borderWidth: 1, flex: 1, flexDirection: 'row', height: 43, paddingLeft: 10 },
   locationInput: { flex: 1, fontFamily: 'Inter_500Medium', fontSize: 11, paddingHorizontal: 7, paddingVertical: 0 },
