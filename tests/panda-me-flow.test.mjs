@@ -8,6 +8,8 @@ const tabs = fs.readFileSync(new URL('../app/(tabs)/_layout.tsx', import.meta.ur
 const map = fs.readFileSync(new URL('../app/(tabs)/map.tsx', import.meta.url), 'utf8');
 const root = fs.readFileSync(new URL('../app/_layout.tsx', import.meta.url), 'utf8');
 const pandaMeData = fs.readFileSync(new URL('../utils/panda-me-firestore.ts', import.meta.url), 'utf8');
+const bookingsRoute = fs.readFileSync(new URL('../app/bookings.tsx', import.meta.url), 'utf8');
+const bookingHistory = fs.readFileSync(new URL('../components/BookingHistoryScreen.tsx', import.meta.url), 'utf8');
 const venuePicker = fs.readFileSync(new URL('../components/PandaMeVenueSearch.tsx', import.meta.url), 'utf8');
 const venueSearch = fs.readFileSync(new URL('../utils/panda-me-venue-search.ts', import.meta.url), 'utf8');
 const messagesSheet = fs.readFileSync(new URL('../components/PandaMessagesSheet.tsx', import.meta.url), 'utf8');
@@ -144,4 +146,38 @@ test('plan cards show guest names and find an on-demand venue photo when availab
   assert.match(planCards, /\/photos\?limit=1/);
   assert.match(planCards, /resolvePhotoUri/);
   assert.match(pandaMe, /venuePhotosByPlaceId=\{venuePhotosByPlaceId\}/);
+});
+
+test('home address stays in Profile Settings while Panda Me keeps the Uber shortcut data', () => {
+  assert.doesNotMatch(pandaMe, /YOUR HOME|styles\.homeCard|visible=\{homeOpen\}/);
+  assert.match(profile, /title="Home for Uber"/);
+  assert.match(pandaMe, /onSetHome=\{goToHomeSettings\}/);
+  assert.match(pandaMe, /profilePreferenceStore\.read\(account\?\.uid \?\? null\)/);
+});
+
+test('Panda Me shows confirmed bookings alongside plans and booking links return there', () => {
+  assert.match(pandaMe, /testID="panda-me-bookings-section"/);
+  assert.match(pandaMe, /<BookingHistorySection \/>/);
+  assert.match(pandaMe, /onPress=\{scrollToBookings\}/);
+  assert.match(bookingsRoute, /showBookings: String\(Date\.now\(\)\)/);
+  assert.match(bookingHistory, /export function BookingHistorySection/);
+});
+
+test('Circle Pulse groups friends and shows venue photos, type, and the people who saved it', () => {
+  assert.match(pandaMeData, /grouped\.get\(record\.placeId\)/);
+  assert.match(pandaMeData, /existing\.interactions\.push\(person\)/);
+  assert.match(pandaMe, /pulseCuisineBadge/);
+  assert.match(pandaMe, /item\.interactions\.slice\(0, 3\)/);
+  assert.match(pandaMe, /circlePulseSavedByLabel/);
+  assert.match(pandaMe, /fetchPandaVenuePhoto\(item\.placeId, item\.placeName/);
+});
+
+test('shared venue cards include a photo, cuisine type, and full street address', () => {
+  assert.match(messagesSheet, /venue\.photoUri/);
+  assert.match(messagesSheet, /venue\.fullAddress/);
+  assert.match(messagesSheet, /venue\.type \|\| venue\.category/);
+  assert.match(messagesSheet, /isVisible \|\| photoRequestFinished/);
+  assert.match(messagesSheet, /\/photos\?limit=1/);
+  assert.match(pandaMe, /fullAddress: venue\.fullAddress \|\| venue\.neighborhood/);
+  assert.doesNotMatch(pandaMe, /photoUri,\s*photoAttribution/);
 });
