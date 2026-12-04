@@ -1,5 +1,5 @@
 # Android APK release register
-APK 138 artifact downloaded and verified: HTTP 200, 100,683,796 bytes; SHA-256 `c0adc39b9f2ff9985e6347fc3ae5e9bf144e7788d6fb615630a4049b733fbdd3`. Python ZIP CRC verification passed for all 1,362 entries. Internal preview only; not installed on a device or submitted to a store in this task.
+APK 140 artifact downloaded and verified: HTTP 200, 100,734,512 bytes; SHA-256 `20f45cc3ba4c9f7bec3a0799ab8005f51e35b51d206946898866780d75af1002`. Python ZIP CRC verification passed for all 1,362 entries. Internal preview only; not installed on a device or submitted to a store in this task.
 
     All timestamps are Europe/London (GMT). Keep one entry per Android build, including cancelled and superseded builds. Record the exact app source commit; never infer source freshness from the APK version code alone.
 
@@ -39,6 +39,7 @@ APK 138 artifact downloaded and verified: HTTP 200, 100,683,796 bytes; SHA-256 `
      | 138 | Canceled before artifact; superseded after typed-area Discovery fallback — do not distribute | `panda-build-119` · `31c7d43e4a931365aabc1af709697bf2202749ab` | Fri 4 Dec 2026, 00:10:42 | `2fd35d36-216f-4f9f-8a93-d8407e402f16` · 00:11:56–00:19:56 Fri 4 Dec | No artifact |
      | 138 | Finished; Planner typed-area fallback, Morning search and route fixes | `panda-build-119` · `a65f5ed32e12214598f496abb449e58adb1ab8c0` | Fri 4 Dec 2026, 00:22:27 | `11e3364e-38c6-4897-8e74-e4cc26ecd5bb` · 00:22:57–00:43:39 Fri 4 Dec | [Panda Native APK 138](https://expo.dev/artifacts/eas/BbYPOcOgrevzv-Qvwv3AiUW5bhvDTnucvDrl8ZlJc9I.apk) |
       | 139 | Finished; Android message alerts | `panda-build-139` · `e900cda535c4a36ed1a0bfb7a0b99c326b96b823` | Fri 4 Dec 2026, 09:08:01 | `06fa9376-8f9d-45fb-8037-e315e0123a14` · 09:10–09:31 Fri 4 Dec | [Panda Native APK 139](https://expo.dev/artifacts/eas/ok_UtHDQyujqbHaeitg_drL91_8F7YW9wZc46NIVrjg.apk) |
+      | 140 | Finished; Panda Messages, plan cards and compact Maps shortcut | `panda-build-140` · `679449ce3451b8bc466bcda6891c802a2435d8a8` | Fri 4 Dec 2026, 12:17:52 | `28116f94-52d3-43c0-beae-32cb50a92aad` · 12:18:19–12:40:22 Fri 4 Dec | [Panda Native APK 140](https://expo.dev/artifacts/eas/7-qiHpecWBX7DCBPraAzpAYa6tpmFgmrfzXXEGzbsWA.apk) |
 
     APK 114 was downloaded and verified: HTTP 200, 100,604,948 bytes. SHA-256: `6ef2695dae19d2e6c86d7cd1c440b7164368ddae9b854725c513624ede1b223c`.
 
