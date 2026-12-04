@@ -1,5 +1,5 @@
 # Android APK release register
-APK 136 artifact downloaded and verified: HTTP 200, 100,656,916 bytes; SHA-256 `9b5c759a586ea4d8b8d5233c27bc580da72f0aea7abc195f64763cd20ade1fd7`. Python ZIP CRC verification passed for all 1,362 entries. Internal preview only; not installed on a device or submitted to a store in this task.
+APK 138 artifact downloaded and verified: HTTP 200, 100,683,796 bytes; SHA-256 `c0adc39b9f2ff9985e6347fc3ae5e9bf144e7788d6fb615630a4049b733fbdd3`. Python ZIP CRC verification passed for all 1,362 entries. Internal preview only; not installed on a device or submitted to a store in this task.
 
     All timestamps are Europe/London (GMT). Keep one entry per Android build, including cancelled and superseded builds. Record the exact app source commit; never infer source freshness from the APK version code alone.
 
@@ -34,6 +34,11 @@ APK 136 artifact downloaded and verified: HTTP 200, 100,656,916 bytes; SHA-256 `
      | 134 | Finished; Planner Discovery pool and broader choices | `panda-build-119` · `9121faa38dfec657c062762236ad3ac72724695c` | Thu 3 Dec 2026, 15:31:25 | `ae7f69e1-ea2d-449d-80aa-cd23e2d56e8a` · 15:31:43–15:52:48 Thu 3 Dec | [Panda Native APK 134](https://expo.dev/artifacts/eas/OG5H2NDNfGexUgnUiEQTducLDbvoJBkAdZnovRBlago.apk) |
      | 135 | Finished; Planner hour filters removed and verified route fallbacks added | `panda-build-119` · `a58ff868eb46a97901afaee33254e2d20ab8d0d0` | Thu 3 Dec 2026, 16:48:14 | `e8bf41a9-51a8-4aa7-9a89-f3478f375a67` · 16:48:59–17:10:26 Thu 3 Dec | [Panda Native APK 135](https://expo.dev/artifacts/eas/9LTNxQ4XN2srf5f-k1kSv1-HYx1o5-ZcJUWlG9Oe4ko.apk) |
      | 136 | Finished; Planner broad search, progressive results and Quick Reserve | `panda-build-119` · `b091e90343121e3c7e526eaf1e4be1689f5b5eab` | Thu 3 Dec 2026, 19:34:20 | `4fc4c855-05fc-4275-9950-0dda479d02f8` · 19:35:28–19:55:51 Thu 3 Dec | [Panda Native APK 136](https://expo.dev/artifacts/eas/c605eoEryKwZ6PwYsC0_McsuFpfNCpSvcP4NSTfuWjI.apk) |
+     | 137 | Finished; Planner search, progressive results and route estimates | `panda-build-119` · `8d4fb49418cd97bf84bdb8a8fcb180c30748534c` | Thu 3 Dec 2026, 22:00:00 | `420b304d-0d0f-49f6-bcb6-c14893446f24` · 22:01:22–22:23:44 Thu 3 Dec | [Panda Native APK 137](https://expo.dev/artifacts/eas/JnDtNHJlAx6uPTzrvz75sMT9F4JlP54_AG_CDLt_sec.apk) |
+     | 138 | Canceled before artifact; superseded after Planner Morning selector correction — do not distribute | `panda-build-119` · `9cafcaad3756e73f8150506de496616accea21cd` | Thu 3 Dec 2026, 23:51:28 | `e7571762-6947-45eb-b527-4b69e05b002c` · 23:52:09 Thu 3 Dec–00:03:06 Fri 4 Dec | No artifact |
+     | 138 | Canceled before artifact; superseded after typed-area Discovery fallback — do not distribute | `panda-build-119` · `31c7d43e4a931365aabc1af709697bf2202749ab` | Fri 4 Dec 2026, 00:10:42 | `2fd35d36-216f-4f9f-8a93-d8407e402f16` · 00:11:56–00:19:56 Fri 4 Dec | No artifact |
+     | 138 | Finished; Planner typed-area fallback, Morning search and route fixes | `panda-build-119` · `a65f5ed32e12214598f496abb449e58adb1ab8c0` | Fri 4 Dec 2026, 00:22:27 | `11e3364e-38c6-4897-8e74-e4cc26ecd5bb` · 00:22:57–00:43:39 Fri 4 Dec | [Panda Native APK 138](https://expo.dev/artifacts/eas/BbYPOcOgrevzv-Qvwv3AiUW5bhvDTnucvDrl8ZlJc9I.apk) |
+      | 139 | Finished; Android message alerts | `panda-build-139` · `e900cda535c4a36ed1a0bfb7a0b99c326b96b823` | Fri 4 Dec 2026, 09:08:01 | `06fa9376-8f9d-45fb-8037-e315e0123a14` · 09:10–09:31 Fri 4 Dec | [Panda Native APK 139](https://expo.dev/artifacts/eas/ok_UtHDQyujqbHaeitg_drL91_8F7YW9wZc46NIVrjg.apk) |
 
     APK 114 was downloaded and verified: HTTP 200, 100,604,948 bytes. SHA-256: `6ef2695dae19d2e6c86d7cd1c440b7164368ddae9b854725c513624ede1b223c`.
 
