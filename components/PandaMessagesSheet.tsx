@@ -12,13 +12,14 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ProfileAvatar } from '@/components/ProfileAvatar';
 import { useColors } from '@/hooks/useColors';
-import type { PandaMessage, PandaTable, PandaThread } from '@/utils/panda-me-firestore';
+import type { PandaFriend, PandaMessage, PandaTable, PandaThread } from '@/utils/panda-me-firestore';
 
 const QUICK_REACTIONS = ['❤️', '🔥', '🥂', '😂', '🙌'];
 const EMOJI_CATEGORIES = [
@@ -32,6 +33,7 @@ const EMOJI_CATEGORIES = [
 type PandaMessagesSheetProps = {
   visible: boolean;
   accountUid?: string;
+  senderProfiles: Array<Pick<PandaFriend, 'uid' | 'name' | 'avatar'>>;
   activeThread: PandaThread | null;
   threads: PandaThread[];
   messages: PandaMessage[];
@@ -103,6 +105,7 @@ function tableDate(value: unknown): string {
 export function PandaMessagesSheet({
   visible,
   accountUid,
+  senderProfiles,
   activeThread,
   threads,
   messages,
@@ -127,7 +130,17 @@ export function PandaMessagesSheet({
 }: PandaMessagesSheetProps) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  const { height: windowHeight, width: windowWidth } = useWindowDimensions();
   const styles = useMemo(() => createStyles(colors), [colors]);
+  const senderProfilesByUid = useMemo(
+    () => new Map(senderProfiles.map((person) => [person.uid, person])),
+    [senderProfiles],
+  );
+  const sheetHeight = Math.max(
+    320,
+    Math.min(windowHeight * 0.94, windowHeight - insets.top - 8),
+  );
+  const sheetHorizontalPadding = Math.min(22, Math.max(16, windowWidth * 0.055));
   const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null);
   const [activeInboxTab, setActiveInboxTab] = useState<'friends' | 'venues'>('friends');
   const [quickReactionMessageId, setQuickReactionMessageId] = useState<string | null>(null);
@@ -173,13 +186,22 @@ export function PandaMessagesSheet({
       onRequestClose={close}
       statusBarTranslucent
     >
-      <View style={styles.scrim}>
+      <View style={[styles.scrim, { paddingTop: Math.max(insets.top, 8) }]}>
         <KeyboardAvoidingView
           behavior="padding"
           keyboardVerticalOffset={0}
-          style={styles.sheetWrap}
+          style={[styles.sheetWrap, { height: sheetHeight, maxHeight: sheetHeight }]}
         >
-          <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 18) }]}>
+          <View
+            style={[
+              styles.sheet,
+              {
+                height: '100%',
+                paddingBottom: Math.max(insets.bottom, 18),
+                paddingHorizontal: sheetHorizontalPadding,
+              },
+            ]}
+          >
             <View style={styles.handle} />
             {selectedPlanId !== null ? (
               <View style={styles.flexContent}>
@@ -401,6 +423,10 @@ export function PandaMessagesSheet({
                   keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
                   renderItem={({ item: message }) => {
                     const isMine = message.senderUid === accountUid;
+                    const sender = activeThread?.participantProfiles?.find(
+                      (person) => person.uid === message.senderUid,
+                    ) || senderProfilesByUid.get(message.senderUid);
+                    const senderName = sender?.name || (isMine ? 'You' : threadName);
                     const selected = selectedMessageIds.includes(message.id);
                     const attachedPlan = message.bookingId
                       ? tables.find((table) => table.id === message.bookingId)
@@ -420,6 +446,15 @@ export function PandaMessagesSheet({
                       && guestStatuses[attachedPlan.id] === 'invited');
                     return (
                       <View style={[styles.messageRow, isMine && styles.messageRowMine]}>
+                        {!isMine ? (
+                          <View
+                            accessible
+                            accessibilityLabel={`${senderName} profile photo`}
+                            style={styles.messageAvatar}
+                          >
+                            <ProfileAvatar size={28} name={senderName} imageUri={sender?.avatar} />
+                          </View>
+                        ) : null}
                         <Pressable
                           accessibilityRole={selectionMode ? 'button' : undefined}
                           accessibilityLabel={selectionMode
@@ -602,6 +637,15 @@ export function PandaMessagesSheet({
                             </Text>
                           ) : null}
                         </Pressable>
+                        {isMine ? (
+                          <View
+                            accessible
+                            accessibilityLabel={`${senderName} profile photo`}
+                            style={[styles.messageAvatar, styles.messageAvatarMine]}
+                          >
+                            <ProfileAvatar size={28} name={senderName} imageUri={sender?.avatar} />
+                          </View>
+                        ) : null}
                       </View>
                     );
                   }}
@@ -795,8 +839,13 @@ export function PandaMessagesSheet({
                   keyboardShouldPersistTaps="handled"
                   keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
                   renderItem={({ item: thread }) => {
-                    const otherPeople = thread.participantProfiles
-                      ?.filter((person) => person.uid !== accountUid) ?? [];
+                    const threadPeople = thread.participantProfiles?.length
+                      ? thread.participantProfiles
+                      : thread.participantUids.flatMap((uid) => {
+                        const person = senderProfilesByUid.get(uid);
+                        return person ? [person] : [];
+                      });
+                    const otherPeople = threadPeople.filter((person) => person.uid !== accountUid);
                     const other = otherPeople[0];
                     const title = thread.title || otherPeople.map((person) => person.name).join(', ') || 'Panda friend';
                     const preview = thread.lastMessage?.text
@@ -815,7 +864,31 @@ export function PandaMessagesSheet({
                         testID={`thread-${thread.id}`}
                       >
                         <View style={styles.threadAvatarWrap}>
-                          <ProfileAvatar size={48} name={title} imageUri={thread.title ? undefined : other?.avatar} />
+                          {thread.title && otherPeople.length > 1 ? (
+                            <View style={styles.groupAvatarStack}>
+                              {otherPeople.slice(0, 2).map((person, index) => (
+                                <View
+                                  key={person.uid}
+                                  style={[
+                                    styles.groupAvatarItem,
+                                    index === 0 ? styles.groupAvatarFirst : styles.groupAvatarSecond,
+                                  ]}
+                                >
+                                  <ProfileAvatar
+                                    size={31}
+                                    name={person.name}
+                                    imageUri={person.avatar}
+                                  />
+                                </View>
+                              ))}
+                            </View>
+                          ) : (
+                            <ProfileAvatar
+                              size={48}
+                              name={title}
+                              imageUri={other?.avatar}
+                            />
+                          )}
                           {unread ? <View style={styles.threadUnreadDot} /> : null}
                         </View>
                         <View style={styles.threadCopy}>
@@ -874,7 +947,6 @@ function createStyles(c: ReturnType<typeof useColors>) {
       backgroundColor: c.card,
       borderTopLeftRadius: 28,
       borderTopRightRadius: 28,
-      height: '92%',
       paddingHorizontal: 22,
       paddingTop: 10,
     },
@@ -963,6 +1035,10 @@ function createStyles(c: ReturnType<typeof useColors>) {
       paddingVertical: 11,
     },
     threadAvatarWrap: { height: 50, width: 50 },
+    groupAvatarStack: { height: 50, position: 'relative', width: 50 },
+    groupAvatarItem: { position: 'absolute' },
+    groupAvatarFirst: { left: 0, top: 0, zIndex: 2 },
+    groupAvatarSecond: { bottom: 0, right: 0, zIndex: 1 },
     threadUnreadDot: {
       backgroundColor: c.honey,
       borderColor: c.card,
@@ -1033,12 +1109,14 @@ function createStyles(c: ReturnType<typeof useColors>) {
     messageList: { flex: 1, minHeight: 0 },
     messageListContent: { paddingBottom: 16, paddingTop: 8 },
     messageListEmpty: { flexGrow: 1, justifyContent: 'center' },
-    messageRow: { alignItems: 'flex-start', flexDirection: 'row', marginBottom: 9 },
+    messageRow: { alignItems: 'flex-end', flexDirection: 'row', marginBottom: 9 },
     messageRowMine: { justifyContent: 'flex-end' },
+    messageAvatar: { marginBottom: 2, marginRight: 7 },
+    messageAvatarMine: { marginLeft: 7, marginRight: 0 },
     messageBubble: {
       borderRadius: 18,
       borderWidth: 1,
-      maxWidth: '88%',
+      maxWidth: '82%',
       paddingHorizontal: 13,
       paddingVertical: 11,
     },
@@ -1052,7 +1130,7 @@ function createStyles(c: ReturnType<typeof useColors>) {
       borderBottomRightRadius: 7,
       borderColor: c.green800,
     },
-    messageBubbleWide: { maxWidth: '94%', minWidth: '72%' },
+    messageBubbleWide: { maxWidth: '86%', minWidth: '72%' },
     messageSelected: { borderColor: c.honey, borderWidth: 2 },
     messageText: { color: c.foreground, fontFamily: 'Inter_400Regular', fontSize: 13, lineHeight: 19 },
     messageOwnText: { color: c.ivory },
