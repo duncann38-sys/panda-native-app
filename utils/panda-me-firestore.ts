@@ -103,6 +103,7 @@ export type PandaThread = {
 export type PandaSharedVenue = {
   placeId: string;
   name: string;
+  type?: string;
   category: string;
   neighborhood: string;
   fullAddress?: string;
@@ -965,11 +966,19 @@ export async function markPandaThreadRead(threadId: string, uid: string) {
   });
 }
 
+export type PandaCirclePulsePerson = {
+  uid: string;
+  name: string;
+  handle: string;
+  avatar?: string;
+};
+
 export type PandaCirclePulseItem = {
   id: string;
   friendUid: string;
   friendName: string;
   friendHandle: string;
+  friendAvatar?: string;
   placeId: string;
   venue: Venue;
   placeName: string;
@@ -977,6 +986,7 @@ export type PandaCirclePulseItem = {
   neighborhood: string;
   photoUri?: string | null;
   savedAt?: unknown;
+  interactions: PandaCirclePulsePerson[];
 };
 
 export function subscribePandaCirclePulse(
@@ -985,7 +995,8 @@ export function subscribePandaCirclePulse(
   onError?: (error: Error) => void,
 ): Unsubscribe {
   const db = getPandaMeDb();
-  const byFriend = new Map<string, PandaCirclePulseItem[]>();
+  type CirclePulseRecord = Omit<PandaCirclePulseItem, 'interactions'>;
+  const byFriend = new Map<string, CirclePulseRecord[]>();
   const emit = () => {
     const fresh = [...byFriend.values()]
       .flat()
@@ -997,9 +1008,28 @@ export function subscribePandaCirclePulse(
         const aTime = (a.savedAt as { toMillis?: () => number } | undefined)?.toMillis?.() || 0;
         const bTime = (b.savedAt as { toMillis?: () => number } | undefined)?.toMillis?.() || 0;
         return bTime - aTime;
-      })
-      .slice(0, 12);
-    callback(fresh);
+      });
+    const grouped = new Map<string, PandaCirclePulseItem>();
+    for (const record of fresh) {
+      const person: PandaCirclePulsePerson = {
+        uid: record.friendUid,
+        name: record.friendName,
+        handle: record.friendHandle,
+        avatar: record.friendAvatar || undefined,
+      };
+      const existing = grouped.get(record.placeId);
+      if (!existing) {
+        grouped.set(record.placeId, {
+          ...record,
+          id: record.placeId,
+          photoUri: record.photoUri || record.venue.photoUris?.[0]?.uri || null,
+          interactions: [person],
+        });
+      } else if (!existing.interactions.some((interaction) => interaction.uid === person.uid)) {
+        existing.interactions.push(person);
+      }
+    }
+    callback([...grouped.values()].slice(0, 12));
   };
   const subscriptions = friends.slice(0, 12).map((friend) =>
     onSnapshot(
@@ -1019,12 +1049,15 @@ export function subscribePandaCirclePulse(
               friendUid: friend.uid,
               friendName: friend.name,
               friendHandle: friend.handle,
+              friendAvatar: friend.avatar || undefined,
               placeId: item.id,
               venue,
               placeName: String(data.name || venue.name || 'A saved place'),
               category: String(data.category || venue.category || 'Place'),
               neighborhood: String(data.neighborhood || venue.neighborhood || ''),
-              photoUri: typeof data.photoUri === 'string' ? data.photoUri : null,
+              photoUri: typeof data.photoUri === 'string' && data.photoUri
+                ? data.photoUri
+                : venue.photoUris?.[0]?.uri || null,
               savedAt: data.savedAt,
             };
           }),
