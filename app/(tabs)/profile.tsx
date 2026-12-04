@@ -24,6 +24,7 @@ import {
 } from '@/utils/profile-preferences';
 import { profilePreferenceStore } from '@/utils/profile-preferences-store';
 import { persistProfileAvatar, removeProfileAvatar } from '@/utils/profile-avatar';
+import { getMessageAlertFailureMessage } from '@/utils/message-alert-errors';
 import { PANDA_PRODUCTION_API } from '@/constants/services';
 
 const PROFILE_BACKGROUND = '#DDF0DE';
@@ -224,7 +225,7 @@ export default function ProfileScreen() {
     } catch (failure) {
       Alert.alert(
         'Message alerts',
-        failure instanceof Error ? failure.message : 'Panda could not update message alerts.',
+        getMessageAlertFailureMessage(failure, 'Panda could not update message alerts.'),
       );
     } finally {
       setSavingMessagePush(false);
@@ -271,7 +272,7 @@ export default function ProfileScreen() {
     } catch (failure) {
       Alert.alert(
         'Test alert not sent',
-        failure instanceof Error ? failure.message : 'Panda could not send the test alert.',
+        getMessageAlertFailureMessage(failure, 'Panda could not send the test alert.'),
       );
     } finally {
       setSendingMessageTest(false);

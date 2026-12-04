@@ -18,7 +18,7 @@
     },
     "android": {
       "package": "com.panda.pandamobile",
-      "versionCode": 138,
+      "versionCode": 139,
       "softwareKeyboardLayoutMode": "resize",
       "permissions": [
         "android.permission.ACCESS_COARSE_LOCATION",
@@ -46,6 +46,7 @@
       "reactCompiler": true
     },
     "extra": {
+      "firebaseProjectId": "panda-partners",
       "eas": {
         "projectId": "be103a26-59eb-440c-a726-fd063cdf3ec2"
       }
