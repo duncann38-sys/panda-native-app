@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import React, { useMemo, useState } from 'react';
-import { Swipeable } from 'react-native-gesture-handler';
+import { GestureHandlerRootView, Swipeable } from 'react-native-gesture-handler';
 import {
   ActivityIndicator,
   FlatList,
@@ -878,108 +878,112 @@ export function PandaMessagesSheet({
                   </Pressable>
                 </View>
                 {activeInboxTab === 'friends' ? (
-                  <FlatList
-                  data={visibleThreads}
-                  keyExtractor={(thread) => thread.id}
-                  style={styles.inboxList}
-                  keyboardShouldPersistTaps="handled"
-                  keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
-                  renderItem={({ item: thread }) => {
-                    const threadPeople = thread.participantProfiles?.length
-                      ? thread.participantProfiles
-                      : thread.participantUids.flatMap((uid) => {
-                        const person = senderProfilesByUid.get(uid);
-                        return person ? [person] : [];
-                      });
-                    const otherPeople = threadPeople.filter((person) => person.uid !== accountUid);
-                    const other = otherPeople[0];
-                    const title = thread.title || otherPeople.map((person) => person.name).join(', ') || 'Panda friend';
-                    const preview = thread.lastMessage?.text
-                      || (thread.lastMessage?.type === 'venue'
-                        ? `Shared ${thread.lastMessage.venueName || 'a place'}`
-                        : thread.lastMessage?.type === 'table_invite'
-                          ? 'Shared a table invitation'
-                          : 'Start a conversation');
-                    const unread = Boolean(accountUid && thread.unreadBy?.includes(accountUid));
-                    return (
-                      <Swipeable
-                        friction={2}
-                        overshootRight={false}
-                        renderRightActions={() => (
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel={`Delete conversation with ${title} for me`}
-                            onPress={() => onHideThread(thread)}
-                            style={styles.swipeDelete}
-                            testID={`thread-delete-${thread.id}`}
-                          >
-                            <Ionicons name="trash-outline" size={17} color={colors.ivory} />
-                            <Text style={styles.swipeDeleteText}>Delete</Text>
-                            <Text style={styles.swipeDeleteHint}>for me</Text>
-                          </Pressable>
-                        )}
-                      >
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityLabel={`Open conversation with ${title}`}
-                          onPress={() => openThread(thread)}
-                          style={styles.threadRow}
-                          testID={`thread-${thread.id}`}
-                        >
-                          <View style={styles.threadAvatarWrap}>
-                            {thread.title && otherPeople.length > 1 ? (
-                              <View style={styles.groupAvatarStack}>
-                                {otherPeople.slice(0, 2).map((person, index) => (
-                                  <View
-                                    key={person.uid}
-                                    style={[
-                                      styles.groupAvatarItem,
-                                      index === 0 ? styles.groupAvatarFirst : styles.groupAvatarSecond,
-                                    ]}
-                                  >
-                                    <ProfileAvatar
-                                      size={31}
-                                      name={person.name}
-                                      imageUri={person.avatar}
-                                    />
-                                  </View>
-                                ))}
-                              </View>
-                            ) : (
-                              <ProfileAvatar
-                                size={48}
-                                name={title}
-                                imageUri={other?.avatar}
-                              />
+                  <GestureHandlerRootView style={styles.inboxGestureRoot}>
+                    <FlatList
+                      data={visibleThreads}
+                      keyExtractor={(thread) => thread.id}
+                      style={styles.inboxList}
+                      keyboardShouldPersistTaps="handled"
+                      keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+                      renderItem={({ item: thread }) => {
+                        const threadPeople = thread.participantProfiles?.length
+                          ? thread.participantProfiles
+                          : thread.participantUids.flatMap((uid) => {
+                            const person = senderProfilesByUid.get(uid);
+                            return person ? [person] : [];
+                          });
+                        const otherPeople = threadPeople.filter((person) => person.uid !== accountUid);
+                        const other = otherPeople[0];
+                        const title = thread.title || otherPeople.map((person) => person.name).join(', ') || 'Panda friend';
+                        const preview = thread.lastMessage?.text
+                          || (thread.lastMessage?.type === 'venue'
+                            ? `Shared ${thread.lastMessage.venueName || 'a place'}`
+                            : thread.lastMessage?.type === 'table_invite'
+                              ? 'Shared a table invitation'
+                              : 'Start a conversation');
+                        const unread = Boolean(accountUid && thread.unreadBy?.includes(accountUid));
+                        return (
+                          <Swipeable
+                            friction={1}
+                            overshootRight={false}
+                            rightThreshold={32}
+                            renderRightActions={() => (
+                              <Pressable
+                                accessibilityRole="button"
+                                accessibilityLabel={`Delete conversation with ${title} for me`}
+                                onPress={() => onHideThread(thread)}
+                                style={styles.swipeDelete}
+                                testID={`thread-delete-${thread.id}`}
+                              >
+                                <Ionicons name="trash-outline" size={17} color={colors.ivory} />
+                                <Text style={styles.swipeDeleteText}>Delete</Text>
+                                <Text style={styles.swipeDeleteHint}>for me</Text>
+                              </Pressable>
                             )}
-                            {unread ? <View style={styles.threadUnreadDot} /> : null}
-                          </View>
-                          <View style={styles.threadCopy}>
-                            <View style={styles.threadTitleRow}>
-                              <Text style={[styles.threadName, unread && styles.threadNameUnread]} numberOfLines={1}>
-                                {title}
-                              </Text>
-                              <Text style={styles.threadTime}>{relativeTime(thread.updatedAt)}</Text>
-                            </View>
-                            <Text style={[styles.threadPreview, unread && styles.threadPreviewUnread]} numberOfLines={1}>
-                              {preview}
-                            </Text>
-                          </View>
-                          <Ionicons name="chevron-forward" size={16} color={colors.mutedForeground} />
-                        </Pressable>
-                      </Swipeable>
-                    );
-                  }}
-                  ListEmptyComponent={
-                    <View style={styles.emptyState}>
-                      <Ionicons name="chatbubble-ellipses-outline" size={25} color={colors.green800} />
-                      <Text style={styles.emptyTitle}>No conversations yet</Text>
-                      <Text style={styles.emptyBody}>
-                        Your friend conversations and table invitations will appear here.
-                      </Text>
-                    </View>
-                  }
-                  />
+                          >
+                            <Pressable
+                              accessibilityRole="button"
+                              accessibilityLabel={`Open conversation with ${title}`}
+                              accessibilityHint="Swipe left to reveal the delete action"
+                              onPress={() => openThread(thread)}
+                              style={styles.threadRow}
+                              testID={`thread-${thread.id}`}
+                            >
+                              <View style={styles.threadAvatarWrap}>
+                                {thread.title && otherPeople.length > 1 ? (
+                                  <View style={styles.groupAvatarStack}>
+                                    {otherPeople.slice(0, 2).map((person, index) => (
+                                      <View
+                                        key={person.uid}
+                                        style={[
+                                          styles.groupAvatarItem,
+                                          index === 0 ? styles.groupAvatarFirst : styles.groupAvatarSecond,
+                                        ]}
+                                      >
+                                        <ProfileAvatar
+                                          size={31}
+                                          name={person.name}
+                                          imageUri={person.avatar}
+                                        />
+                                      </View>
+                                    ))}
+                                  </View>
+                                ) : (
+                                  <ProfileAvatar
+                                    size={48}
+                                    name={title}
+                                    imageUri={other?.avatar}
+                                  />
+                                )}
+                                {unread ? <View style={styles.threadUnreadDot} /> : null}
+                              </View>
+                              <View style={styles.threadCopy}>
+                                <View style={styles.threadTitleRow}>
+                                  <Text style={[styles.threadName, unread && styles.threadNameUnread]} numberOfLines={1}>
+                                    {title}
+                                  </Text>
+                                  <Text style={styles.threadTime}>{relativeTime(thread.updatedAt)}</Text>
+                                </View>
+                                <Text style={[styles.threadPreview, unread && styles.threadPreviewUnread]} numberOfLines={1}>
+                                  {preview}
+                                </Text>
+                              </View>
+                              <Ionicons name="chevron-forward" size={16} color={colors.mutedForeground} />
+                            </Pressable>
+                          </Swipeable>
+                        );
+                      }}
+                      ListEmptyComponent={
+                        <View style={styles.emptyState}>
+                          <Ionicons name="chatbubble-ellipses-outline" size={25} color={colors.green800} />
+                          <Text style={styles.emptyTitle}>No conversations yet</Text>
+                          <Text style={styles.emptyBody}>
+                            Your friend conversations and table invitations will appear here.
+                          </Text>
+                        </View>
+                      }
+                    />
+                  </GestureHandlerRootView>
                 ) : (
                   <View style={styles.venuesComingSoon}>
                     <View style={styles.venuesComingSoonIcon}>
@@ -1099,6 +1103,7 @@ export function PandaMessagesSheet({
 
 function createStyles(c: ReturnType<typeof useColors>) {
   return StyleSheet.create({
+    inboxGestureRoot: { flex: 1 },
     scrim: { backgroundColor: c.overlay, flex: 1, justifyContent: 'flex-end' },
     sheetWrap: { maxHeight: '94%' },
     sheet: {
