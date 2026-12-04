@@ -32,21 +32,16 @@ export function plannerLocationQuery(location: string) {
 export function plannerLiveSearchQueries(
   mode: PlannerRuleMode,
   location: string,
-  morningOption: PlannerMorningOption = 'on-the-go',
+  _morningOption: PlannerMorningOption = 'on-the-go',
   _price = '££',
 ) {
   const queries = mode === 'morning'
-    ? morningOption === 'on-the-go'
-      ? [
-          'coffee shops and cafes',
-          'bakeries and grab-and-go breakfast sandwiches',
-          'Starbucks, Pret and Black Sheep Coffee',
-        ]
-      : [
-          'sit-down breakfast cafes serving breakfast',
-          'breakfast restaurants and brunch restaurants',
-          'independent cafes serving a full breakfast',
-        ]
+    ? [
+        'coffee shops, cafes and espresso bars',
+        'bakeries serving coffee and grab-and-go breakfast',
+        'sit-down breakfast cafes and all-day breakfast restaurants',
+        'brunch restaurants and hotel breakfast restaurants',
+      ]
     : mode === 'lunch'
       ? [
           'restaurants serving lunch',
@@ -134,13 +129,12 @@ export function plannerVenueMatchesStop(
     || /\b(?:pret|starbucks|black sheep coffee)\b/.test(text);
   const servesBreakfast = serviceFacts.servesBreakfast === true || serviceFacts.servesBrunch === true
     || tags.has('Breakfast') || tags.has('Brunch');
-  const quickBreakfast = /\b(?:coffee|caf[eé]|bakery|bakeries|breakfast|sandwich|food truck|food cart|meal takeaway|fast food|deli)\b/.test(text);
+  const quickBreakfast = /\b(?:sandwich|food truck|food cart|meal takeaway|fast food|deli|coffee kiosk|juice bar|smoothie|acai|porridge to go)\b/.test(text);
   const lunchVenue = isDining
     || /\b(?:fast casual|sandwich|meal takeaway|food court|food truck|deli|caf[eé]|restaurant)\b/.test(text);
 
   if (mode === 'morning' && label === 'Coffee') {
-    return (isCoffee || (morningOption === 'on-the-go' && quickBreakfast))
-      && (morningOption === 'on-the-go' || servesBreakfast);
+    return isCoffee || quickBreakfast;
   }
   if (mode === 'morning' && label === 'Breakfast') {
     return servesBreakfast && hasSitDownBreakfastType && !quickServiceVenue && serviceFacts.dineIn !== false;
