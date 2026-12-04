@@ -1,0 +1,14 @@
+{
+  "name": "panda-native-firestore-rules-tests",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "test:firestore-rules": "cd .. && firebase emulators:exec --config firebase.json --project demo-panda-me-pr6 --only firestore 'node --test tests/panda-me-rules.test.mjs'"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "3.0.4",
+    "firebase": "10.12.2",
+    "firebase-tools": "15.38.1"
+  },
+  "packageManager": "pnpm@10.25.0"
+}
