@@ -1,6 +1,7 @@
 # Android APK release register
 APK 142 artifact downloaded and verified: HTTP 200, 100,751,512 bytes; SHA-256 `06720524ac420f12f30356990201f65e057cd2e77b79f8cb5af4bee759a09cd9`. Python ZIP CRC verification passed for all 1,362 entries. Internal preview only; not installed on a device or submitted to a store in this task.
 APK 144 artifact downloaded and verified: HTTP 200, 100,754,876 bytes; SHA-256 `90f7ff0cb9f0f2baaa4d03bd7ae1cc0b93864f531981c6776b8bbc38e4dae4c7`. Python ZIP CRC verification passed for all 1,362 entries. Internal preview only; not installed on a physical device or submitted to a store in this task.
+APK 145 artifact downloaded and verified: HTTP 200, 100,755,072 bytes; SHA-256 `d5dc1a3c4602bea3c717b8d300b6a6b3adb92265a52265eb89f61e0a26d1a074`. Python ZIP CRC verification passed for all 1,362 entries. Internal preview only; not installed on a physical device or submitted to a store in this task.
 APK 141 artifact downloaded and verified: HTTP 200, 100,737,424 bytes; SHA-256 `a6e3a8f91ffa54431b77dba8c76354ac31bdb35fd757208d1e3922668cc42e33`. Python ZIP CRC verification passed for all 1,362 entries. Internal preview only; not installed on a device or submitted to a store in this task.
 APK 140 artifact downloaded and verified: HTTP 200, 100,734,512 bytes; SHA-256 `20f45cc3ba4c9f7bec3a0799ab8005f51e35b51d206946898866780d75af1002`. Python ZIP CRC verification passed for all 1,362 entries. Internal preview only; not installed on a device or submitted to a store in this task.
 
@@ -47,6 +48,7 @@ APK 140 artifact downloaded and verified: HTTP 200, 100,734,512 bytes; SHA-256 `
         | 142 | Finished; plan guest invites, venue sharing and conversation hiding | `panda-build-142` · `1e1d04fe14a1703b30e6c15dde4de99dc8b7710e` | Fri 4 Dec 2026, 16:50:07 | `61069cdb-d985-4b92-a344-db06f34da013` · 16:50:24–17:11:25 Fri 4 Dec | [Panda Native APK 142](https://expo.dev/artifacts/eas/4oP0k-yUjOALqAiIFuvZwTeOa_SQEcUZXpk4rQ5iRxM.apk) |
     | 143 | Superseded by APK 144; photo/card fixes only | `panda-build-143` · `8508717222a025e647a703f5c9103ecd6dac27e0` | Fri 4 Dec 2026, 17:39:12 | `8a1432f7-d022-4410-a01a-4d4822232660` · 17:39:59–18:01:38 Fri 4 Dec | [Superseded Panda Native APK 143](https://expo.dev/artifacts/eas/YbLF3m73wCeRtuPeLVAMpVZS_aygScRiadXz8E5a2WE.apk) |
     | 144 | Finished; friend request acceptance/removal and photo/card fixes | `panda-build-144` · `d4827a525f40af072e724b5bdc751ba66b26c0cd` | Fri 4 Dec 2026, 18:09:33 | `c8365037-ecfa-4290-a57d-46f8b3b68fad` · 18:10:04–18:30:59 Fri 4 Dec | [Panda Native APK 144](https://expo.dev/artifacts/eas/1KhhuXeMzz6FaAwZsJ_8rvzghhe9DFFdhVXKGfvdjA4.apk) |
+    | 145 | Finished; fixed conversation swipe deletion in Android modal | `panda-build-145` · `8f39ce2222a402b37dd3f0f88d2d531974879a2a` | Fri 4 Dec 2026, 18:58:18 | `da6911d7-6881-4659-a299-dd13bebab03b` · 18:58:24–19:19:47 Fri 4 Dec | [Panda Native APK 145](https://expo.dev/artifacts/eas/WlxenYw6cyNV1DZ0wVs_VketlPlOuDM7_1yuiEbuFGI.apk) |
 
     APK 114 was downloaded and verified: HTTP 200, 100,604,948 bytes. SHA-256: `6ef2695dae19d2e6c86d7cd1c440b7164368ddae9b854725c513624ede1b223c`.
 
