@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import React, { useMemo, useState } from 'react';
+import { Swipeable } from 'react-native-gesture-handler';
 import {
   ActivityIndicator,
   FlatList,
@@ -18,6 +19,7 @@ import {
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ProfileAvatar } from '@/components/ProfileAvatar';
+import type { Venue } from '@/data/venues';
 import { useColors } from '@/hooks/useColors';
 import type { PandaFriend, PandaMessage, PandaTable, PandaThread } from '@/utils/panda-me-firestore';
 
@@ -36,8 +38,10 @@ type PandaMessagesSheetProps = {
   senderProfiles: Array<Pick<PandaFriend, 'uid' | 'name' | 'avatar'>>;
   activeThread: PandaThread | null;
   threads: PandaThread[];
+  hiddenThreads: Record<string, number>;
   messages: PandaMessage[];
   tables: PandaTable[];
+  shareableVenues: Venue[];
   guestStatuses: Record<string, string>;
   selectionMode: boolean;
   selectedMessageIds: string[];
@@ -46,11 +50,13 @@ type PandaMessagesSheetProps = {
   onClose: () => void;
   onBackToInbox: () => void;
   onOpenThread: (thread: PandaThread) => void;
+  onHideThread: (thread: PandaThread) => void;
   onSetSelectionMode: (selected: boolean) => void;
   onToggleMessageSelection: (messageId: string) => void;
   onDeleteSelected: () => void;
   onChangeMessage: (value: string) => void;
   onSendMessage: () => void;
+  onShareVenue: (venue: Venue) => void;
   onOpenVenue: (venue: NonNullable<PandaMessage['venue']>) => void;
   onReact: (messageId: string, emoji: string) => void;
   onRespondToInvite: (bookingId: string, status: 'going' | 'declined') => void;
@@ -108,8 +114,10 @@ export function PandaMessagesSheet({
   senderProfiles,
   activeThread,
   threads,
+  hiddenThreads,
   messages,
   tables,
+  shareableVenues,
   guestStatuses,
   selectionMode,
   selectedMessageIds,
@@ -118,11 +126,13 @@ export function PandaMessagesSheet({
   onClose,
   onBackToInbox,
   onOpenThread,
+  onHideThread,
   onSetSelectionMode,
   onToggleMessageSelection,
   onDeleteSelected,
   onChangeMessage,
   onSendMessage,
+  onShareVenue,
   onOpenVenue,
   onReact,
   onRespondToInvite,
@@ -147,8 +157,24 @@ export function PandaMessagesSheet({
   const [reactionPickerMessageId, setReactionPickerMessageId] = useState<string | null>(null);
   const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
   const [activeEmojiCategory, setActiveEmojiCategory] = useState(0);
+  const [venuePickerOpen, setVenuePickerOpen] = useState(false);
+  const [venueFilter, setVenueFilter] = useState('');
   const currentPlan = selectedPlanId ? tables.find((table) => table.id === selectedPlanId) : null;
   const visibleMessages = messages.filter((message) => !message.deletedForUids?.includes(accountUid || ''));
+  const visibleThreads = useMemo(
+    () => threads.filter((thread) => {
+      const hiddenAt = hiddenThreads[thread.id];
+      if (hiddenAt === undefined) return true;
+      const updatedAt = toDate(thread.updatedAt)?.getTime() ?? 0;
+      return updatedAt > hiddenAt;
+    }),
+    [hiddenThreads, threads],
+  );
+  const filteredShareableVenues = useMemo(() => {
+    const needle = venueFilter.trim().toLocaleLowerCase();
+    return shareableVenues.filter((venue) => !needle
+      || `${venue.name} ${venue.category} ${venue.neighborhood}`.toLocaleLowerCase().includes(needle));
+  }, [shareableVenues, venueFilter]);
   const threadName = activeThread?.title ||
     activeThread?.participantProfiles?.filter((person) => person.uid !== accountUid)
       .map((person) => person.name).join(', ') ||
@@ -159,6 +185,7 @@ export function PandaMessagesSheet({
     setQuickReactionMessageId(null);
     setReactionPickerMessageId(null);
     setEmojiPickerOpen(false);
+    setVenuePickerOpen(false);
     onClose();
   };
 
@@ -167,6 +194,7 @@ export function PandaMessagesSheet({
     setQuickReactionMessageId(null);
     setReactionPickerMessageId(null);
     setEmojiPickerOpen(false);
+    setVenuePickerOpen(false);
     onOpenThread(thread);
   };
 
@@ -183,7 +211,10 @@ export function PandaMessagesSheet({
       visible={visible}
       transparent
       animationType="slide"
-      onRequestClose={close}
+      onRequestClose={() => {
+        if (venuePickerOpen) setVenuePickerOpen(false);
+        else close();
+      }}
       statusBarTranslucent
     >
       <View style={[styles.scrim, { paddingTop: Math.max(insets.top, 8) }]}>
@@ -715,6 +746,21 @@ export function PandaMessagesSheet({
                 <View style={[styles.composer, { paddingBottom: Math.max(insets.bottom, 8) }]}>
                   <Pressable
                     accessibilityRole="button"
+                    accessibilityLabel="Share a venue"
+                    disabled={sendingMessage}
+                    onPress={() => {
+                      Keyboard.dismiss();
+                      setEmojiPickerOpen(false);
+                      setVenueFilter('');
+                      setVenuePickerOpen(true);
+                    }}
+                    style={[styles.shareVenueToggle, sendingMessage && styles.disabled]}
+                    testID="messages-share-venue"
+                  >
+                    <Ionicons name="restaurant-outline" size={19} color={colors.green800} />
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
                     accessibilityLabel={emojiPickerOpen || reactionPickerMessageId
                       ? 'Close emoji picker'
                       : 'Open emoji picker'}
@@ -809,7 +855,7 @@ export function PandaMessagesSheet({
                     ]}>
                       Friends
                     </Text>
-                    {threads.some((thread) => thread.unreadBy?.includes(accountUid || '')) ? (
+                    {visibleThreads.some((thread) => thread.unreadBy?.includes(accountUid || '')) ? (
                       <View style={styles.inboxUnreadDot} />
                     ) : null}
                   </Pressable>
@@ -833,7 +879,7 @@ export function PandaMessagesSheet({
                 </View>
                 {activeInboxTab === 'friends' ? (
                   <FlatList
-                  data={threads}
+                  data={visibleThreads}
                   keyExtractor={(thread) => thread.id}
                   style={styles.inboxList}
                   keyboardShouldPersistTaps="handled"
@@ -856,54 +902,72 @@ export function PandaMessagesSheet({
                           : 'Start a conversation');
                     const unread = Boolean(accountUid && thread.unreadBy?.includes(accountUid));
                     return (
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={`Open conversation with ${title}`}
-                        onPress={() => openThread(thread)}
-                        style={styles.threadRow}
-                        testID={`thread-${thread.id}`}
+                      <Swipeable
+                        friction={2}
+                        overshootRight={false}
+                        renderRightActions={() => (
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={`Delete conversation with ${title} for me`}
+                            onPress={() => onHideThread(thread)}
+                            style={styles.swipeDelete}
+                            testID={`thread-delete-${thread.id}`}
+                          >
+                            <Ionicons name="trash-outline" size={17} color={colors.ivory} />
+                            <Text style={styles.swipeDeleteText}>Delete</Text>
+                            <Text style={styles.swipeDeleteHint}>for me</Text>
+                          </Pressable>
+                        )}
                       >
-                        <View style={styles.threadAvatarWrap}>
-                          {thread.title && otherPeople.length > 1 ? (
-                            <View style={styles.groupAvatarStack}>
-                              {otherPeople.slice(0, 2).map((person, index) => (
-                                <View
-                                  key={person.uid}
-                                  style={[
-                                    styles.groupAvatarItem,
-                                    index === 0 ? styles.groupAvatarFirst : styles.groupAvatarSecond,
-                                  ]}
-                                >
-                                  <ProfileAvatar
-                                    size={31}
-                                    name={person.name}
-                                    imageUri={person.avatar}
-                                  />
-                                </View>
-                              ))}
-                            </View>
-                          ) : (
-                            <ProfileAvatar
-                              size={48}
-                              name={title}
-                              imageUri={other?.avatar}
-                            />
-                          )}
-                          {unread ? <View style={styles.threadUnreadDot} /> : null}
-                        </View>
-                        <View style={styles.threadCopy}>
-                          <View style={styles.threadTitleRow}>
-                            <Text style={[styles.threadName, unread && styles.threadNameUnread]} numberOfLines={1}>
-                              {title}
-                            </Text>
-                            <Text style={styles.threadTime}>{relativeTime(thread.updatedAt)}</Text>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`Open conversation with ${title}`}
+                          onPress={() => openThread(thread)}
+                          style={styles.threadRow}
+                          testID={`thread-${thread.id}`}
+                        >
+                          <View style={styles.threadAvatarWrap}>
+                            {thread.title && otherPeople.length > 1 ? (
+                              <View style={styles.groupAvatarStack}>
+                                {otherPeople.slice(0, 2).map((person, index) => (
+                                  <View
+                                    key={person.uid}
+                                    style={[
+                                      styles.groupAvatarItem,
+                                      index === 0 ? styles.groupAvatarFirst : styles.groupAvatarSecond,
+                                    ]}
+                                  >
+                                    <ProfileAvatar
+                                      size={31}
+                                      name={person.name}
+                                      imageUri={person.avatar}
+                                    />
+                                  </View>
+                                ))}
+                              </View>
+                            ) : (
+                              <ProfileAvatar
+                                size={48}
+                                name={title}
+                                imageUri={other?.avatar}
+                              />
+                            )}
+                            {unread ? <View style={styles.threadUnreadDot} /> : null}
                           </View>
-                          <Text style={[styles.threadPreview, unread && styles.threadPreviewUnread]} numberOfLines={1}>
-                            {preview}
-                          </Text>
-                        </View>
-                        <Ionicons name="chevron-forward" size={16} color={colors.mutedForeground} />
-                      </Pressable>
+                          <View style={styles.threadCopy}>
+                            <View style={styles.threadTitleRow}>
+                              <Text style={[styles.threadName, unread && styles.threadNameUnread]} numberOfLines={1}>
+                                {title}
+                              </Text>
+                              <Text style={styles.threadTime}>{relativeTime(thread.updatedAt)}</Text>
+                            </View>
+                            <Text style={[styles.threadPreview, unread && styles.threadPreviewUnread]} numberOfLines={1}>
+                              {preview}
+                            </Text>
+                          </View>
+                          <Ionicons name="chevron-forward" size={16} color={colors.mutedForeground} />
+                        </Pressable>
+                      </Swipeable>
                     );
                   }}
                   ListEmptyComponent={
@@ -934,6 +998,100 @@ export function PandaMessagesSheet({
             )}
           </View>
         </KeyboardAvoidingView>
+        {venuePickerOpen ? (
+          <View style={styles.shareOverlay}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Close venue sharing"
+              onPress={() => setVenuePickerOpen(false)}
+              style={styles.shareBackdrop}
+            />
+            <View style={[styles.shareSheet, { paddingBottom: Math.max(insets.bottom, 18) }]}>
+              <View style={styles.handle} />
+              <View style={styles.shareHeader}>
+                <View style={styles.titleCopy}>
+                  <Text style={styles.eyebrow}>PANDA MESSAGES</Text>
+                  <Text style={styles.shareTitle}>Share a place</Text>
+                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Close venue sharing"
+                  onPress={() => setVenuePickerOpen(false)}
+                  style={styles.closeButton}
+                  testID="messages-share-close"
+                >
+                  <Ionicons name="close" size={20} color={colors.green900} />
+                </Pressable>
+              </View>
+              <Text style={styles.shareSubtitle}>Choose a saved venue to send in this chat.</Text>
+              <View style={styles.shareSearchBox}>
+                <Ionicons name="search-outline" size={17} color={colors.green800} />
+                <TextInput
+                  accessibilityLabel="Search saved venues to share"
+                  onChangeText={setVenueFilter}
+                  placeholder="Search your saved places"
+                  placeholderTextColor={colors.mutedForeground}
+                  style={styles.shareSearchInput}
+                  value={venueFilter}
+                  testID="messages-share-search"
+                />
+              </View>
+              {shareableVenues.length ? filteredShareableVenues.length ? (
+                <FlatList
+                  data={filteredShareableVenues}
+                  keyExtractor={(venue) => venue.id}
+                  keyboardShouldPersistTaps="handled"
+                  style={styles.shareList}
+                  renderItem={({ item: venue }) => (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Send ${venue.name} to this conversation`}
+                      onPress={() => {
+                        setVenuePickerOpen(false);
+                        onShareVenue(venue);
+                      }}
+                      style={styles.shareVenueRow}
+                      testID={`messages-share-venue-${venue.id}`}
+                    >
+                      {venue.photoUris?.[0]?.uri ? (
+                        <Image
+                          source={{ uri: venue.photoUris[0].uri }}
+                          cachePolicy="memory"
+                          contentFit="cover"
+                          style={styles.shareVenuePhoto}
+                        />
+                      ) : (
+                        <View style={[styles.shareVenuePhoto, styles.shareVenuePhotoFallback]}>
+                          <Ionicons name="restaurant-outline" size={20} color={colors.green800} />
+                        </View>
+                      )}
+                      <View style={styles.shareVenueCopy}>
+                        <Text style={styles.shareVenueName} numberOfLines={1}>{venue.name}</Text>
+                        <Text style={styles.shareVenueMeta} numberOfLines={1}>
+                          {[venue.category, venue.neighborhood].filter(Boolean).join(' · ')}
+                        </Text>
+                      </View>
+                      <Ionicons name="arrow-up-circle-outline" size={22} color={colors.green800} />
+                    </Pressable>
+                  )}
+                  ListEmptyComponent={
+                    <Text style={styles.shareEmpty}>
+                      No saved venues match that search.
+                    </Text>
+                  }
+                />
+              ) : (
+                <Text style={styles.shareEmpty}>No saved venues match that search.</Text>
+              ) : (
+                <View style={styles.shareEmptyState}>
+                  <Ionicons name="bookmark-outline" size={25} color={colors.green800} />
+                  <Text style={styles.emptyTitle}>No saved places yet</Text>
+                  <Text style={styles.emptyBody}>Save a venue in Panda Me, then share it here.</Text>
+                </View>
+              )}
+            </View>
+          </View>
+        ) : null}
       </View>
     </Modal>
   );
@@ -1027,6 +1185,7 @@ function createStyles(c: ReturnType<typeof useColors>) {
     inboxList: { flex: 1 },
     threadRow: {
       alignItems: 'center',
+      backgroundColor: c.card,
       borderBottomColor: c.border,
       borderBottomWidth: StyleSheet.hairlineWidth,
       flexDirection: 'row',
@@ -1034,6 +1193,16 @@ function createStyles(c: ReturnType<typeof useColors>) {
       minHeight: 76,
       paddingVertical: 11,
     },
+    swipeDelete: {
+      alignItems: 'center',
+      backgroundColor: c.destructive,
+      justifyContent: 'center',
+      marginBottom: StyleSheet.hairlineWidth,
+      minHeight: 76,
+      width: 88,
+    },
+    swipeDeleteText: { color: c.ivory, fontFamily: 'Inter_700Bold', fontSize: 10, marginTop: 3 },
+    swipeDeleteHint: { color: c.ivory, fontFamily: 'Inter_400Regular', fontSize: 8, marginTop: 1, opacity: 0.9 },
     threadAvatarWrap: { height: 50, width: 50 },
     groupAvatarStack: { height: 50, position: 'relative', width: 50 },
     groupAvatarItem: { position: 'absolute' },
@@ -1214,6 +1383,56 @@ function createStyles(c: ReturnType<typeof useColors>) {
       paddingVertical: 8,
     },
     sharedPlanActionText: { color: c.ivory, fontFamily: 'Inter_700Bold', fontSize: 10 },
+    shareOverlay: {
+      ...StyleSheet.absoluteFillObject,
+      justifyContent: 'flex-end',
+      zIndex: 5,
+    },
+    shareBackdrop: {
+      ...StyleSheet.absoluteFillObject,
+      backgroundColor: c.overlay,
+    },
+    shareSheet: {
+      backgroundColor: c.card,
+      borderTopLeftRadius: 26,
+      borderTopRightRadius: 26,
+      maxHeight: '82%',
+      minHeight: 300,
+      paddingHorizontal: 20,
+      paddingTop: 10,
+    },
+    shareHeader: { alignItems: 'center', flexDirection: 'row', gap: 12, justifyContent: 'space-between' },
+    shareTitle: { color: c.foreground, fontFamily: 'Georgia', fontSize: 22, marginTop: 5 },
+    shareSubtitle: { color: c.mutedForeground, fontFamily: 'Inter_400Regular', fontSize: 11, lineHeight: 16, marginBottom: 12, marginTop: 6 },
+    shareSearchBox: {
+      alignItems: 'center',
+      backgroundColor: c.secondary,
+      borderColor: c.border,
+      borderRadius: 13,
+      borderWidth: 1,
+      flexDirection: 'row',
+      gap: 8,
+      height: 42,
+      paddingHorizontal: 11,
+    },
+    shareSearchInput: { color: c.foreground, flex: 1, fontFamily: 'Inter_400Regular', fontSize: 12, minWidth: 0 },
+    shareList: { flex: 1, marginTop: 8 },
+    shareVenueRow: {
+      alignItems: 'center',
+      borderBottomColor: c.border,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      flexDirection: 'row',
+      gap: 11,
+      minHeight: 72,
+      paddingVertical: 9,
+    },
+    shareVenuePhoto: { backgroundColor: c.secondary, borderRadius: 12, height: 52, width: 58 },
+    shareVenuePhotoFallback: { alignItems: 'center', justifyContent: 'center' },
+    shareVenueCopy: { flex: 1, minWidth: 0 },
+    shareVenueName: { color: c.foreground, fontFamily: 'Inter_600SemiBold', fontSize: 12 },
+    shareVenueMeta: { color: c.mutedForeground, fontFamily: 'Inter_400Regular', fontSize: 10, marginTop: 4 },
+    shareEmptyState: { alignItems: 'center', flex: 1, gap: 7, justifyContent: 'center', paddingHorizontal: 20 },
+    shareEmpty: { color: c.mutedForeground, fontFamily: 'Inter_400Regular', fontSize: 11, paddingVertical: 25, textAlign: 'center' },
     emojiPicker: {
       backgroundColor: c.secondary,
       borderColor: c.border,
@@ -1239,6 +1458,14 @@ function createStyles(c: ReturnType<typeof useColors>) {
     emojiCell: { alignItems: 'center', height: 36, justifyContent: 'center', width: '16.4%' },
     emojiCharacter: { fontSize: 21 },
     emojiToggle: {
+      alignItems: 'center',
+      backgroundColor: c.secondary,
+      borderRadius: 14,
+      height: 42,
+      justifyContent: 'center',
+      width: 42,
+    },
+    shareVenueToggle: {
       alignItems: 'center',
       backgroundColor: c.secondary,
       borderRadius: 14,
