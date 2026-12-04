@@ -58,6 +58,13 @@ test('current-location Planner search includes the device coordinates', () => {
   assert.equal(url.searchParams.get('stage'), 'near');
 });
 
+test('typed areas retain matching Discovery venues as a live-search fallback', () => {
+  assert.match(plannerSource, /plannerDiscoveryVenueMatchesArea\(venue, locationQuery\)/);
+  assert.match(plannerSource, /mergePlannerVenueSources\(areaDiscoveryVenues, remoteCandidates\)/);
+  assert.match(plannerSource, /Showing \$\{locationQuery \? 'matching Discovery' : 'nearby'\} venues; live search unavailable/);
+  assert.doesNotMatch(plannerSource, /locationQuery \? \[\] : liveVenues/);
+});
+
 test('Planner results render independently of asynchronous route checks', () => {
   assert.match(plannerSource, /const displayPlanSlots = planSlots/);
   assert.match(plannerSource, /Promise\.all\(routeLegs\.map\(async \(leg\)/);

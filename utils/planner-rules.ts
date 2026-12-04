@@ -89,6 +89,22 @@ export function plannerVenueMatchesArea(venue: Venue, requestedArea: string) {
   return terms.some((term) => matchesAreaTerm(normalizedText, term));
 }
 
+/** Discovery is a local fallback for typed areas, so unknown areas must match the venue text. */
+export function plannerDiscoveryVenueMatchesArea(venue: Venue, requestedArea: string) {
+  const area = plannerLocationQuery(requestedArea);
+  if (!area) return true;
+  const normalizedText = [
+    venue.name,
+    venue.neighborhood,
+    venue.fullAddress,
+  ].filter(Boolean).join(' ').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const knownArea = Object.keys(PLANNER_AREA_TERMS).find((name) => matchesAreaTerm(area, name));
+  if (knownArea) {
+    return PLANNER_AREA_TERMS[knownArea].some((term) => matchesAreaTerm(normalizedText, term));
+  }
+  return area.split(' ').filter(Boolean).every((term) => matchesAreaTerm(normalizedText, term));
+}
+
 const categoryText = (venue: Venue) =>
   `${venue.category} ${venue.type} ${venue.feature} ${venue.name}`.toLowerCase();
 
