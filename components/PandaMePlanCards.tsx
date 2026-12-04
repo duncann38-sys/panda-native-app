@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -13,6 +13,7 @@ import {
   View,
 } from 'react-native';
 import { ProfileAvatar } from '@/components/ProfileAvatar';
+import { PANDA_RUNTIME_API } from '@/constants/services';
 import { useColors } from '@/hooks/useColors';
 import {
   subscribePandaBookingGuests,
@@ -27,6 +28,7 @@ type PandaMePlanCardsProps = {
   accountUid?: string;
   profile: PandaMeProfile | null;
   friends: PandaFriend[];
+  venuePhotosByPlaceId: Record<string, { uri: string; attribution: string }>;
   guestStatuses: Record<string, string>;
   home: { formattedAddress: string; lat?: number; lng?: number } | null;
   onOpenVenue: (table: PandaTable) => void;
@@ -137,6 +139,7 @@ export function PandaMePlanCards({
   accountUid,
   profile,
   friends,
+  venuePhotosByPlaceId,
   guestStatuses,
   home,
   onOpenVenue,
@@ -153,6 +156,66 @@ export function PandaMePlanCards({
   const [guests, setGuests] = useState<PandaGuest[]>([]);
   const [loadingGuests, setLoadingGuests] = useState(false);
   const [guestError, setGuestError] = useState('');
+  const [resolvedPlanPhotos, setResolvedPlanPhotos] = useState<
+    Record<string, { uri: string; attribution: string }>
+  >({});
+  const requestedPlanPhoto = useRef(false);
+
+  useEffect(() => {
+    if (requestedPlanPhoto.current) return;
+    const missingPhotoTable = tables.find((table) =>
+      Boolean(
+        table.venuePlaceId
+        && !table.venuePhoto
+        && !venuePhotosByPlaceId[table.venuePlaceId],
+      ),
+    );
+    if (!missingPhotoTable?.venuePlaceId) return;
+
+    requestedPlanPhoto.current = true;
+    const controller = new AbortController();
+    const apiBase = PANDA_RUNTIME_API.replace(/\/+$/, '');
+    const timeout = setTimeout(() => controller.abort(), 15_000);
+    fetch(
+      `${apiBase}/api/partner/venues/${encodeURIComponent(missingPhotoTable.venuePlaceId)}/photos`,
+      { signal: controller.signal },
+    )
+      .then(async (response) => {
+        if (!response.ok) return null;
+        return await response.json() as { photos?: Array<{ path?: unknown; attribution?: unknown }> };
+      })
+      .then((payload) => {
+        const photo = payload?.photos?.find(
+          (item) => typeof item.path === 'string' && item.path.startsWith('/'),
+        );
+        if (!photo || typeof photo.path !== 'string') return;
+        const photoAttribution = Array.isArray(photo.attribution)
+          ? photo.attribution
+            .map((item) => item && typeof item === 'object' && 'displayName' in item
+              && typeof item.displayName === 'string'
+              ? item.displayName.trim()
+              : '')
+            .filter(Boolean)
+            .join(', ')
+          : typeof photo.attribution === 'string'
+            ? photo.attribution.trim()
+            : '';
+        setResolvedPlanPhotos((current) => ({
+          ...current,
+          [missingPhotoTable.id]: {
+            uri: `${apiBase}${photo.path}`,
+            attribution: photoAttribution || missingPhotoTable.venueName,
+          },
+        }));
+      })
+      .catch(() => undefined)
+      .finally(() => clearTimeout(timeout));
+
+    return () => {
+      clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [tables, venuePhotosByPlaceId]);
 
   useEffect(() => {
     if (!selectedTable) {
@@ -195,6 +258,19 @@ export function PandaMePlanCards({
         const avatarGuests = guestPreview(table, profile, friends);
         const remaining = Math.max(0, table.guestUids.length - avatarGuests.length);
         const status = statusLabel(table, accountUid, guestStatuses);
+        const savedPhoto = table.venuePlaceId ? venuePhotosByPlaceId[table.venuePlaceId] : undefined;
+        const resolvedPhoto = resolvedPlanPhotos[table.id];
+        const venuePhoto = table.venuePhoto || savedPhoto?.uri || resolvedPhoto?.uri;
+        const venuePhotoAttribution = table.venuePhotoAttribution
+          || savedPhoto?.attribution
+          || resolvedPhoto?.attribution;
+        const companionNames = avatarGuests
+          .filter((guest) => guest.uid !== accountUid)
+          .map((guest) => guest.name);
+        const otherGuestCount = Math.max(0, table.guestUids.length - 1 - companionNames.length);
+        const companionLabel = table.guestUids.length > 1
+          ? `With ${companionNames.slice(0, 2).join(', ') || `${table.guestUids.length - 1} invited`}${otherGuestCount ? ` +${otherGuestCount}` : ''}`
+          : 'Just you';
         return (
           <View key={table.id} style={styles.card}>
             <Pressable
@@ -204,9 +280,9 @@ export function PandaMePlanCards({
               style={styles.hero}
               testID={`plan-card-${table.id}`}
             >
-              {table.venuePhoto ? (
+              {venuePhoto ? (
                 <Image
-                  source={{ uri: table.venuePhoto }}
+                  source={{ uri: venuePhoto }}
                   cachePolicy="memory"
                   contentFit="cover"
                   transition={160}
@@ -232,9 +308,9 @@ export function PandaMePlanCards({
                 <Text style={styles.heroMeta} numberOfLines={1}>
                   {[table.neighborhood, dateLabel(table.dateTime)].filter(Boolean).join(' · ')}
                 </Text>
-                {table.venuePhotoAttribution ? (
+                {venuePhotoAttribution ? (
                   <Text style={styles.heroAttribution} numberOfLines={1}>
-                    Photo: {table.venuePhotoAttribution}
+                    Photo: {venuePhotoAttribution}
                   </Text>
                 ) : null}
               </View>
@@ -254,9 +330,7 @@ export function PandaMePlanCards({
                 styles={styles}
               />
               <Text style={styles.guestSummaryText} numberOfLines={1}>
-                {table.guestUids.length > 1
-                  ? `${table.guestUids.length - 1} invited`
-                  : 'Just you'}
+                {companionLabel}
                 {' · '}
                 {isHost ? 'Hosted by you' : 'Your plan'}
               </Text>
