@@ -107,6 +107,20 @@ test('editing a plan adds new guests, sends an invite, and reports push delivery
   assert.match(pandaMeData, /api\/panda-message-notifications/);
 });
 
+test('friend requests can be accepted without a composite index and friends can be removed', () => {
+  const incomingRequests = pandaMeData
+    .split('export function subscribeIncomingPandaRequests')[1]
+    ?.split('export async function respondToPandaRequest')[0] || '';
+  assert.doesNotMatch(incomingRequests, /orderBy/);
+  assert.match(incomingRequests, /items\.sort/);
+  assert.match(pandaMeData, /export async function deletePandaFriend/);
+  assert.match(pandaMe, /friend-request-accept-/);
+  assert.match(pandaMe, /Friend added/);
+  assert.match(pandaMe, /remove-friend-/);
+  assert.match(pandaMe, /confirmRemoveFriend/);
+  assert.match(pandaMe, /Existing chats and plans will remain/);
+});
+
 test('Panda Messages shares saved venue cards and hides deleted conversations per account', () => {
   assert.match(messagesSheet, /accessibilityLabel="Share a venue"/);
   assert.match(messagesSheet, /messages-share-venue-/);
