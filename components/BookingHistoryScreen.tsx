@@ -24,34 +24,17 @@ function emailLabel(status: string) {
   return confirmationEmailLabel(status);
 }
 
-export function BookingHistoryScreen() {
+export function BookingHistorySection() {
   const colors = useColors();
-  const insets = useSafeAreaInsets();
   const router = useRouter();
   const { account, history } = useSandboxReservations({ loadCapabilities: false });
   // Only render records when signed in; query is keyed by account so switching never shows another account's data.
   const records: SandboxConfirmation[] = account && !history.isError ? (history.data ?? []) : [];
   const sorted = [...records].sort((a, b) => b.createdAt - a.createdAt);
-
-  const goBack = () => { if (router.canGoBack()) router.back(); else router.replace('/profile'); };
   const card = [styles.card, { backgroundColor: colors.card, borderColor: colors.border }];
 
   return (
-    <View style={[styles.screen, { backgroundColor: colors.secondary }]}>
-      <View style={[styles.header, { paddingTop: Math.max(12, insets.top + 6), backgroundColor: colors.ivory, borderBottomColor: colors.border }]}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back to Profile" onPress={goBack}
-          style={({ pressed }) => [styles.backBtn, { borderColor: colors.border, backgroundColor: colors.card }, pressed && styles.pressed]}>
-          <PandaIcon name="arrow-left" size={18} color={colors.green800} />
-          <Text style={[styles.backText, { color: colors.green800 }]}>Profile</Text>
-        </Pressable>
-        <View style={{ flex: 1 }}>
-          <Text style={[styles.eyebrow, { color: colors.green700 }]}>YOUR PANDA</Text>
-          <Text style={[styles.headerName, { color: colors.foreground }]}>My bookings</Text>
-        </View>
-        <PandaLogo size={32} />
-      </View>
-
-      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: Math.max(28, insets.bottom + 20) }]}>
+    <View style={styles.sectionContent}>
         <View style={[styles.banner, { backgroundColor: colors.honeySoft, borderColor: colors.goldLine }]}>
           <Text style={[styles.bannerText, { color: colors.honeyInk }]}>
             Only bookings confirmed inside Panda appear here. Tables booked on a restaurant or external booking website are not imported automatically, and tapping Reserve on a venue does not by itself make a booking.
@@ -136,6 +119,32 @@ export function BookingHistoryScreen() {
             })}
           </>
         )}
+    </View>
+  );
+}
+
+export function BookingHistoryScreen() {
+  const colors = useColors();
+  const insets = useSafeAreaInsets();
+  const router = useRouter();
+  const goBack = () => { if (router.canGoBack()) router.back(); else router.replace('/profile'); };
+
+  return (
+    <View style={[styles.screen, { backgroundColor: colors.secondary }]}>
+      <View style={[styles.header, { paddingTop: Math.max(12, insets.top + 6), backgroundColor: colors.ivory, borderBottomColor: colors.border }]}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back to Profile" onPress={goBack}
+          style={({ pressed }) => [styles.backBtn, { borderColor: colors.border, backgroundColor: colors.card }, pressed && styles.pressed]}>
+          <PandaIcon name="arrow-left" size={18} color={colors.green800} />
+          <Text style={[styles.backText, { color: colors.green800 }]}>Profile</Text>
+        </Pressable>
+        <View style={{ flex: 1 }}>
+          <Text style={[styles.eyebrow, { color: colors.green700 }]}>YOUR PANDA</Text>
+          <Text style={[styles.headerName, { color: colors.foreground }]}>My bookings</Text>
+        </View>
+        <PandaLogo size={32} />
+      </View>
+      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: Math.max(28, insets.bottom + 20) }]}>
+        <BookingHistorySection />
       </ScrollView>
     </View>
   );
@@ -150,6 +159,7 @@ const styles = {
     eyebrow: { fontFamily: 'Inter_700Bold', fontSize: 9, letterSpacing: 1.2 },
     headerName: { fontFamily: 'Inter_700Bold', fontSize: 14, marginTop: 2 },
     content: { gap: 14, padding: 16 },
+    sectionContent: { gap: 14 },
     banner: { borderRadius: 14, borderWidth: 1, paddingHorizontal: 14, paddingVertical: 10 },
     bannerText: { fontFamily: 'Inter_600SemiBold', fontSize: 12, lineHeight: 17 },
     card: { borderRadius: 20, borderWidth: 1, gap: 8, padding: 18 },
