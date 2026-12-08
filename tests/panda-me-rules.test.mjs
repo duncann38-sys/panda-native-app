@@ -227,7 +227,7 @@ test('Panda Me rules protect profile data and allow only accepted-friend feature
     const booking = doc(alice, 'bookings', 'plan-1');
     const plan = writeBatch(alice);
     plan.set(booking, {
-      hostUid: 'alice', venuePlaceId: null, venueName: 'Panda Bistro', venuePhoto: null,
+      hostUid: 'alice', occasionTitle: 'Birthday', venuePlaceId: null, venueName: 'Panda Bistro', venuePhoto: null,
       venuePhotoAttribution: null,
       neighborhood: 'Soho', venueAddress: '', venueLat: null, venueLng: null,
       dateTime: Timestamp.fromDate(new Date(Date.now() + 86_400_000)), partySize: 4,
@@ -323,6 +323,8 @@ test('Panda Me rules protect profile data and allow only accepted-friend feature
       status: 'going', respondedAt: serverTimestamp(),
     }));
     await assertFails(updateDoc(booking, { partySize: 3.5, updatedAt: serverTimestamp() }));
+    await assertSucceeds(updateDoc(booking, { occasionTitle: 'Anniversary', updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(booking, { occasionTitle: 'A'.repeat(81), updatedAt: serverTimestamp() }));
     await assertSucceeds(updateDoc(booking, { partySize: 3, updatedAt: serverTimestamp() }));
     await assertSucceeds(updateDoc(booking, { status: 'cancelled', updatedAt: serverTimestamp() }));
     await assertSucceeds(deleteDoc(doc(alice, 'users', 'alice', 'friends', 'bob')));
