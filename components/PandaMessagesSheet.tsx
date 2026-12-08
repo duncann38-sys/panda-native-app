@@ -67,6 +67,7 @@ type PandaMessagesSheetProps = {
   onSetSelectionMode: (selected: boolean) => void;
   onToggleMessageSelection: (messageId: string) => void;
   onDeleteSelected: () => void;
+  onClearConversation: () => void;
   onChangeMessage: (value: string) => void;
   onSendMessage: () => void;
   onShareVenue: (venue: Venue) => void;
@@ -150,6 +151,7 @@ export function PandaMessagesSheet({
   onSetSelectionMode,
   onToggleMessageSelection,
   onDeleteSelected,
+  onClearConversation,
   onChangeMessage,
   onSendMessage,
   onShareVenue,
@@ -505,6 +507,19 @@ export function PandaMessagesSheet({
                         {selectionMode ? 'Done' : 'Select'}
                       </Text>
                     </Pressable>
+                    {visibleMessages.length > 0 ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Clear conversation for me"
+                        accessibilityHint="Other participants keep their copies."
+                        onPress={onClearConversation}
+                        style={styles.clearChatButton}
+                        testID="messages-clear-conversation"
+                      >
+                        <Ionicons name="trash-outline" size={14} color={colors.green800} />
+                        <Text style={styles.clearChatText}>Clear</Text>
+                      </Pressable>
+                    ) : null}
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel="Close conversation"
@@ -1604,6 +1619,17 @@ function createStyles(c: ReturnType<typeof useColors>) {
     selectButtonActive: { backgroundColor: c.green800 },
     selectText: { color: c.green800, fontFamily: 'Inter_700Bold', fontSize: 11 },
     selectTextActive: { color: c.ivory },
+    clearChatButton: {
+      alignItems: 'center',
+      backgroundColor: c.honeySoft,
+      borderRadius: 14,
+      flexDirection: 'row',
+      gap: 4,
+      justifyContent: 'center',
+      minHeight: 38,
+      paddingHorizontal: 9,
+    },
+    clearChatText: { color: c.green800, fontFamily: 'Inter_700Bold', fontSize: 10 },
     closeButton: {
       alignItems: 'center',
       backgroundColor: c.secondary,
