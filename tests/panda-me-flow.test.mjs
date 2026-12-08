@@ -153,6 +153,8 @@ test('home address stays in Profile Settings while Panda Me keeps the Uber short
   assert.match(profile, /title="Home for Uber"/);
   assert.match(pandaMe, /onSetHome=\{goToHomeSettings\}/);
   assert.match(pandaMe, /profilePreferenceStore\.read\(account\?\.uid \?\? null\)/);
+  assert.match(pandaMe, /subscribePandaProfile\(\s*account\.uid/);
+  assert.doesNotMatch(pandaMe, /setHome\(data\.homeAddress\)/);
 });
 
 test('Panda Me shows confirmed bookings alongside plans and booking links return there', () => {
