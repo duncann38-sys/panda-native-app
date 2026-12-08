@@ -13,7 +13,7 @@ import { Badge, Icon, Label, NativeTabs } from 'expo-router/unstable-native-tabs
 import { SymbolView } from 'expo-symbols';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '@/context/auth';
-import { subscribePandaUnread } from '@/utils/panda-me-firestore';
+import { subscribePandaProfile, subscribePandaUnread } from '@/utils/panda-me-firestore';
 
 // IMPORTANT: iOS 26 uses NativeTabs for native tabs with liquid glass support.
 // NativeTabs intentionally does NOT use custom design tokens — liquid glass
@@ -62,10 +62,26 @@ function NativeTabLayout() {
 function ClassicTabLayout() {
   const { account } = useAuth();
   const [hasPandaUnread, setHasPandaUnread] = useState(false);
+  const [profileAvatar, setProfileAvatar] = useState<string | null>(null);
   useEffect(() => {
     if (!account) { setHasPandaUnread(false); return; }
     try { return subscribePandaUnread(account.uid, setHasPandaUnread, () => undefined); }
     catch { setHasPandaUnread(false); }
+  }, [account?.uid]);
+  useEffect(() => {
+    if (!account) {
+      setProfileAvatar(null);
+      return;
+    }
+    try {
+      return subscribePandaProfile(
+        account.uid,
+        (data) => setProfileAvatar(typeof data?.avatar === 'string' ? data.avatar : null),
+        () => setProfileAvatar(null),
+      );
+    } catch {
+      setProfileAvatar(null);
+    }
   }, [account?.uid]);
   const colors = useColors();
   const colorScheme = useColorScheme();
@@ -166,7 +182,7 @@ function ClassicTabLayout() {
             isIOS ? (
               <SymbolView name="person" tintColor={color} size={24} />
             ) : (
-              <ProfileTabIcon color={color} focused={focused} name={account?.name || 'Panda'} />
+              <ProfileTabIcon color={color} focused={focused} name={account?.name || 'Panda'} imageUri={profileAvatar} />
             ),
         }}
       />
@@ -214,8 +230,18 @@ function CreditCardTabIcon() {
   );
 }
 
-function ProfileTabIcon({ color, focused, name }: { color: string; focused: boolean; name: string }) {
-  return <ProfileAvatar size={31} active={focused} name={name} />;
+function ProfileTabIcon({
+  color,
+  focused,
+  name,
+  imageUri,
+}: {
+  color: string;
+  focused: boolean;
+  name: string;
+  imageUri?: string | null;
+}) {
+  return <ProfileAvatar size={31} active={focused} name={name} imageUri={imageUri} />;
 }
 
 const styles = StyleSheet.create({

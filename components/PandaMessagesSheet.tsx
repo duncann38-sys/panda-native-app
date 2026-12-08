@@ -20,15 +20,18 @@ import {
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ProfileAvatar } from '@/components/ProfileAvatar';
+import { PandaPlanReminderControl } from '@/components/PandaPlanReminderControl';
 import { PANDA_RUNTIME_API } from '@/constants/services';
 import type { Venue } from '@/data/venues';
 import { useColors } from '@/hooks/useColors';
-import type {
-  PandaFriend,
-  PandaMessage,
-  PandaSharedVenue,
-  PandaTable,
-  PandaThread,
+import {
+  subscribePandaBookingGuests,
+  type PandaFriend,
+  type PandaGuest,
+  type PandaMessage,
+  type PandaSharedVenue,
+  type PandaTable,
+  type PandaThread,
 } from '@/utils/panda-me-firestore';
 
 const QUICK_REACTIONS = ['❤️', '🔥', '🥂', '😂', '🙌'];
@@ -65,7 +68,9 @@ type PandaMessagesSheetProps = {
   onChangeMessage: (value: string) => void;
   onSendMessage: () => void;
   onShareVenue: (venue: Venue) => void;
+  onPlanTable: () => void;
   onOpenVenue: (venue: NonNullable<PandaMessage['venue']>) => void;
+  onOpenDirections: (table: PandaTable) => void;
   onReact: (messageId: string, emoji: string) => void;
   onRespondToInvite: (bookingId: string, status: 'going' | 'declined') => void;
   onOpenBookings: () => void;
@@ -145,7 +150,9 @@ export function PandaMessagesSheet({
   onChangeMessage,
   onSendMessage,
   onShareVenue,
+  onPlanTable,
   onOpenVenue,
+  onOpenDirections,
   onReact,
   onRespondToInvite,
   onOpenBookings,
@@ -171,6 +178,8 @@ export function PandaMessagesSheet({
   const [activeEmojiCategory, setActiveEmojiCategory] = useState(0);
   const [venuePickerOpen, setVenuePickerOpen] = useState(false);
   const [venueFilter, setVenueFilter] = useState('');
+  const [planGuests, setPlanGuests] = useState<PandaGuest[]>([]);
+  const [planGuestsReady, setPlanGuestsReady] = useState(false);
   const [visibleMessageIds, setVisibleMessageIds] = useState<Set<string>>(() => new Set());
   const messageViewabilityConfig = useRef({ itemVisiblePercentThreshold: 15 }).current;
   const onMessageViewableItemsChanged = useRef(({
@@ -186,6 +195,30 @@ export function PandaMessagesSheet({
     setVisibleMessageIds(nextVisibleIds);
   }).current;
   const currentPlan = selectedPlanId ? tables.find((table) => table.id === selectedPlanId) : null;
+  useEffect(() => {
+    if (!currentPlan) {
+      setPlanGuests([]);
+      setPlanGuestsReady(false);
+      return;
+    }
+    setPlanGuestsReady(false);
+    try {
+      return subscribePandaBookingGuests(
+        currentPlan.id,
+        (items) => {
+          setPlanGuests(items);
+          setPlanGuestsReady(true);
+        },
+        () => {
+          setPlanGuests([]);
+          setPlanGuestsReady(true);
+        },
+      );
+    } catch {
+      setPlanGuests([]);
+      setPlanGuestsReady(true);
+    }
+  }, [currentPlan?.id]);
   const visibleMessages = messages.filter((message) => !message.deletedForUids?.includes(accountUid || ''));
   const visibleThreads = useMemo(
     () => threads.filter((thread) => {
@@ -287,6 +320,11 @@ export function PandaMessagesSheet({
                   <Text style={styles.backLinkText}>Back to messages</Text>
                 </Pressable>
                 {currentPlan ? (
+                  <ScrollView
+                    style={styles.planDetailsScroll}
+                    contentContainerStyle={styles.planDetailsContent}
+                    showsVerticalScrollIndicator={false}
+                  >
                   <View style={styles.planPreview}>
                     {currentPlan.venuePhoto ? (
                       <Image
@@ -305,17 +343,53 @@ export function PandaMessagesSheet({
                       <Text style={styles.planEyebrow}>DINNER INVITATION</Text>
                       <Text style={styles.planName}>{currentPlan.venueName}</Text>
                       <Text style={styles.planDetails}>
-                        {[currentPlan.neighborhood, tableDate(currentPlan.dateTime)]
+                        {[tableDate(currentPlan.dateTime), currentPlan.neighborhood]
                           .filter(Boolean).join(' · ')}
                       </Text>
-                      <Text style={styles.planDetails}>
-                        {Math.max(0, currentPlan.guestUids.length - 1)} invited · {currentPlan.partySize} places
+                      <Text style={styles.planAddress}>
+                        {currentPlan.venueAddress || currentPlan.neighborhood || 'Address to be confirmed'}
                       </Text>
                       {currentPlan.venuePhotoAttribution ? (
                         <Text style={styles.planAttribution}>
                           Photo: {currentPlan.venuePhotoAttribution}
                         </Text>
                       ) : null}
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Open directions to ${currentPlan.venueName}`}
+                        onPress={() => onOpenDirections(currentPlan)}
+                        style={styles.planDirections}
+                        testID="messages-plan-directions"
+                      >
+                        <Ionicons name="navigate-outline" size={16} color={colors.green800} />
+                        <Text style={styles.planDirectionsText}>Directions</Text>
+                      </Pressable>
+                      <View style={styles.planGuestSection}>
+                        <View style={styles.planGuestHeadingRow}>
+                          <Text style={styles.planGuestHeading}>WHO’S GOING</Text>
+                          <Text style={styles.planGuestCount}>
+                            {planGuestsReady
+                              ? `${planGuests.filter((guest) => guest.status === 'going').length} going · ${planGuests.filter((guest) => guest.status === 'invited').length} invited`
+                              : 'Loading guest list'}
+                          </Text>
+                        </View>
+                        {currentPlan.guestUids.map((uid) => {
+                          const guest = planGuests.find((item) => item.uid === uid);
+                          const current = senderProfilesByUid.get(uid);
+                          const name = current?.name || guest?.name || (uid === accountUid ? 'You' : 'Panda guest');
+                          const status = guest?.status || (uid === currentPlan.hostUid ? 'going' : 'invited');
+                          return (
+                            <View key={uid} style={styles.planGuestRow}>
+                              <ProfileAvatar size={30} name={name} imageUri={current?.avatar ?? guest?.avatar} />
+                              <Text style={styles.planGuestName} numberOfLines={1}>{name}</Text>
+                              <Text style={styles.planGuestStatus}>
+                                {status === 'going' ? 'Going' : status === 'declined' ? 'Declined' : 'Invited'}
+                              </Text>
+                            </View>
+                          );
+                        })}
+                      </View>
+                      <PandaPlanReminderControl table={currentPlan} />
                       {currentPlan.hostUid !== accountUid
                         && currentPlan.status === 'upcoming'
                         && guestStatuses[currentPlan.id] === 'invited' ? (
@@ -358,6 +432,7 @@ export function PandaMessagesSheet({
                       </Pressable>
                     </View>
                   </View>
+                  </ScrollView>
                 ) : selectedPlanId ? (
                   <View style={styles.emptyState}>
                     <Ionicons name="calendar-outline" size={24} color={colors.green800} />
@@ -482,9 +557,10 @@ export function PandaMessagesSheet({
                   onViewableItemsChanged={onMessageViewableItemsChanged}
                   renderItem={({ item: message }) => {
                     const isMine = message.senderUid === accountUid;
-                    const sender = activeThread?.participantProfiles?.find(
-                      (person) => person.uid === message.senderUid,
-                    ) || senderProfilesByUid.get(message.senderUid);
+                    const sender = senderProfilesByUid.get(message.senderUid)
+                      || activeThread?.participantProfiles?.find(
+                        (person) => person.uid === message.senderUid,
+                      );
                     const senderName = sender?.name || (isMine ? 'You' : threadName);
                     const selected = selectedMessageIds.includes(message.id);
                     const attachedPlan = message.bookingId
@@ -615,6 +691,11 @@ export function PandaMessagesSheet({
                                       .filter(Boolean).join(' · ')
                                     : 'Open your Panda Me plans to view the invitation'}
                                 </Text>
+                                {attachedPlan?.venueAddress ? (
+                                  <Text style={styles.sharedPlanAddress} numberOfLines={2}>
+                                    {attachedPlan.venueAddress}
+                                  </Text>
+                                ) : null}
                                 {attachedPlan?.venuePhotoAttribution ? (
                                   <Text style={styles.sharedAttribution} numberOfLines={1}>
                                     Photo: {attachedPlan.venuePhotoAttribution}
@@ -746,6 +827,20 @@ export function PandaMessagesSheet({
                   </View>
                 ) : null}
                 <View style={[styles.composer, { paddingBottom: Math.max(insets.bottom, 8) }]}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Plan a table with this conversation"
+                    disabled={sendingMessage || selectionMode}
+                    onPress={() => {
+                      Keyboard.dismiss();
+                      setEmojiPickerOpen(false);
+                      onPlanTable();
+                    }}
+                    style={[styles.planTableToggle, (sendingMessage || selectionMode) && styles.disabled]}
+                    testID="messages-plan-table"
+                  >
+                    <Ionicons name="calendar-outline" size={19} color={colors.green800} />
+                  </Pressable>
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel="Share a venue"
@@ -888,12 +983,13 @@ export function PandaMessagesSheet({
                       keyboardShouldPersistTaps="handled"
                       keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
                       renderItem={({ item: thread }) => {
-                        const threadPeople = thread.participantProfiles?.length
-                          ? thread.participantProfiles
-                          : thread.participantUids.flatMap((uid) => {
-                            const person = senderProfilesByUid.get(uid);
-                            return person ? [person] : [];
-                          });
+                        const storedPeople = thread.participantProfiles || [];
+                        const threadPeople = thread.participantUids.flatMap((uid) => {
+                          const stored = storedPeople.find((person) => person.uid === uid);
+                          const current = senderProfilesByUid.get(uid);
+                          if (!stored && !current) return [];
+                          return [{ ...(stored || {}), ...(current || {}), uid }];
+                        });
                         const otherPeople = threadPeople.filter((person) => person.uid !== accountUid);
                         const other = otherPeople[0];
                         const title = thread.title || otherPeople.map((person) => person.name).join(', ') || 'Panda friend';
@@ -1209,12 +1305,29 @@ function SharedVenueMessageCard({
           </Text>
         </View>
         <Text style={styles.sharedName} numberOfLines={2}>{venue.name}</Text>
+        <View style={styles.sharedFacts}>
+          {venue.rating ? <Text style={styles.sharedFact}>★ {venue.rating}</Text> : null}
+          {venue.price ? <Text style={styles.sharedFact}>{venue.price}</Text> : null}
+          {typeof venue.openNow === 'boolean' ? (
+            <Text style={[styles.sharedFact, venue.openNow ? styles.sharedOpen : styles.sharedClosed]}>
+              {venue.openNow ? 'Open now' : 'Closed now'}
+            </Text>
+          ) : null}
+        </View>
         <View style={styles.sharedAddressRow}>
           <Ionicons name="location-outline" size={13} color={colors.green800} />
           <Text style={styles.sharedAddressText} numberOfLines={2}>
             {venue.fullAddress || venue.neighborhood || 'Address unavailable'}
           </Text>
         </View>
+        {venue.phone ? (
+          <Text style={styles.sharedContact} numberOfLines={1}>Phone · {venue.phone}</Text>
+        ) : null}
+        {venue.website ? (
+          <Text style={styles.sharedContact} numberOfLines={1}>
+            Website · {venue.website.replace(/^https?:\/\//i, '')}
+          </Text>
+        ) : null}
         {attribution ? (
           <Text style={styles.sharedAttribution} numberOfLines={1}>Photo: {attribution}</Text>
         ) : null}
@@ -1494,8 +1607,13 @@ function createStyles(c: ReturnType<typeof useColors>) {
     },
     sharedTypeText: { color: c.green900, fontFamily: 'Inter_700Bold', fontSize: 9 },
     sharedName: { color: c.foreground, fontFamily: 'Inter_700Bold', fontSize: 13, lineHeight: 18 },
+    sharedFacts: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 4 },
+    sharedFact: { backgroundColor: c.secondary, borderRadius: 999, color: c.green900, fontFamily: 'Inter_600SemiBold', fontSize: 9, overflow: 'hidden', paddingHorizontal: 8, paddingVertical: 4 },
+    sharedOpen: { backgroundColor: c.mint100, color: c.green800 },
+    sharedClosed: { backgroundColor: c.honeySoft, color: c.goldDeep },
     sharedAddressRow: { alignItems: 'flex-start', flexDirection: 'row', gap: 5, marginTop: 3 },
     sharedAddressText: { color: c.mutedForeground, flex: 1, fontFamily: 'Inter_400Regular', fontSize: 10, lineHeight: 14 },
+    sharedContact: { color: c.mutedForeground, fontFamily: 'Inter_400Regular', fontSize: 9, lineHeight: 14, marginTop: 3 },
     sharedAttribution: { color: c.mutedForeground, fontFamily: 'Inter_400Regular', fontSize: 8, marginTop: 2 },
     sharedAction: {
       alignItems: 'center',
@@ -1521,6 +1639,7 @@ function createStyles(c: ReturnType<typeof useColors>) {
     sharedPlanEyebrow: { color: c.goldDeep, fontFamily: 'Inter_700Bold', fontSize: 8, letterSpacing: 1.1 },
     sharedPlanName: { color: c.foreground, fontFamily: 'Inter_700Bold', fontSize: 12, marginTop: 4 },
     sharedPlanMeta: { color: c.mutedForeground, fontFamily: 'Inter_400Regular', fontSize: 9, lineHeight: 14, marginTop: 4 },
+    sharedPlanAddress: { color: c.green800, fontFamily: 'Inter_600SemiBold', fontSize: 9, lineHeight: 14, marginTop: 4 },
     sharedPlanAction: {
       alignItems: 'center',
       backgroundColor: c.green800,
@@ -1622,6 +1741,14 @@ function createStyles(c: ReturnType<typeof useColors>) {
       justifyContent: 'center',
       width: 42,
     },
+    planTableToggle: {
+      alignItems: 'center',
+      backgroundColor: c.honeySoft,
+      borderRadius: 14,
+      height: 42,
+      justifyContent: 'center',
+      width: 42,
+    },
     composer: { alignItems: 'center', flexDirection: 'row', gap: 9, paddingTop: 10 },
     composeInput: {
       backgroundColor: c.secondary,
@@ -1653,13 +1780,35 @@ function createStyles(c: ReturnType<typeof useColors>) {
       marginTop: 14,
       overflow: 'hidden',
     },
+    planDetailsScroll: { flex: 1, minHeight: 0 },
+    planDetailsContent: { paddingBottom: 20 },
     planPhoto: { height: 180, width: '100%' },
     planPhotoFallback: { alignItems: 'center', backgroundColor: c.mint100, justifyContent: 'center' },
     planPreviewBody: { padding: 16 },
     planEyebrow: { color: c.goldDeep, fontFamily: 'Inter_700Bold', fontSize: 9, letterSpacing: 1.2 },
     planName: { color: c.foreground, fontFamily: 'Georgia', fontSize: 24, marginTop: 7 },
     planDetails: { color: c.mutedForeground, fontFamily: 'Inter_400Regular', fontSize: 11, lineHeight: 17, marginTop: 7 },
+    planAddress: { color: c.green800, fontFamily: 'Inter_600SemiBold', fontSize: 11, lineHeight: 16, marginTop: 7 },
     planAttribution: { color: c.mutedForeground, fontFamily: 'Inter_400Regular', fontSize: 8, marginTop: 5 },
+    planDirections: {
+      alignItems: 'center',
+      alignSelf: 'flex-start',
+      backgroundColor: c.honeySoft,
+      borderRadius: 10,
+      flexDirection: 'row',
+      gap: 6,
+      marginTop: 12,
+      minHeight: 36,
+      paddingHorizontal: 11,
+    },
+    planDirectionsText: { color: c.green800, fontFamily: 'Inter_700Bold', fontSize: 10 },
+    planGuestSection: { borderTopColor: c.border, borderTopWidth: StyleSheet.hairlineWidth, gap: 8, marginTop: 14, paddingTop: 12 },
+    planGuestHeadingRow: { alignItems: 'center', flexDirection: 'row', gap: 8, justifyContent: 'space-between' },
+    planGuestHeading: { color: c.green800, fontFamily: 'Inter_700Bold', fontSize: 9, letterSpacing: 1.1 },
+    planGuestCount: { color: c.mutedForeground, fontFamily: 'Inter_600SemiBold', fontSize: 9 },
+    planGuestRow: { alignItems: 'center', flexDirection: 'row', gap: 8, minHeight: 36 },
+    planGuestName: { color: c.foreground, flex: 1, fontFamily: 'Inter_600SemiBold', fontSize: 10 },
+    planGuestStatus: { color: c.green800, fontFamily: 'Inter_600SemiBold', fontSize: 9 },
     planActions: { flexDirection: 'row', gap: 8, marginTop: 15 },
     planStatus: {
       color: c.green800,

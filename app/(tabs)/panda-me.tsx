@@ -23,7 +23,6 @@ import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { KeyboardAwareScrollViewCompat } from '@/components/KeyboardAwareScrollViewCompat';
 import { ProfileAvatar } from '@/components/ProfileAvatar';
-import { BookingHistorySection } from '@/components/BookingHistoryScreen';
 import { PandaMessagesSheet } from '@/components/PandaMessagesSheet';
 import { PandaMeVenueSearch } from '@/components/PandaMeVenueSearch';
 import { PandaMePlanCards } from '@/components/PandaMePlanCards';
@@ -54,6 +53,7 @@ import {
   sendPandaFriendRequest,
   sendPandaMessage,
   subscribeIncomingPandaRequests,
+  subscribeOutgoingPandaRequests,
   subscribePandaBookings,
   subscribePandaCirclePulse,
   subscribePandaFriends,
@@ -77,6 +77,7 @@ import {
 } from '@/utils/panda-me-firestore';
 import { parseProfilePreferences } from '@/utils/profile-preferences';
 import { profilePreferenceStore } from '@/utils/profile-preferences-store';
+import { syncPandaPlanReminder } from '@/utils/booking-reminder-device';
 
 function formatTableDate(value: unknown) {
   const date =
@@ -147,8 +148,7 @@ function toSharedPandaVenue(venue: Venue): PandaSharedVenue {
   return {
     placeId: venue.id,
     name: venue.name,
-    type: venue.type || venue.feature || venue.category,
-    category: venue.category,
+    category: venue.type || venue.feature || venue.category,
     neighborhood: venue.neighborhood,
     fullAddress: venue.fullAddress || venue.neighborhood,
     latitude: venue.latitude,
@@ -234,10 +234,10 @@ function invitationDeliveryCopy(names: string[], status: string) {
 
 export default function PandaMeScreen() {
   const router = useRouter();
-  const { messageThreadId, notificationMessageId, showBookings } = useLocalSearchParams<{
+  const { messageThreadId, notificationMessageId, focusPlanId } = useLocalSearchParams<{
     messageThreadId?: string | string[];
     notificationMessageId?: string | string[];
-    showBookings?: string | string[];
+    focusPlanId?: string | string[];
   }>();
   const insets = useSafeAreaInsets();
   const { height: windowHeight, width: windowWidth } = useWindowDimensions();
@@ -261,6 +261,7 @@ export default function PandaMeScreen() {
   } | null>(null);
   const [friends, setFriends] = useState<PandaFriend[]>([]);
   const [requests, setRequests] = useState<PandaFriendRequest[]>([]);
+  const [outgoingRequests, setOutgoingRequests] = useState<PandaFriendRequest[]>([]);
   const [respondingRequestId, setRespondingRequestId] = useState<string | null>(null);
   const [removingFriendUid, setRemovingFriendUid] = useState<string | null>(null);
   const [tables, setTables] = useState<PandaTable[]>([]);
@@ -274,6 +275,7 @@ export default function PandaMeScreen() {
   const [friendOpen, setFriendOpen] = useState(false);
   const [tableOpen, setTableOpen] = useState(false);
   const [messagesOpen, setMessagesOpen] = useState(false);
+  const [conversationPlanThread, setConversationPlanThread] = useState<PandaThread | null>(null);
   const [permissionNotice, setPermissionNotice] = useState('');
   const [searchInput, setSearchInput] = useState('');
   const [friendResults, setFriendResults] = useState<PandaMeProfile[]>([]);
@@ -307,7 +309,6 @@ export default function PandaMeScreen() {
   const [showAllFavourites, setShowAllFavourites] = useState(false);
   const scrollRef = useRef<ScrollView>(null);
   const plansSectionY = useRef(0);
-  const bookingsSectionY = useRef(0);
   const scrollOffsetY = useRef(0);
   const scrollViewportHeight = useRef(0);
   const circlePulseSectionY = useRef(0);
@@ -331,11 +332,6 @@ export default function PandaMeScreen() {
       && circlePulseSectionY.current < scrollOffsetY.current + scrollViewportHeight.current
       && sectionBottom > scrollOffsetY.current;
     setCirclePulseVisible((current) => current === visible ? current : visible);
-  }, []);
-  const scrollToBookings = useCallback(() => {
-    requestAnimationFrame(() => {
-      scrollRef.current?.scrollTo({ y: bookingsSectionY.current, animated: true });
-    });
   }, []);
   const scrollToPlans = useCallback(() => {
     requestAnimationFrame(() => {
@@ -514,6 +510,7 @@ export default function PandaMeScreen() {
       setProfile(null);
       setFriends([]);
       setRequests([]);
+      setOutgoingRequests([]);
       setRespondingRequestId(null);
       setRemovingFriendUid(null);
       setTables([]);
@@ -521,12 +518,14 @@ export default function PandaMeScreen() {
       setPromotions([]);
       setHome(null);
       setActiveThread(null);
+      setConversationPlanThread(null);
       return;
     }
     let live = true;
     let offProfile = () => {};
     let offFriends = () => {};
     let offRequests = () => {};
+    let offOutgoingRequests = () => {};
     let offTables = () => {};
     let offThreads = () => {};
     let offHiddenThreads = () => {};
@@ -566,6 +565,7 @@ export default function PandaMeScreen() {
         );
         offFriends = subscribePandaFriends(account.uid, setFriends, reportPandaMeSourceError('your friends'));
         offRequests = subscribeIncomingPandaRequests(account.uid, setRequests, reportPandaMeSourceError('friend requests'));
+        offOutgoingRequests = subscribeOutgoingPandaRequests(account.uid, setOutgoingRequests, reportPandaMeSourceError('sent friend requests'));
         offTables = subscribePandaBookings(account.uid, setTables, reportPandaMeSourceError('your plans'));
         offThreads = subscribePandaThreads(account.uid, setThreads, reportPandaMeSourceError('group chats'));
         offHiddenThreads = subscribePandaHiddenThreads(account.uid, setHiddenThreads, reportPandaMeSourceError('hidden conversations'));
@@ -584,6 +584,7 @@ export default function PandaMeScreen() {
       offProfile();
       offFriends();
       offRequests();
+      offOutgoingRequests();
       offTables();
       offThreads();
       offHiddenThreads();
@@ -680,11 +681,14 @@ export default function PandaMeScreen() {
   }, [friends]);
 
   useEffect(() => {
-    const requested = Array.isArray(showBookings) ? showBookings[0] : showBookings;
-    if (!requested) return;
-    const timer = setTimeout(scrollToBookings, 180);
+    const requested = Array.isArray(focusPlanId) ? focusPlanId[0] : focusPlanId;
+    if (!requested || !tables.some((table) => table.id === requested)) return;
+    const timer = setTimeout(() => {
+      scrollToPlans();
+      router.setParams({ focusPlanId: undefined });
+    }, 180);
     return () => clearTimeout(timer);
-  }, [scrollToBookings, showBookings]);
+  }, [focusPlanId, router, scrollToPlans, tables]);
 
   useEffect(() => {
     if (!circlePulseVisible) return;
@@ -756,9 +760,35 @@ export default function PandaMeScreen() {
   const sendRequest = async (person: PandaMeProfile) => {
     if (!profile) return;
     try {
-      await sendPandaFriendRequest(profile, person);
+      const result = await sendPandaFriendRequest(profile, person);
+      if (result.status === 'already_friends') {
+        Alert.alert('Already in your circle', `${person.name} is already a Panda friend.`);
+        return;
+      }
+      if (result.status === 'incoming_pending') {
+        Alert.alert('Friend request waiting', `${person.name} has already sent you a request. Accept it in Panda Me.`);
+        return;
+      }
+      if (result.requestId) {
+        setOutgoingRequests((current) => current.some((request) => request.id === result.requestId)
+          ? current
+          : [{
+              id: result.requestId!,
+              fromUid: profile.uid,
+              fromName: profile.name,
+              fromHandle: profile.handle,
+              fromAvatar: profile.avatar,
+              toUid: person.uid,
+              status: 'pending',
+            }, ...current]);
+      }
       setFriendResults((current) => current.filter((item) => item.uid !== person.uid));
-      Alert.alert('Request sent', 'Panda will let you know when ' + person.name + ' responds.');
+      Alert.alert(
+        result.status === 'already_pending' ? 'Request already sent' : 'Request sent',
+        result.status === 'already_pending'
+          ? `Your request to ${person.name} is still waiting for a response.`
+          : 'Panda will let you know when ' + person.name + ' responds.',
+      );
     } catch (error) {
       reportPandaMeError(
         error instanceof Error ? error : new Error('Could not send the friend request.'),
@@ -944,8 +974,13 @@ export default function PandaMeScreen() {
     );
   };
 
-  const openNewTable = (preset?: (typeof savedVenues)[number]) => {
+  const openNewTable = (
+    preset?: (typeof savedVenues)[number],
+    initialGuests: PandaFriend[] = [],
+    inviteThread: PandaThread | null = null,
+  ) => {
     setEditingTable(null);
+    setConversationPlanThread(inviteThread);
     const initialVenue = preset?.name || '';
     setSelectedVenue(preset ?? null);
     venueNameRef.current = initialVenue;
@@ -954,10 +989,32 @@ export default function PandaMeScreen() {
     setVenueNeighborhood(preset?.neighborhood || liveArea || '');
     setVenueAddress(preset?.fullAddress || '');
     setTableDate(makeDateInput());
-    setPartySize('4');
+    setPartySize(String(Math.max(2, initialGuests.length + 1)));
     setTableNotes('');
-    setSelectedGuests([]);
+    setSelectedGuests(initialGuests);
     setTableOpen(true);
+  };
+
+  const planTableInConversation = () => {
+    if (!account || !activeThread) return;
+    const guestUids = activeThread.participantUids.filter((uid) => uid !== account.uid);
+    if (!guestUids.length) {
+      Alert.alert('Choose a friend first', 'Open a friend conversation before planning a table.');
+      return;
+    }
+    if (guestUids.length > 9) {
+      Alert.alert('This conversation is too large', 'A table conversation can include up to nine friends.');
+      return;
+    }
+    const selected = guestUids
+      .map((uid) => friends.find((friend) => friend.uid === uid))
+      .filter((friend): friend is PandaFriend => Boolean(friend));
+    if (selected.length !== guestUids.length) {
+      Alert.alert('Friend connection needed', 'Only friends in your current circle can be invited to a table from this conversation.');
+      return;
+    }
+    openNewTable(undefined, selected, activeThread);
+    setMessagesOpen(false);
   };
 
   const editTable = (table: PandaTable) => {
@@ -984,13 +1041,23 @@ export default function PandaMeScreen() {
         {
           text: 'Cancel plan',
           style: 'destructive',
-          onPress: () =>
-            cancelPandaTable(table.id).catch((error) =>
+          onPress: async () => {
+            try {
+              await cancelPandaTable(table.id);
+              if (account?.uid) {
+                try {
+                  await syncPandaPlanReminder(account.uid, { ...table, status: 'cancelled' });
+                } catch {
+                  Alert.alert('Plan cancelled', 'The plan was cancelled, but this phone could not remove its reminder. Check your scheduled alerts.');
+                }
+              }
+            } catch (error) {
               Alert.alert(
                 'Could not cancel',
                 error instanceof Error ? error.message : 'Please try again.',
-              ),
-            ),
+              );
+            }
+          },
         },
       ],
     );
@@ -1046,6 +1113,23 @@ export default function PandaMeScreen() {
           partySize: requestedPartySize,
           notes: tableNotes,
         });
+        let reminderSyncFailed = false;
+        if (account?.uid) {
+          try {
+            await syncPandaPlanReminder(account.uid, {
+              ...editingTable,
+              venueName: resolvedVenueName,
+              neighborhood: venueNeighborhood || liveArea || 'Nearby',
+              venueAddress,
+              venueLat: lat ?? null,
+              venueLng: lng ?? null,
+              dateTime: date,
+              partySize: requestedPartySize,
+            });
+          } catch {
+            reminderSyncFailed = true;
+          }
+        }
         const addedGuests = selectedGuests.filter(
           (friend) => !editingTable.guestUids.includes(friend.uid),
         );
@@ -1079,18 +1163,18 @@ export default function PandaMeScreen() {
           const code = (inviteFailure as { code?: string })?.code;
           Alert.alert(
             'Plan updated, invite not added',
-            code === 'permission-denied'
+            `${code === 'permission-denied'
               ? 'The plan details were saved, but Panda could not add the guest. Publish the updated Firestore rules in Firebase Console, then try again.'
               : inviteFailure instanceof Error
                 ? inviteFailure.message
-                : 'The plan details were saved, but Panda could not add the guest.',
+                : 'The plan details were saved, but Panda could not add the guest.'}${reminderSyncFailed ? ' This phone could not update the scheduled reminder; reopen the plan and check it.' : ''}`,
           );
         } else {
           Alert.alert(
             'Plan updated',
-            addedGuests.length && inviteResult
+            `${addedGuests.length && inviteResult
               ? invitationDeliveryCopy(addedGuests.map((friend) => friend.name), inviteResult.notificationStatus)
-              : 'Your shared table details are saved.',
+              : 'Your shared table details are saved.'}${reminderSyncFailed ? ' This phone could not update the scheduled reminder; reopen the plan and check it.' : ''}`,
           );
         }
       } else {
@@ -1108,6 +1192,7 @@ export default function PandaMeScreen() {
           partySize: requestedPartySize,
           notes: tableNotes,
           guests: selectedGuests,
+          inviteThread: conversationPlanThread,
         });
         setTableOpen(false);
         setVenueName('');
@@ -1116,14 +1201,23 @@ export default function PandaMeScreen() {
         setVenueAddress('');
         setTableNotes('');
         setSelectedGuests([]);
-        Alert.alert(
-          'Plan shared',
-          created.failedGroupChat
-            ? 'The plan is saved. Panda could not start the group chat, but your friends can still see their invitations in Panda Me.'
-            : selectedGuests.length
-              ? invitationDeliveryCopy(selectedGuests.map((friend) => friend.name), created.notificationStatus)
-              : 'Your plan is saved in Panda Me.',
-        );
+        const sourceThread = conversationPlanThread;
+        setConversationPlanThread(null);
+        if (sourceThread && !created.failedGroupChat) {
+          setActiveThread({ ...sourceThread, bookingId: created.bookingId });
+          setMessagesOpen(true);
+          Alert.alert('Plan added to conversation', 'The restaurant, date, guest list and reminder controls are now in the shared plan card.');
+        } else {
+          setMessagesOpen(false);
+          Alert.alert(
+            sourceThread ? 'Plan saved, conversation not updated' : 'Plan shared',
+            created.failedGroupChat
+              ? 'The plan is saved, but Panda could not add its invitation to the conversation. Your friends can still find it in Panda Me.'
+              : selectedGuests.length
+                ? invitationDeliveryCopy(selectedGuests.map((friend) => friend.name), created.notificationStatus)
+                : 'Your plan is saved in Panda Me.',
+          );
+        }
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Could not save this plan. Please try again.';
@@ -1145,7 +1239,7 @@ export default function PandaMeScreen() {
       name: venue.name,
       neighborhood: venue.neighborhood,
       category: venue.category,
-      type: venue.category,
+      type: venue.type || venue.category,
       distance: 'Nearby',
       walkingTime: '',
       rating: venue.rating || '',
@@ -1179,6 +1273,22 @@ export default function PandaMeScreen() {
         venueData: JSON.stringify(routeVenue),
       },
     });
+  };
+
+  const openPlanDirections = async (table: PandaTable) => {
+    const destination = typeof table.venueLat === 'number' && typeof table.venueLng === 'number'
+      ? `${table.venueLat},${table.venueLng}`
+      : table.venueAddress || [table.venueName, table.neighborhood].filter(Boolean).join(', ');
+    if (!destination.trim()) {
+      Alert.alert('Address unavailable', 'Add the restaurant address to this plan before opening directions.');
+      return;
+    }
+    const uri = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destination)}`;
+    try {
+      await Linking.openURL(uri);
+    } catch {
+      Alert.alert('Directions unavailable', `Open Google Maps and search for ${destination}.`);
+    }
   };
 
   const openTableVenue = (table: PandaTable) => {
@@ -1242,6 +1352,7 @@ export default function PandaMeScreen() {
     }
   };
 
+  const requestedPlanId = Array.isArray(focusPlanId) ? focusPlanId[0] : focusPlanId;
   const upcomingTables = tables
     .filter(
       (table) =>
@@ -1254,6 +1365,13 @@ export default function PandaMeScreen() {
         })(),
     )
     .slice(0, 4);
+  const focusedUpcomingPlan = requestedPlanId
+    ? tables.find((table) => table.id === requestedPlanId && table.status === 'upcoming')
+    : undefined;
+  if (focusedUpcomingPlan && !upcomingTables.some((table) => table.id === focusedUpcomingPlan.id)) {
+    upcomingTables.unshift(focusedUpcomingPlan);
+    upcomingTables.splice(4);
+  }
   const unread =
     requests.length > 0 ||
     threads.some((thread) => thread.unreadBy?.includes(account?.uid || '')) ||
@@ -1431,7 +1549,7 @@ export default function PandaMeScreen() {
               </Pressable>
               <Pressable
                 style={styles.tableSecondary}
-                onPress={scrollToBookings}
+                onPress={() => router.push('/bookings')}
                 accessibilityRole="button"
                 accessibilityLabel="View confirmed bookings"
                 testID="panda-me-open-bookings"
@@ -1444,6 +1562,7 @@ export default function PandaMeScreen() {
           {upcomingTables.length ? (
             <PandaMePlanCards
               tables={upcomingTables}
+              focusPlanId={requestedPlanId}
               accountUid={account?.uid}
               profile={profile}
               friends={friends}
@@ -1451,6 +1570,7 @@ export default function PandaMeScreen() {
               guestStatuses={guestStatuses}
               home={home}
               onOpenVenue={openTableVenue}
+              onDirections={openPlanDirections}
               onUberThere={(table) => openUber({
                 formattedAddress: table.venueAddress || [table.venueName, table.neighborhood].filter(Boolean).join(', '),
                 lat: table.venueLat ?? undefined,
@@ -1475,17 +1595,6 @@ export default function PandaMeScreen() {
               </Text>
             </View>
           )}
-        </View>
-
-        <View
-          style={styles.section}
-          onLayout={(event) => {
-            bookingsSectionY.current = event.nativeEvent.layout.y;
-          }}
-          testID="panda-me-bookings-section"
-        >
-          <SectionTitle eyebrow="YOUR BOOKINGS" title="Confirmed bookings" />
-          <BookingHistorySection />
         </View>
 
         <View style={styles.section}>
@@ -1794,9 +1903,27 @@ export default function PandaMeScreen() {
                       <Text style={styles.friendName}>{person.name}</Text>
                       <Text style={styles.handle}>@{person.handle}</Text>
                     </View>
-                    <Pressable onPress={() => sendRequest(person)} style={styles.acceptButton}>
-                      <Text style={styles.acceptText}>Add</Text>
-                    </Pressable>
+                    {friends.some((friend) => friend.uid === person.uid) ? (
+                      <Pressable onPress={() => openDirectMessage(friends.find((friend) => friend.uid === person.uid)!)} style={styles.messageFriendButton}>
+                        <Text style={styles.messageFriendText}>Message</Text>
+                      </Pressable>
+                    ) : outgoingRequests.some((request) => request.toUid === person.uid) ? (
+                      <View style={[styles.acceptButton, styles.disabled]}>
+                        <Text style={styles.acceptText}>Pending</Text>
+                      </View>
+                    ) : requests.some((request) => request.fromUid === person.uid) ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() => decideRequest(requests.find((request) => request.fromUid === person.uid)!, 'accepted')}
+                        style={styles.acceptButton}
+                      >
+                        <Text style={styles.acceptText}>Accept</Text>
+                      </Pressable>
+                    ) : (
+                      <Pressable onPress={() => sendRequest(person)} style={styles.acceptButton}>
+                        <Text style={styles.acceptText}>Add</Text>
+                      </Pressable>
+                    )}
                   </View>
                 ))}
                 {friendResults.length === 0 ? (
@@ -2155,7 +2282,9 @@ export default function PandaMeScreen() {
         onShareVenue={(venue) => {
           void shareVenueInConversation(venue);
         }}
+        onPlanTable={planTableInConversation}
         onOpenVenue={openSharedVenue}
+        onOpenDirections={openPlanDirections}
         onReact={(messageId, emoji) => {
           if (!account || !activeThread) return;
           void togglePandaMessageReaction(activeThread.id, messageId, account.uid, emoji).catch((error) => {

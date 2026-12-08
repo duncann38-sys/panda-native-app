@@ -14,6 +14,9 @@ const venuePicker = fs.readFileSync(new URL('../components/PandaMeVenueSearch.ts
 const venueSearch = fs.readFileSync(new URL('../utils/panda-me-venue-search.ts', import.meta.url), 'utf8');
 const messagesSheet = fs.readFileSync(new URL('../components/PandaMessagesSheet.tsx', import.meta.url), 'utf8');
 const planCards = fs.readFileSync(new URL('../components/PandaMePlanCards.tsx', import.meta.url), 'utf8');
+const bookingReminders = fs.readFileSync(new URL('../utils/booking-reminders.ts', import.meta.url), 'utf8');
+const reminderControl = fs.readFileSync(new URL('../components/PandaPlanReminderControl.tsx', import.meta.url), 'utf8');
+const alertErrors = fs.readFileSync(new URL('../utils/message-alert-errors.ts', import.meta.url), 'utf8');
 
 test('table plans use the live venue input and show validation inline', () => {
   assert.match(pandaMe, /venueNameRef\.current\.trim\(\)/);
@@ -157,12 +160,54 @@ test('home address stays in Profile Settings while Panda Me keeps the Uber short
   assert.doesNotMatch(pandaMe, /setHome\(data\.homeAddress\)/);
 });
 
-test('Panda Me shows confirmed bookings alongside plans and booking links return there', () => {
-  assert.match(pandaMe, /testID="panda-me-bookings-section"/);
-  assert.match(pandaMe, /<BookingHistorySection \/>/);
-  assert.match(pandaMe, /onPress=\{scrollToBookings\}/);
-  assert.match(bookingsRoute, /showBookings: String\(Date\.now\(\)\)/);
+test('confirmed bookings open a dedicated history screen', () => {
+  assert.doesNotMatch(pandaMe, /BookingHistorySection|panda-me-bookings-section|scrollToBookings|showBookings/);
+  assert.match(pandaMe, /onPress=\{\(\) => router\.push\('\/bookings'\)\}/);
+  assert.match(bookingsRoute, /<BookingHistoryScreen \/>/);
   assert.match(bookingHistory, /export function BookingHistorySection/);
+  assert.match(bookingHistory, /export function BookingHistoryScreen/);
+});
+
+test('profile photo changes sync to Panda Me and conversation profiles', () => {
+  assert.match(profile, /ImageManipulator\.manipulateAsync/);
+  assert.match(profile, /savePandaProfileAvatar\(account\.uid, sharedAvatar\)/);
+  assert.match(pandaMeData, /subscribePandaProfile/);
+  assert.match(pandaMeData, /subscribePandaFriends/);
+  assert.match(messagesSheet, /senderProfilesByUid\.get\(message\.senderUid\)/);
+  assert.match(tabs, /subscribePandaProfile/);
+});
+
+test('duplicate friend requests stay pending instead of showing a sync failure', () => {
+  assert.match(pandaMeData, /'already_pending'/);
+  assert.match(pandaMe, /Your request to \$\{person\.name\} is still waiting for a response/);
+  assert.match(pandaMe, /subscribeOutgoingPandaRequests/);
+});
+
+test('plans can be created in a conversation with guests, directions, and reminders', () => {
+  assert.match(messagesSheet, /testID="messages-plan-table"/);
+  assert.match(pandaMe, /planTableInConversation/);
+  assert.match(pandaMe, /inviteThread: conversationPlanThread/);
+  assert.match(messagesSheet, /subscribePandaBookingGuests/);
+  assert.match(messagesSheet, /onOpenDirections\(currentPlan\)/);
+  assert.match(messagesSheet, /<PandaPlanReminderControl table=\{currentPlan\} \/>/);
+  assert.match(bookingReminders, /pandaPlanReminderBooking/);
+  assert.match(bookingReminders, /day-before/);
+  assert.match(reminderControl, /One day and two hours before/);
+  assert.match(planCards, /testID="plan-directions"/);
+});
+
+test('restaurant shares preserve useful venue details without saving photos', () => {
+  assert.match(pandaMe, /category: venue\.type \|\| venue\.feature \|\| venue\.category/);
+  assert.match(messagesSheet, /venue\.rating/);
+  assert.match(messagesSheet, /venue\.phone/);
+  assert.match(messagesSheet, /venue\.website/);
+  assert.match(messagesSheet, /venue\.fullAddress/);
+  assert.doesNotMatch(pandaMe, /photoUri,\s*photoAttribution/);
+});
+
+test('Android Firebase installation failures show actionable setup guidance', () => {
+  assert.match(alertErrors, /FIS_AUTH_ERROR/);
+  assert.match(profile, /getMessageAlertFailureMessage\(failure, 'Panda could not update weekly alerts\.'/);
 });
 
 test('Circle Pulse groups friends and shows venue photos, type, and the people who saved it', () => {

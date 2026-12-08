@@ -2,6 +2,7 @@ import { Feather, Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
 import { useFocusEffect, useRouter } from 'expo-router';
+import * as ImageManipulator from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Location from 'expo-location';
@@ -23,6 +24,7 @@ import {
   type ProfilePreferences,
 } from '@/utils/profile-preferences';
 import { profilePreferenceStore } from '@/utils/profile-preferences-store';
+import { ensurePandaMeProfile, savePandaProfileAvatar } from '@/utils/panda-me-firestore';
 import { persistProfileAvatar, removeProfileAvatar } from '@/utils/profile-avatar';
 import { getMessageAlertFailureMessage } from '@/utils/message-alert-errors';
 import { PANDA_PRODUCTION_API } from '@/constants/services';
@@ -318,8 +320,10 @@ export default function ProfileScreen() {
         : 'Panda could not save this notification preference. Please try again.');
       setNewOpeningsPushEnabled(data.enabled === true);
     } catch (failure) {
-      const message = failure instanceof Error ? failure.message : 'Panda could not update weekly alerts.';
-      Alert.alert('Weekly openings alerts', message);
+      Alert.alert(
+        'Weekly openings alerts',
+        getMessageAlertFailureMessage(failure, 'Panda could not update weekly alerts.'),
+      );
     } finally { setSavingNewOpeningsPush(false); }
   };
 
@@ -418,6 +422,7 @@ export default function ProfileScreen() {
   const handleChangePhoto = async () => {
     let copiedUri: string | null = null;
     let committed = false;
+    let cloudCommitted = false;
     try {
       if (Platform.OS !== 'web') {
         const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -436,10 +441,24 @@ export default function ProfileScreen() {
       const avatarUri = result.canceled ? null : result.assets[0]?.uri;
       if (!avatarUri) return;
 
-      const asset = result.assets![0];
+      const optimized = await ImageManipulator.manipulateAsync(
+        avatarUri,
+        [{ resize: { width: 192, height: 192 } }],
+        { compress: 0.62, format: ImageManipulator.SaveFormat.JPEG, base64: true },
+      );
+      if (!optimized.base64) throw new Error('Panda could not prepare a small profile photo.');
+      const sharedAvatar = `data:image/jpeg;base64,${optimized.base64}`;
+      if (sharedAvatar.length > 350_000) {
+        throw new Error('Choose a simpler photo. Panda could not safely sync this image.');
+      }
       copiedUri = Platform.OS === 'web'
-        ? (asset.base64 ? `data:${asset.mimeType || 'image/jpeg'};base64,${asset.base64}` : avatarUri)
-        : await persistProfileAvatar(avatarUri, FileSystem);
+        ? sharedAvatar
+        : await persistProfileAvatar(optimized.uri, FileSystem);
+      if (account?.uid) {
+        await ensurePandaMeProfile(account.uid, account.name);
+        await savePandaProfileAvatar(account.uid, sharedAvatar);
+        cloudCommitted = true;
+      }
       const next = await profilePreferenceStore.update(account?.uid, { avatarUri: copiedUri });
       committed = true;
       if (Platform.OS !== 'web') await removeProfileAvatar(profilePreferences.avatarUri, FileSystem).catch(() => {});
@@ -447,7 +466,12 @@ export default function ProfileScreen() {
       setProfilePreferences(next);
     } catch {
       if (copiedUri && !committed && Platform.OS !== 'web') await removeProfileAvatar(copiedUri, FileSystem).catch(() => {});
-      Alert.alert('Photo not updated', 'Panda could not save that profile photo on this device.');
+      Alert.alert(
+        cloudCommitted ? 'Photo synced' : 'Photo not updated',
+        cloudCommitted
+          ? 'Your new photo is synced to your Panda profile, but this device could not save its local copy. Reopen Panda to refresh it.'
+          : 'Panda could not save and sync that profile photo. Your current photo has not been changed.',
+      );
     }
   };
 

@@ -132,10 +132,10 @@ export function BookingHistoryScreen() {
   return (
     <View style={[styles.screen, { backgroundColor: colors.secondary }]}>
       <View style={[styles.header, { paddingTop: Math.max(12, insets.top + 6), backgroundColor: colors.ivory, borderBottomColor: colors.border }]}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back to Profile" onPress={goBack}
+        <Pressable accessibilityRole="button" accessibilityLabel="Go back" onPress={goBack}
           style={({ pressed }) => [styles.backBtn, { borderColor: colors.border, backgroundColor: colors.card }, pressed && styles.pressed]}>
           <PandaIcon name="arrow-left" size={18} color={colors.green800} />
-          <Text style={[styles.backText, { color: colors.green800 }]}>Profile</Text>
+          <Text style={[styles.backText, { color: colors.green800 }]}>Back</Text>
         </Pressable>
         <View style={{ flex: 1 }}>
           <Text style={[styles.eyebrow, { color: colors.green700 }]}>YOUR PANDA</Text>

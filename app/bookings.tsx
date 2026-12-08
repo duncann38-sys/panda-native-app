@@ -1,13 +1,5 @@
-import { useEffect } from 'react';
-import { useRouter } from 'expo-router';
+import { BookingHistoryScreen } from '@/components/BookingHistoryScreen';
 
 export default function BookingsRoute() {
-  const router = useRouter();
-  useEffect(() => {
-    router.replace({
-      pathname: '/(tabs)/panda-me',
-      params: { showBookings: String(Date.now()) },
-    });
-  }, [router]);
-  return null;
+  return <BookingHistoryScreen />;
 }

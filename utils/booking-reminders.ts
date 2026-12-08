@@ -1,9 +1,46 @@
+import type { PandaTable } from './panda-me-firestore';
+
 export type ReminderBooking = {
   id: string; status: string; startDateTime: string; timeZone: string | null;
   venueName: string; partySize: number; environment: string;
 };
 export type ReminderKind = 'day-before' | 'two-hours';
 export type BookingReminder = { kind: ReminderKind; at: number };
+
+export function pandaPlanReminderBooking(
+  table: Pick<PandaTable, 'id' | 'status' | 'dateTime' | 'venueName' | 'partySize'>,
+  timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/London',
+): ReminderBooking | null {
+  const value = table.dateTime as { toDate?: () => Date } | Date | string | number | null;
+  const date = value && typeof value === 'object' && 'toDate' in value
+    && typeof value.toDate === 'function'
+    ? value.toDate()
+    : value instanceof Date
+      ? value
+      : typeof value === 'string' || typeof value === 'number'
+        ? new Date(value)
+        : null;
+  if (!date || Number.isNaN(date.getTime())) return null;
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(date);
+  const part = (type: string) => parts.find(item => item.type === type)?.value || '';
+  return {
+    id: table.id,
+    status: table.status === 'upcoming' ? 'confirmed' : table.status,
+    startDateTime: `${part('year')}-${part('month')}-${part('day')}T${part('hour')}:${part('minute')}`,
+    timeZone,
+    venueName: table.venueName,
+    partySize: table.partySize,
+    environment: 'panda-plan',
+  };
+}
 
 function localStamp(value: Date, timeZone: string) {
   const parts = new Intl.DateTimeFormat('en-CA', {
@@ -55,7 +92,13 @@ export function bookingCounts(bookings: ReminderBooking[]) {
   return { total: confirmed.length, real, tests, label };
 }
 
-export type ScheduledBookingReminder = { id: string; owner: string; booking: string; fingerprint: string };
+export type ScheduledBookingReminder = {
+  id: string;
+  owner: string;
+  booking: string;
+  fingerprint: string;
+  environment?: string;
+};
 type Adapter = {
   key: (value: string) => Promise<string>;
   list: () => Promise<ScheduledBookingReminder[]>;
@@ -128,7 +171,9 @@ export function createBookingReminderScheduler(adapter: Adapter) {
       return serial(async () => {
         if (active !== uid) return;
         const owner = await adapter.key(uid);
-        const scheduled = (await adapter.list()).filter(n => n.owner === owner);
+        const scheduled = (await adapter.list()).filter(
+          n => n.owner === owner && n.environment !== 'panda-plan',
+        );
         const byKey = new Map(await Promise.all(records.map(async b => [await adapter.key(b.id), b] as const)));
         for (const key of new Set(scheduled.map(n => n.booking))) {
           if (active !== uid) return;

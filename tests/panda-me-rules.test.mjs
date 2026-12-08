@@ -32,6 +32,11 @@ test('Panda Me rules protect profile data and allow only accepted-friend feature
       discoverable: false,
     }));
     await assertFails(getDoc(doc(alice, 'panda_profiles', 'hidden')));
+    await env.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), 'users', 'hidden', 'friends', 'alice'), { uid: 'alice' });
+    });
+    await assertSucceeds(getDoc(doc(alice, 'panda_profiles', 'hidden')));
+    await assertFails(getDoc(doc(charlie, 'panda_profiles', 'hidden')));
     const handleSearch = await assertSucceeds(getDocs(query(
       collection(alice, 'panda_profiles'),
       where('discoverable', '==', true),
@@ -96,6 +101,14 @@ test('Panda Me rules protect profile data and allow only accepted-friend feature
         requestId: requestRef.id, since: serverTimestamp(),
       });
     }));
+    await assertSucceeds(updateDoc(doc(alice, 'panda_profiles', 'alice'), {
+      discoverable: false,
+      avatar: 'data:image/jpeg;base64,YWJj',
+      updatedAt: serverTimestamp(),
+    }));
+    const refreshedAlice = await assertSucceeds(getDoc(doc(bob, 'panda_profiles', 'alice')));
+    assert.equal(refreshedAlice.data().avatar, 'data:image/jpeg;base64,YWJj');
+    await assertFails(getDoc(doc(mallory, 'panda_profiles', 'alice')));
 
     const venueRef = doc(alice, 'users', 'alice', 'saved_venues', 'place-1');
     await assertSucceeds(setDoc(venueRef, {

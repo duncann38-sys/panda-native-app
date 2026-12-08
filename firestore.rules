@@ -90,7 +90,11 @@ service cloud.firestore {
     }
 
     match /panda_profiles/{uid} {
-      allow get: if signedIn() && (uid == request.auth.uid || resource.data.discoverable == true);
+      allow get: if signedIn() && (
+        uid == request.auth.uid
+        || resource.data.discoverable == true
+        || isFriend(uid)
+      );
       allow list: if signedIn() && resource.data.discoverable == true;
       allow create: if isOwner(uid) && request.resource.data.uid == uid
         && request.resource.data.keys().hasOnly(['uid', 'name', 'handle', 'handleLower', 'avatar', 'displayNameLower', 'discoverable', 'createdAt', 'updatedAt']);

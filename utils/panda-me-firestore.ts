@@ -278,9 +278,20 @@ export function subscribePandaProfile(
   onError?: (error: Error) => void,
 ): Unsubscribe {
   return onSnapshot(
-    doc(getPandaMeDb(), 'users', uid),
+    doc(getPandaMeDb(), 'panda_profiles', uid),
     (snapshot) => callback(snapshot.exists() ? snapshot.data() : null),
     onError,
+  );
+}
+
+export async function savePandaProfileAvatar(uid: string, avatar: string | null) {
+  if (!uid || (avatar && (!avatar.startsWith('data:image/jpeg;base64,') || avatar.length > 350_000))) {
+    throw new Error('The profile photo is too large to sync safely.');
+  }
+  await setDoc(
+    doc(getPandaMeDb(), 'panda_profiles', uid),
+    { avatar, updatedAt: serverTimestamp() },
+    { merge: true },
   );
 }
 
@@ -324,9 +335,17 @@ export async function searchPandaProfiles(
   return [...map.values()].slice(0, 12);
 }
 
-export async function sendPandaFriendRequest(from: PandaMeProfile, to: PandaMeProfile) {
+export async function sendPandaFriendRequest(
+  from: PandaMeProfile,
+  to: PandaMeProfile,
+): Promise<{
+  status: 'sent' | 'already_pending' | 'already_friends' | 'incoming_pending';
+  requestId?: string;
+}> {
   if (from.uid === to.uid) throw new Error('You cannot add yourself.');
   const db = getPandaMeDb();
+  const existingFriend = await getDoc(doc(db, 'users', from.uid, 'friends', to.uid));
+  if (existingFriend.exists()) return { status: 'already_friends' };
   const existing = await getDocs(
     query(
       collection(db, 'friend_requests'),
@@ -336,8 +355,17 @@ export async function sendPandaFriendRequest(from: PandaMeProfile, to: PandaMePr
       limit(1),
     ),
   );
-  if (!existing.empty) throw new Error('A request is already waiting for them.');
-  await setDoc(doc(collection(db, 'friend_requests')), {
+  if (!existing.empty) return { status: 'already_pending', requestId: existing.docs[0].id };
+  const incoming = await getDocs(query(
+    collection(db, 'friend_requests'),
+    where('fromUid', '==', to.uid),
+    where('toUid', '==', from.uid),
+    where('status', '==', 'pending'),
+    limit(1),
+  ));
+  if (!incoming.empty) return { status: 'incoming_pending', requestId: incoming.docs[0].id };
+  const requestRef = doc(collection(db, 'friend_requests'));
+  await setDoc(requestRef, {
     fromUid: from.uid,
     fromName: from.name,
     fromHandle: from.handle,
@@ -346,6 +374,7 @@ export async function sendPandaFriendRequest(from: PandaMeProfile, to: PandaMePr
     status: 'pending',
     createdAt: serverTimestamp(),
   });
+  return { status: 'sent', requestId: requestRef.id };
 }
 
 export function subscribeIncomingPandaRequests(
@@ -353,21 +382,79 @@ export function subscribeIncomingPandaRequests(
   callback: (items: PandaFriendRequest[]) => void,
   onError?: (error: Error) => void,
 ): Unsubscribe {
-  const requests = query(
-    collection(getPandaMeDb(), 'friend_requests'),
+  const db = getPandaMeDb();
+  let requests: PandaFriendRequest[] = [];
+  const profiles = new Map<string, Partial<PandaFriendRequest>>();
+  const profileListeners = new Map<string, Unsubscribe>();
+  const emit = () => callback(requests.map((request) => ({
+    ...request,
+    ...profiles.get(request.fromUid),
+  })));
+  const requestsQuery = query(
+    collection(db, 'friend_requests'),
     where('toUid', '==', uid),
     where('status', '==', 'pending'),
     limit(20),
   );
-  return onSnapshot(
-    requests,
+  const stopRequests = onSnapshot(
+    requestsQuery,
     (snapshot) => {
       const items = snapshot.docs.map(
         (item) => ({ id: item.id, ...item.data() }) as PandaFriendRequest,
       );
       items.sort((a, b) => toDate(b.createdAt) - toDate(a.createdAt));
-      callback(items);
+      requests = items;
+      const currentIds = new Set(items.map((item) => item.fromUid));
+      for (const [profileUid, stop] of profileListeners) {
+        if (!currentIds.has(profileUid)) {
+          stop();
+          profileListeners.delete(profileUid);
+          profiles.delete(profileUid);
+        }
+      }
+      for (const item of items) {
+        if (profileListeners.has(item.fromUid)) continue;
+        profileListeners.set(item.fromUid, onSnapshot(
+          doc(db, 'panda_profiles', item.fromUid),
+          (profileSnapshot) => {
+            if (!profileSnapshot.exists()) return;
+            const data = profileSnapshot.data();
+            profiles.set(item.fromUid, {
+              fromName: typeof data.name === 'string' ? data.name : item.fromName,
+              fromHandle: typeof data.handle === 'string' ? data.handle : item.fromHandle,
+              fromAvatar: typeof data.avatar === 'string' ? data.avatar : null,
+            });
+            emit();
+          },
+          () => undefined,
+        ));
+      }
+      emit();
     },
+    onError,
+  );
+  return () => {
+    stopRequests();
+    for (const stop of profileListeners.values()) stop();
+  };
+}
+
+export function subscribeOutgoingPandaRequests(
+  uid: string,
+  callback: (items: PandaFriendRequest[]) => void,
+  onError?: (error: Error) => void,
+): Unsubscribe {
+  const requestsQuery = query(
+    collection(getPandaMeDb(), 'friend_requests'),
+    where('fromUid', '==', uid),
+    where('status', '==', 'pending'),
+    limit(40),
+  );
+  return onSnapshot(
+    requestsQuery,
+    (snapshot) => callback(snapshot.docs.map(
+      (item) => ({ id: item.id, ...item.data() }) as PandaFriendRequest,
+    )),
     onError,
   );
 }
@@ -420,17 +507,56 @@ export function subscribePandaFriends(
   callback: (items: PandaFriend[]) => void,
   onError?: (error: Error) => void,
 ): Unsubscribe {
+  const db = getPandaMeDb();
+  let friends: PandaFriend[] = [];
+  const profiles = new Map<string, Partial<PandaFriend>>();
+  const profileListeners = new Map<string, Unsubscribe>();
+  const emit = () => callback(friends.map((friend) => ({
+    ...friend,
+    ...profiles.get(friend.uid),
+  })));
   const friendsQuery = query(
-    collection(getPandaMeDb(), 'users', uid, 'friends'),
+    collection(db, 'users', uid, 'friends'),
     orderBy('since', 'desc'),
     limit(40),
   );
-  return onSnapshot(
+  const stopFriends = onSnapshot(
     friendsQuery,
-    (snapshot) =>
-      callback(snapshot.docs.map((item) => ({ uid: item.id, ...item.data() }) as PandaFriend)),
+    (snapshot) => {
+      friends = snapshot.docs.map((item) => ({ uid: item.id, ...item.data() }) as PandaFriend);
+      const currentIds = new Set(friends.map((friend) => friend.uid));
+      for (const [profileUid, stop] of profileListeners) {
+        if (!currentIds.has(profileUid)) {
+          stop();
+          profileListeners.delete(profileUid);
+          profiles.delete(profileUid);
+        }
+      }
+      for (const friend of friends) {
+        if (profileListeners.has(friend.uid)) continue;
+        profileListeners.set(friend.uid, onSnapshot(
+          doc(db, 'panda_profiles', friend.uid),
+          (profileSnapshot) => {
+            if (!profileSnapshot.exists()) return;
+            const data = profileSnapshot.data();
+            profiles.set(friend.uid, {
+              name: typeof data.name === 'string' ? data.name : friend.name,
+              handle: typeof data.handle === 'string' ? data.handle : friend.handle,
+              avatar: typeof data.avatar === 'string' ? data.avatar : null,
+            });
+            emit();
+          },
+          () => undefined,
+        ));
+      }
+      emit();
+    },
     onError,
   );
+  return () => {
+    stopFriends();
+    for (const stop of profileListeners.values()) stop();
+  };
 }
 
 export async function deletePandaFriend(ownerUid: string, friendUid: string): Promise<void> {
@@ -527,6 +653,7 @@ export async function createPandaTable(input: {
   partySize: number;
   notes?: string;
   guests: PandaFriend[];
+  inviteThread?: PandaThread | null;
 }): Promise<{ bookingId: string; failedGroupChat: boolean; notificationStatus: string }> {
   const db = getPandaMeDb();
   const bookingRef = doc(collection(db, 'bookings'));
@@ -539,7 +666,11 @@ export async function createPandaTable(input: {
   }
   const guests = input.guests;
   const guestUids = [input.host.uid, ...guests.map((friend) => friend.uid)];
-  const threadRef = guests.length ? doc(collection(db, 'threads')) : null;
+  const threadRef = guests.length
+    ? input.inviteThread?.id
+      ? doc(db, 'threads', input.inviteThread.id)
+      : doc(collection(db, 'threads'))
+    : null;
   const batch = writeBatch(db);
   batch.set(bookingRef, {
     hostUid: input.host.uid,
@@ -587,9 +718,14 @@ export async function createPandaTable(input: {
   let notificationStatus = guests.length ? 'not_sent' : 'not_needed';
   if (guests.length > 0) {
     const thread: PandaThread = {
+      ...(input.inviteThread || {}),
       id: threadRef!.id,
       bookingId: bookingRef.id,
-      title: 'Table at ' + input.venueName.trim().slice(0, 90),
+      ...(input.inviteThread?.title
+        ? { title: input.inviteThread.title }
+        : input.inviteThread
+          ? {}
+          : { title: 'Table at ' + input.venueName.trim().slice(0, 90) }),
       participantUids: guestUids,
       participantProfiles: [input.host, ...guests],
     };

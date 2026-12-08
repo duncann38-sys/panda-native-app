@@ -43,7 +43,16 @@ export function BookingRemindersProvider({ children }: { children: ReactNode }) 
     void device().then(async d => {
       if (!active) return;
       await d.bookingReminderDevice.setOwner(uid ?? null);
-      if (uid && active) stop = d.listenForBookingReminders(uid, () => router.push('/bookings'));
+      if (uid && active) stop = d.listenForBookingReminders(uid, (data) => {
+        if (typeof data.planId === 'string') {
+          router.push({
+            pathname: '/(tabs)/panda-me',
+            params: { focusPlanId: data.planId },
+          });
+        } else {
+          router.push('/bookings');
+        }
+      });
     }).catch(() => { if (active && uid) setState(s => ({ ...s, owner: uid, ready: true, error: 'Booking reminders could not be loaded.' })); });
     return () => { active = false; stop?.(); };
   }, [uid, authReady, router]);

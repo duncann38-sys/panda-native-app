@@ -7,7 +7,7 @@ export function getMessageAlertFailureMessage(error: unknown, fallback: string):
       ? error.message.trim()
       : '';
   if (FIREBASE_INSTALLATION_FAILURE.test(message)) {
-    return 'Panda could not authenticate with Firebase to register Android message alerts. Please try again later; if it continues, the Android Firebase app setup needs to be corrected.';
+    return 'Firebase rejected this Android device token (FIS_AUTH_ERROR). Panda left the alert off. The Firebase Android configuration for com.panda.pandamobile in panda-partners must be corrected before a new build can register this phone.';
   }
   return message || fallback;
 }

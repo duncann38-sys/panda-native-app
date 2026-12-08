@@ -13,6 +13,7 @@ import {
   View,
 } from 'react-native';
 import { ProfileAvatar } from '@/components/ProfileAvatar';
+import { PandaPlanReminderControl } from '@/components/PandaPlanReminderControl';
 import { PANDA_RUNTIME_API } from '@/constants/services';
 import { useColors } from '@/hooks/useColors';
 import {
@@ -25,6 +26,7 @@ import {
 
 type PandaMePlanCardsProps = {
   tables: PandaTable[];
+  focusPlanId?: string;
   accountUid?: string;
   profile: PandaMeProfile | null;
   friends: PandaFriend[];
@@ -32,6 +34,7 @@ type PandaMePlanCardsProps = {
   guestStatuses: Record<string, string>;
   home: { formattedAddress: string; lat?: number; lng?: number } | null;
   onOpenVenue: (table: PandaTable) => void;
+  onDirections: (table: PandaTable) => void;
   onUberThere: (table: PandaTable) => void;
   onUberHome: (home: { formattedAddress: string; lat?: number; lng?: number }) => void;
   onSetHome: () => void;
@@ -144,6 +147,7 @@ function GuestAvatarStack({
 
 export function PandaMePlanCards({
   tables,
+  focusPlanId,
   accountUid,
   profile,
   friends,
@@ -151,6 +155,7 @@ export function PandaMePlanCards({
   guestStatuses,
   home,
   onOpenVenue,
+  onDirections,
   onUberThere,
   onUberHome,
   onSetHome,
@@ -169,8 +174,17 @@ export function PandaMePlanCards({
   >({});
   const [failedPlanPhotos, setFailedPlanPhotos] = useState<Record<string, boolean>>({});
   const requestedPlanPhotoIds = useRef(new Set<string>());
+  const handledFocusPlanId = useRef('');
   const photoControllers = useRef(new Map<string, AbortController>());
   const apiBase = PANDA_RUNTIME_API.replace(/\/+$/, '');
+
+  useEffect(() => {
+    if (!focusPlanId || handledFocusPlanId.current === focusPlanId) return;
+    const focused = tables.find((table) => table.id === focusPlanId);
+    if (!focused) return;
+    handledFocusPlanId.current = focusPlanId;
+    setSelectedTable(focused);
+  }, [focusPlanId, tables]);
 
   useEffect(() => {
     for (const table of tables.slice(0, 3)) {
@@ -468,6 +482,21 @@ export function PandaMePlanCards({
             <Text style={styles.sheetSubtitle}>
               {selectedTable ? `${selectedTable.guestUids.length} people on this plan` : ''}
             </Text>
+            {selectedTable ? (
+              <>
+                <PandaPlanReminderControl table={selectedTable} />
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Open directions to ${selectedTable.venueName}`}
+                  onPress={() => onDirections(selectedTable)}
+                  style={styles.directionsButton}
+                  testID="plan-directions"
+                >
+                  <Ionicons name="navigate-outline" size={16} color={colors.green800} />
+                  <Text style={styles.directionsText}>Directions</Text>
+                </Pressable>
+              </>
+            ) : null}
             {loadingGuests ? (
               <View style={styles.loading}>
                 <ActivityIndicator color={colors.green800} />
@@ -483,11 +512,28 @@ export function PandaMePlanCards({
               >
                 {sortedGuests.map((guest) => (
                   <View key={guest.uid} style={styles.guestRow}>
-                    <ProfileAvatar size={42} name={guest.name} imageUri={guest.avatar} />
-                    <View style={styles.guestCopy}>
-                      <Text style={styles.guestName} numberOfLines={1}>{guest.name}</Text>
-                      <Text style={styles.guestHandle} numberOfLines={1}>@{guest.handle}</Text>
-                    </View>
+                    {(() => {
+                      const current = guest.uid === profile?.uid
+                        ? profile
+                        : friends.find((friend) => friend.uid === guest.uid);
+                      return (
+                        <>
+                          <ProfileAvatar
+                            size={42}
+                            name={current?.name || guest.name}
+                            imageUri={current?.avatar ?? guest.avatar}
+                          />
+                          <View style={styles.guestCopy}>
+                            <Text style={styles.guestName} numberOfLines={1}>
+                              {current?.name || guest.name}
+                            </Text>
+                            <Text style={styles.guestHandle} numberOfLines={1}>
+                              @{current?.handle || guest.handle}
+                            </Text>
+                          </View>
+                        </>
+                      );
+                    })()}
                     <View style={[
                       styles.guestStatus,
                       guest.status === 'going' ? styles.guestStatusGoing : null,
@@ -584,6 +630,8 @@ function createStyles(c: ReturnType<typeof useColors>) {
     actionText: { color: c.green900, fontFamily: 'Inter_600SemiBold', fontSize: 9 },
     cancelLink: { alignSelf: 'flex-end', paddingBottom: 8, paddingHorizontal: 13, paddingTop: 0 },
     cancelText: { color: c.destructive, fontFamily: 'Inter_600SemiBold', fontSize: 10 },
+    directionsButton: { alignItems: 'center', alignSelf: 'flex-start', backgroundColor: c.honeySoft, borderRadius: 10, flexDirection: 'row', gap: 7, marginTop: 10, minHeight: 36, paddingHorizontal: 12 },
+    directionsText: { color: c.green800, fontFamily: 'Inter_700Bold', fontSize: 10 },
     sheetScrim: { backgroundColor: c.overlay, flex: 1, justifyContent: 'flex-end' },
     guestSheet: {
       backgroundColor: c.card,
