@@ -18,6 +18,7 @@ const bookingReminders = fs.readFileSync(new URL('../utils/booking-reminders.ts'
 const reminderControl = fs.readFileSync(new URL('../components/PandaPlanReminderControl.tsx', import.meta.url), 'utf8');
 const alertErrors = fs.readFileSync(new URL('../utils/message-alert-errors.ts', import.meta.url), 'utf8');
 const photoCarousel = fs.readFileSync(new URL('../components/VenuePhotoCarousel.tsx', import.meta.url), 'utf8');
+const profileAvatar = fs.readFileSync(new URL('../utils/profile-avatar.ts', import.meta.url), 'utf8');
 
 test('table plans use the live venue input and show validation inline', () => {
   assert.match(pandaMe, /venueNameRef\.current\.trim\(\)/);
@@ -156,7 +157,7 @@ test('home address stays in Profile Settings while Panda Me keeps the Uber short
   assert.doesNotMatch(pandaMe, /YOUR HOME|styles\.homeCard|visible=\{homeOpen\}/);
   assert.match(profile, /title="Home for Uber"/);
   assert.match(pandaMe, /onSetHome=\{goToHomeSettings\}/);
-  assert.match(pandaMe, /profilePreferenceStore\.read\(account\?\.uid \?\? null\)/);
+  assert.match(pandaMe, /profilePreferenceStore\.read\(uid\)/);
   assert.match(pandaMe, /subscribePandaProfile\(\s*account\.uid/);
   assert.doesNotMatch(pandaMe, /setHome\(data\.homeAddress\)/);
 });
@@ -170,13 +171,33 @@ test('confirmed bookings open a dedicated history screen', () => {
 });
 
 test('profile photo changes sync to Panda Me and conversation profiles', () => {
-  assert.match(profile, /ImageManipulator\.manipulateAsync/);
+  assert.match(profileAvatar, /ImageManipulator\.manipulateAsync/);
   assert.match(profile, /savePandaProfileAvatar\(account\.uid, sharedAvatar\)/);
   assert.match(pandaMeData, /subscribePandaProfile/);
   assert.match(pandaMeData, /oldPublic\.uid !== uid/);
   assert.match(pandaMeData, /subscribePandaFriends/);
   assert.match(messagesSheet, /senderProfilesByUid\.get\(message\.senderUid\)/);
   assert.match(tabs, /subscribePandaProfile/);
+});
+
+test('legacy local profile photos backfill only when the shared avatar is missing', () => {
+  assert.match(profileAvatar, /shouldBackfillProfileAvatar/);
+  assert.match(profileAvatar, /prepareSharedProfileAvatar/);
+  assert.match(pandaMe, /profilePreferenceStore\.read\(uid\)/);
+  assert.match(pandaMe, /profileCloudReadyUid !== uid/);
+  assert.match(pandaMe, /syncPandaProfileAvatarIfMissing\(uid, sharedAvatar\)/);
+  assert.match(pandaMeData, /existingAvatar\.trim\(\)\) return existingAvatar/);
+  assert.match(pandaMe, /localProfileAvatar && localProfileAvatar\.uid === account\?\.uid/);
+});
+
+test('Panda Messages can clear all messages for the current account only', () => {
+  assert.match(pandaMeData, /export async function clearPandaMessagesForUser/);
+  assert.match(pandaMeData, /getDocs\(collection\(db, 'threads', threadId, 'messages'\)\)/);
+  assert.match(pandaMeData, /deletedForUids: arrayUnion\(uid\)/);
+  assert.match(pandaMeData, /offset \+= 450/);
+  assert.match(pandaMe, /All messages will be hidden only from your account/);
+  assert.match(messagesSheet, /onClearConversation/);
+  assert.match(messagesSheet, /testID="messages-clear-conversation"/);
 });
 
 test('duplicate friend requests stay pending instead of showing a sync failure', () => {
