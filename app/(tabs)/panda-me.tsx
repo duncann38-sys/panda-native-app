@@ -54,6 +54,7 @@ import {
   syncPandaProfileAvatarIfMissing,
   sendPandaFriendRequest,
   sendPandaMessage,
+  setPandaPlanGroupReminder,
   subscribeIncomingPandaRequests,
   subscribeOutgoingPandaRequests,
   subscribePandaBookings,
@@ -235,6 +236,19 @@ function invitationDeliveryCopy(names: string[], status: string) {
   return `${people} were added to the plan. Panda could not confirm phone delivery; the invitation remains in Panda Me.`;
 }
 
+function planUpdateDeliveryCopy(status: string) {
+  if (status === 'sent') {
+    return 'The plan update is in the group chat, and Panda alerted everyone with Friend message alerts enabled.';
+  }
+  if (status === 'no_enabled_recipients' || status === 'no_deliveries') {
+    return 'The plan update is in the group chat, but no phone alert was delivered.';
+  }
+  if (status === 'chat_failed') {
+    return 'The plan is saved, but Panda could not add an update to the group chat.';
+  }
+  return 'The plan update is in the group chat, but Panda could not confirm phone delivery.';
+}
+
 export default function PandaMeScreen() {
   const router = useRouter();
   const { messageThreadId, notificationMessageId, focusPlanId } = useLocalSearchParams<{
@@ -294,6 +308,7 @@ export default function PandaMeScreen() {
   const [messageInput, setMessageInput] = useState('');
   const [sendingMessage, setSendingMessage] = useState(false);
   const [venueName, setVenueName] = useState('');
+  const [occasionTitle, setOccasionTitle] = useState('');
   const [selectedVenue, setSelectedVenue] = useState<Venue | null>(null);
   const venueNameRef = useRef('');
   const venueInputRef = useRef<TextInput>(null);
@@ -473,13 +488,15 @@ export default function PandaMeScreen() {
     const isPermissionDenied = /permission[- ]denied|missing or insufficient permissions/i.test(
       `${error.name} ${error.message}`,
     );
+    const planListenerSource = error.message.match(/^Plan data listener: ([^;]+)/)?.[1];
+    const sourceDetail = planListenerSource ? ` (${planListenerSource})` : '';
     const errorCode =
       'code' in error && typeof (error as Error & { code?: unknown }).code === 'string'
         ? ` (${(error as Error & { code: string }).code})`
         : '';
     setPermissionNotice(
       isPermissionDenied
-        ? `Panda Me could not sync ${source}; Firestore denied access${errorCode}. Your plan may still be saved.`
+        ? `Panda Me could not sync ${source}${sourceDetail}; Firestore denied access${errorCode}. Your plan may still be saved.`
         : `Panda Me ${source} sync failed${errorCode}: ${error.message || 'Please try again.'}`,
     );
   };
@@ -1076,6 +1093,7 @@ export default function PandaMeScreen() {
     setConversationPlanThread(inviteThread);
     const initialVenue = preset?.name || '';
     setSelectedVenue(preset ?? null);
+    setOccasionTitle('');
     venueNameRef.current = initialVenue;
     setVenueName(initialVenue);
     setTableValidationError('');
@@ -1112,6 +1130,7 @@ export default function PandaMeScreen() {
 
   const editTable = (table: PandaTable) => {
     setEditingTable(table);
+    setOccasionTitle(table.occasionTitle || '');
     setSelectedVenue(favouriteVenues.find((venue) => venue.id === table.venuePlaceId) || null);
     venueNameRef.current = table.venueName;
     setVenueName(table.venueName);
@@ -1137,13 +1156,27 @@ export default function PandaMeScreen() {
           onPress: async () => {
             try {
               await cancelPandaTable(table.id);
+                let reminderCleanupFailed = false;
+                if (table.hostUid === account?.uid && table.groupReminderEnabled) {
+                  try {
+                    await setPandaPlanGroupReminder(table.id, false);
+                  } catch {
+                    reminderCleanupFailed = true;
+                  }
+                }
               if (account?.uid) {
                 try {
                   await syncPandaPlanReminder(account.uid, { ...table, status: 'cancelled' });
                 } catch {
-                  Alert.alert('Plan cancelled', 'The plan was cancelled, but this phone could not remove its reminder. Check your scheduled alerts.');
+                    reminderCleanupFailed = true;
                 }
               }
+                if (reminderCleanupFailed) {
+                  Alert.alert(
+                    'Plan cancelled',
+                    'The plan was cancelled, but Panda could not remove every reminder. Reopen the plan and check the reminder switch.',
+                  );
+                }
             } catch (error) {
               Alert.alert(
                 'Could not cancel',
@@ -1170,6 +1203,7 @@ export default function PandaMeScreen() {
     }
     setTableValidationError('');
     const requestedPartySize = Math.max(2, Math.min(12, Math.floor(Number(partySize) || 4)));
+    const requestedOccasionTitle = occasionTitle.trim().slice(0, 80);
     if (selectedGuests.length + 1 > requestedPartySize) {
       setTableValidationError('Increase the party size or remove a guest before saving.');
       return;
@@ -1192,7 +1226,16 @@ export default function PandaMeScreen() {
         }
       }
       if (editingTable) {
+        const planDetailsChanged =
+          (editingTable.occasionTitle || '') !== requestedOccasionTitle
+          || editingTable.venueName !== resolvedVenueName
+          || asLocalDateInput(editingTable.dateTime) !== asLocalDateInput(date)
+          || editingTable.partySize !== requestedPartySize
+          || (editingTable.neighborhood || '') !== (venueNeighborhood || liveArea || 'Nearby')
+          || (editingTable.venueAddress || '') !== venueAddress.trim()
+          || (editingTable.notes || '') !== tableNotes.trim();
         await updatePandaTable(editingTable.id, {
+          occasionTitle: requestedOccasionTitle,
           venueName: resolvedVenueName,
           venuePhoto: selectedVenue?.photoUris?.[0]?.uri
             ?? (resolvedVenueName === editingTable.venueName ? editingTable.venuePhoto ?? null : null),
@@ -1222,12 +1265,23 @@ export default function PandaMeScreen() {
           } catch {
             reminderSyncFailed = true;
           }
+          if (
+            editingTable.hostUid === account.uid
+            && editingTable.groupReminderEnabled
+          ) {
+            try {
+              await setPandaPlanGroupReminder(editingTable.id, true);
+            } catch {
+              reminderSyncFailed = true;
+            }
+          }
         }
         const addedGuests = selectedGuests.filter(
           (friend) => !editingTable.guestUids.includes(friend.uid),
         );
         let inviteResult: { notificationStatus: string } | null = null;
         let inviteFailure: unknown = null;
+        let groupUpdateStatus: string | null = null;
         if (addedGuests.length) {
           const inviteThread = threads.find((thread) =>
             thread.id === editingTable.threadId
@@ -1238,6 +1292,7 @@ export default function PandaMeScreen() {
             inviteResult = await addPandaGuestsToTable({
               table: {
                 ...editingTable,
+                occasionTitle: requestedOccasionTitle || undefined,
                 venueName: resolvedVenueName,
                 partySize: requestedPartySize,
               },
@@ -1248,6 +1303,40 @@ export default function PandaMeScreen() {
             });
           } catch (error) {
             inviteFailure = error;
+          }
+        } else if (planDetailsChanged && editingTable.guestUids.length > 1 && account) {
+          const existingThread = threads.find((thread) =>
+            thread.id === editingTable.threadId
+            || thread.bookingId === editingTable.id
+            || thread.lastMessage?.bookingId === editingTable.id,
+          );
+          const updateThread = existingThread || (editingTable.threadId ? {
+            id: editingTable.threadId,
+            bookingId: editingTable.id,
+            title: [requestedOccasionTitle, resolvedVenueName].filter(Boolean).join(' at '),
+            participantUids: editingTable.guestUids,
+            participantProfiles: [
+              profile,
+              ...friends.filter((friend) => editingTable.guestUids.includes(friend.uid)),
+            ],
+          } : null);
+          if (updateThread) {
+            try {
+              const planLabel = [requestedOccasionTitle, resolvedVenueName].filter(Boolean).join(' at ');
+              const result = await sendPandaMessage(
+                { ...updateThread, bookingId: editingTable.id },
+                account.uid,
+                `Plan updated: ${planLabel} · ${formatTableDate(date)}.`,
+                'table_invite',
+                undefined,
+                editingTable.id,
+              );
+              groupUpdateStatus = result.notificationStatus;
+            } catch {
+              groupUpdateStatus = 'chat_failed';
+            }
+          } else {
+            groupUpdateStatus = 'chat_failed';
           }
         }
         setTableOpen(false);
@@ -1260,19 +1349,22 @@ export default function PandaMeScreen() {
               ? 'The plan details were saved, but Panda could not add the guest. Publish the updated Firestore rules in Firebase Console, then try again.'
               : inviteFailure instanceof Error
                 ? inviteFailure.message
-                : 'The plan details were saved, but Panda could not add the guest.'}${reminderSyncFailed ? ' This phone could not update the scheduled reminder; reopen the plan and check it.' : ''}`,
+              : 'The plan details were saved, but Panda could not add the guest.'}${reminderSyncFailed ? ' Panda could not update every reminder; reopen the plan and check the reminder switch.' : ''}`,
           );
         } else {
           Alert.alert(
             'Plan updated',
             `${addedGuests.length && inviteResult
               ? invitationDeliveryCopy(addedGuests.map((friend) => friend.name), inviteResult.notificationStatus)
-              : 'Your shared table details are saved.'}${reminderSyncFailed ? ' This phone could not update the scheduled reminder; reopen the plan and check it.' : ''}`,
+              : groupUpdateStatus
+                ? planUpdateDeliveryCopy(groupUpdateStatus)
+              : 'Your shared table details are saved.'}${reminderSyncFailed ? ' Panda could not update every reminder; reopen the plan and check the reminder switch.' : ''}`,
           );
         }
       } else {
         const created = await createPandaTable({
           host: profile,
+          occasionTitle: requestedOccasionTitle,
           venueName: resolvedVenueName,
           venuePlaceId: selectedVenue?.source === 'google_places' ? selectedVenue.id : null,
           venuePhoto: selectedVenue?.photoUris?.[0]?.uri ?? null,
@@ -1289,8 +1381,9 @@ export default function PandaMeScreen() {
         });
         setTableOpen(false);
         setVenueName('');
-      venueNameRef.current = '';
-      setSelectedVenue(null);
+          setOccasionTitle('');
+          venueNameRef.current = '';
+          setSelectedVenue(null);
         setVenueAddress('');
         setTableNotes('');
         setSelectedGuests([]);
@@ -1420,6 +1513,32 @@ export default function PandaMeScreen() {
       pathname: '/venue/[id]',
       params: { id, venueData: JSON.stringify(venue) },
     });
+  };
+
+  const openPlanMessages = (table: PandaTable) => {
+    const linkedThread = threads.find((thread) =>
+      thread.id === table.threadId
+      || thread.bookingId === table.id
+      || thread.lastMessage?.bookingId === table.id,
+    );
+    const thread = linkedThread || (table.threadId ? {
+      id: table.threadId,
+      bookingId: table.id,
+      title: [table.occasionTitle, table.venueName].filter(Boolean).join(' at '),
+      participantUids: table.guestUids,
+      participantProfiles: [
+        ...(profile ? [profile] : []),
+        ...friends.filter((friend) => table.guestUids.includes(friend.uid)),
+      ],
+    } : null);
+    if (!thread) {
+      Alert.alert('Conversation unavailable', 'This plan does not have a linked group conversation yet.');
+      return;
+    }
+    setActiveThread({ ...thread, bookingId: table.id });
+    setSelectedMessageIds([]);
+    setMessageSelectionMode(false);
+    setMessagesOpen(true);
   };
 
   const openUber = async (destination: {
@@ -1668,6 +1787,7 @@ export default function PandaMeScreen() {
               guestStatuses={guestStatuses}
               home={home}
               onOpenVenue={openTableVenue}
+              onOpenMessages={openPlanMessages}
               onDirections={openPlanDirections}
               onUberThere={(table) => openUber({
                 formattedAddress: table.venueAddress || [table.venueName, table.neighborhood].filter(Boolean).join(', '),
@@ -2122,6 +2242,17 @@ export default function PandaMeScreen() {
                 keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
                 showsVerticalScrollIndicator
               >
+                <Text style={styles.inputLabel}>OCCASION TITLE (OPTIONAL)</Text>
+                <TextInput
+                  value={occasionTitle}
+                  onChangeText={setOccasionTitle}
+                  placeholder="Birthday, anniversary, celebration"
+                  placeholderTextColor={colors.mutedForeground}
+                  style={styles.input}
+                  maxLength={80}
+                  accessibilityLabel="Optional occasion title"
+                  returnKeyType="next"
+                />
                 <Text style={styles.inputLabel}>VENUE</Text>
                 <PandaMeVenueSearch
                   value={venueName}
