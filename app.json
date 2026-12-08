@@ -18,7 +18,7 @@
     },
     "android": {
       "package": "com.panda.pandamobile",
-    "versionCode": 147,
+    "versionCode":  148,
       "softwareKeyboardLayoutMode": "resize",
       "permissions": [
         "android.permission.ACCESS_COARSE_LOCATION",
