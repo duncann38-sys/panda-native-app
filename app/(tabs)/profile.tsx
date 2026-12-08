@@ -225,6 +225,7 @@ export default function ProfileScreen() {
       );
       setMessagePushEnabled(data.enabled === true);
     } catch (failure) {
+      if (enabled) setMessagePushEnabled(false);
       Alert.alert(
         'Message alerts',
         getMessageAlertFailureMessage(failure, 'Panda could not update message alerts.'),
