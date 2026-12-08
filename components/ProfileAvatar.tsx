@@ -45,6 +45,8 @@ export function ProfileAvatar({
           <Image
             source={source}
             contentFit="cover"
+            cachePolicy="memory"
+            transition={160}
             accessibilityLabel={`${cleanName || 'Panda'} profile photo`}
             style={[
               styles.photo,

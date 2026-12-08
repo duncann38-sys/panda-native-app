@@ -21,9 +21,11 @@ import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ProfileAvatar } from '@/components/ProfileAvatar';
 import { PandaPlanReminderControl } from '@/components/PandaPlanReminderControl';
+import { VenuePhotoCarousel } from '@/components/VenuePhotoCarousel';
 import { PANDA_RUNTIME_API } from '@/constants/services';
 import type { Venue } from '@/data/venues';
 import { useColors } from '@/hooks/useColors';
+import type { VenuePhotoItem } from '@/components/VenuePhoto';
 import {
   subscribePandaBookingGuests,
   type PandaFriend,
@@ -74,6 +76,7 @@ type PandaMessagesSheetProps = {
   onReact: (messageId: string, emoji: string) => void;
   onRespondToInvite: (bookingId: string, status: 'going' | 'declined') => void;
   onOpenBookings: () => void;
+  onOpenBookingsHistory: () => void;
 };
 
 function toDate(value: unknown): Date | null {
@@ -156,6 +159,7 @@ export function PandaMessagesSheet({
   onReact,
   onRespondToInvite,
   onOpenBookings,
+  onOpenBookingsHistory,
 }: PandaMessagesSheetProps) {
   const colors = useColors();
   const insets = useSafeAreaInsets();
@@ -181,7 +185,9 @@ export function PandaMessagesSheet({
   const [planGuests, setPlanGuests] = useState<PandaGuest[]>([]);
   const [planGuestsReady, setPlanGuestsReady] = useState(false);
   const [visibleMessageIds, setVisibleMessageIds] = useState<Set<string>>(() => new Set());
+  const [visibleShareVenueIds, setVisibleShareVenueIds] = useState<Set<string>>(() => new Set());
   const messageViewabilityConfig = useRef({ itemVisiblePercentThreshold: 15 }).current;
+  const shareVenueViewabilityConfig = useRef({ itemVisiblePercentThreshold: 10 }).current;
   const onMessageViewableItemsChanged = useRef(({
     viewableItems,
   }: {
@@ -193,6 +199,23 @@ export function PandaMessagesSheet({
         .filter((id): id is string => Boolean(id)),
     );
     setVisibleMessageIds(nextVisibleIds);
+  }).current;
+  const onShareVenueViewableItemsChanged = useRef(({
+    viewableItems,
+  }: {
+    viewableItems: ViewToken[];
+  }) => {
+    const nextVisibleIds = new Set(
+      viewableItems
+        .map((token) => (token.item as Venue | undefined)?.id)
+        .filter((id): id is string => Boolean(id)),
+    );
+    setVisibleShareVenueIds((current) => (
+      current.size === nextVisibleIds.size
+      && [...current].every((id) => nextVisibleIds.has(id))
+        ? current
+        : nextVisibleIds
+    ));
   }).current;
   const currentPlan = selectedPlanId ? tables.find((table) => table.id === selectedPlanId) : null;
   useEffect(() => {
@@ -326,19 +349,12 @@ export function PandaMessagesSheet({
                     showsVerticalScrollIndicator={false}
                   >
                   <View style={styles.planPreview}>
-                    {currentPlan.venuePhoto ? (
-                      <Image
-                        source={{ uri: currentPlan.venuePhoto }}
-                        cachePolicy="memory"
-                        contentFit="cover"
-                        style={styles.planPhoto}
-                        accessibilityLabel={`${currentPlan.venueName} venue photo`}
-                      />
-                    ) : (
-                      <View style={[styles.planPhoto, styles.planPhotoFallback]}>
-                        <Ionicons name="restaurant-outline" size={28} color={colors.green800} />
-                      </View>
-                    )}
+                    <PlanPhotoGallery
+                      key={currentPlan.id}
+                      table={currentPlan}
+                      colors={colors}
+                      styles={styles}
+                    />
                     <View style={styles.planPreviewBody}>
                       <Text style={styles.planEyebrow}>DINNER INVITATION</Text>
                       <Text style={styles.planName}>{currentPlan.venueName}</Text>
@@ -349,11 +365,6 @@ export function PandaMessagesSheet({
                       <Text style={styles.planAddress}>
                         {currentPlan.venueAddress || currentPlan.neighborhood || 'Address to be confirmed'}
                       </Text>
-                      {currentPlan.venuePhotoAttribution ? (
-                        <Text style={styles.planAttribution}>
-                          Photo: {currentPlan.venuePhotoAttribution}
-                        </Text>
-                      ) : null}
                       <Pressable
                         accessibilityRole="button"
                         accessibilityLabel={`Open directions to ${currentPlan.venueName}`}
@@ -672,6 +683,7 @@ export function PandaMessagesSheet({
                                   source={{ uri: attachedPlan.venuePhoto }}
                                   cachePolicy="memory"
                                   contentFit="cover"
+                                  transition={140}
                                   style={styles.sharedPlanPhoto}
                                   accessibilityLabel={`${attachedPlan.venueName} venue photo`}
                                 />
@@ -1126,6 +1138,20 @@ export function PandaMessagesSheet({
                 </Pressable>
               </View>
               <Text style={styles.shareSubtitle}>Choose a saved venue to send in this chat.</Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="View plan and booking history"
+                onPress={() => {
+                  setVenuePickerOpen(false);
+                  onOpenBookingsHistory();
+                }}
+                style={styles.shareViewPlansButton}
+                testID="messages-share-view-plans"
+              >
+                <Ionicons name="calendar-outline" size={16} color={colors.green800} />
+                <Text style={styles.shareViewPlansText}>View plans</Text>
+                <Ionicons name="arrow-forward" size={14} color={colors.green800} />
+              </Pressable>
               <View style={styles.shareSearchBox}>
                 <Ionicons name="search-outline" size={17} color={colors.green800} />
                 <TextInput
@@ -1143,38 +1169,20 @@ export function PandaMessagesSheet({
                   data={filteredShareableVenues}
                   keyExtractor={(venue) => venue.id}
                   keyboardShouldPersistTaps="handled"
+                  onViewableItemsChanged={onShareVenueViewableItemsChanged}
                   style={styles.shareList}
+                  viewabilityConfig={shareVenueViewabilityConfig}
                   renderItem={({ item: venue }) => (
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={`Send ${venue.name} to this conversation`}
+                    <ShareableVenuePickerRow
+                      venue={venue}
+                      isVisible={visibleShareVenueIds.has(venue.id)}
+                      colors={colors}
+                      styles={styles}
                       onPress={() => {
                         setVenuePickerOpen(false);
                         onShareVenue(venue);
                       }}
-                      style={styles.shareVenueRow}
-                      testID={`messages-share-venue-${venue.id}`}
-                    >
-                      {venue.photoUris?.[0]?.uri ? (
-                        <Image
-                          source={{ uri: venue.photoUris[0].uri }}
-                          cachePolicy="memory"
-                          contentFit="cover"
-                          style={styles.shareVenuePhoto}
-                        />
-                      ) : (
-                        <View style={[styles.shareVenuePhoto, styles.shareVenuePhotoFallback]}>
-                          <Ionicons name="restaurant-outline" size={20} color={colors.green800} />
-                        </View>
-                      )}
-                      <View style={styles.shareVenueCopy}>
-                        <Text style={styles.shareVenueName} numberOfLines={1}>{venue.name}</Text>
-                        <Text style={styles.shareVenueMeta} numberOfLines={1}>
-                          {[venue.category, venue.neighborhood].filter(Boolean).join(' · ')}
-                        </Text>
-                      </View>
-                      <Ionicons name="arrow-up-circle-outline" size={22} color={colors.green800} />
-                    </Pressable>
+                    />
                   )}
                   ListEmptyComponent={
                     <Text style={styles.shareEmpty}>
@@ -1207,6 +1215,213 @@ function resolveSharedVenuePhotoUri(value: unknown) {
   if (/^(https?:|data:|file:)/i.test(uri)) return uri;
   if (uri.startsWith('/')) return `${PANDA_RUNTIME_API.replace(/\/+$/, '')}${uri}`;
   return undefined;
+}
+
+function formatPhotoAttribution(value: unknown, fallback: string) {
+  const names = Array.isArray(value)
+    ? value
+      .map((item) => item && typeof item === 'object' && 'displayName' in item
+        && typeof item.displayName === 'string'
+        ? item.displayName.trim()
+        : '')
+      .filter(Boolean)
+    : [];
+  if (names.length) return names.join(', ');
+  return typeof value === 'string' && value.trim() ? value.trim() : fallback;
+}
+
+function ShareableVenuePickerRow({
+  venue,
+  isVisible,
+  colors,
+  styles,
+  onPress,
+}: {
+  venue: Venue;
+  isVisible: boolean;
+  colors: ReturnType<typeof useColors>;
+  styles: ReturnType<typeof createStyles>;
+  onPress: () => void;
+}) {
+  const [resolvedPhotoUri, setResolvedPhotoUri] = useState<string | null>(null);
+  const [photoRequestFinished, setPhotoRequestFinished] = useState(false);
+  const [imageFailed, setImageFailed] = useState(false);
+  const storedPhotoUri = resolveSharedVenuePhotoUri(
+    venue.photoUris?.[0]?.uri || venue.primaryPhotoPath,
+  );
+  const photoUri = resolvedPhotoUri || storedPhotoUri;
+
+  useEffect(() => {
+    setImageFailed(false);
+  }, [photoUri]);
+
+  useEffect(() => {
+    if (
+      !isVisible
+      || photoRequestFinished
+      || venue.source !== 'google_places'
+      || !venue.id
+      || (storedPhotoUri && !imageFailed)
+    ) return undefined;
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15_000);
+    void fetch(
+      `${PANDA_RUNTIME_API.replace(/\/+$/, '')}/api/partner/venues/${encodeURIComponent(venue.id)}/photos?limit=1`,
+      { signal: controller.signal },
+    )
+      .then(async (response) => {
+        if (!response.ok) return undefined;
+        const payload = await response.json() as {
+          photos?: Array<{ path?: unknown }>;
+        };
+        const photo = payload.photos?.find((item) => resolveSharedVenuePhotoUri(item.path));
+        return resolveSharedVenuePhotoUri(photo?.path) || undefined;
+      })
+      .then((uri) => {
+        if (controller.signal.aborted) return;
+        if (uri) setResolvedPhotoUri(uri);
+        setPhotoRequestFinished(true);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setPhotoRequestFinished(true);
+      })
+      .finally(() => clearTimeout(timeout));
+
+    return () => {
+      clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [imageFailed, isVisible, photoRequestFinished, storedPhotoUri, venue.id, venue.source]);
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Send ${venue.name} to this conversation`}
+      onPress={onPress}
+      style={styles.shareVenueRow}
+      testID={`messages-share-venue-${venue.id}`}
+    >
+      {photoUri && !imageFailed ? (
+        <Image
+          source={{ uri: photoUri }}
+          cachePolicy="memory"
+          contentFit="cover"
+          transition={140}
+          recyclingKey={venue.id}
+          onError={() => setImageFailed(true)}
+          style={styles.shareVenuePhoto}
+          accessibilityLabel={`${venue.name} venue photo`}
+        />
+      ) : (
+        <View style={[styles.shareVenuePhoto, styles.shareVenuePhotoFallback]}>
+          <Ionicons name="restaurant-outline" size={20} color={colors.green800} />
+        </View>
+      )}
+      <View style={styles.shareVenueCopy}>
+        <Text style={styles.shareVenueName} numberOfLines={1}>{venue.name}</Text>
+        <Text style={styles.shareVenueMeta} numberOfLines={1}>
+          {[venue.category, venue.neighborhood].filter(Boolean).join(' · ')}
+        </Text>
+      </View>
+      <Ionicons name="arrow-up-circle-outline" size={22} color={colors.green800} />
+    </Pressable>
+  );
+}
+
+function PlanPhotoGallery({
+  table,
+  colors,
+  styles,
+}: {
+  table: PandaTable;
+  colors: ReturnType<typeof useColors>;
+  styles: ReturnType<typeof createStyles>;
+}) {
+  const savedUri = resolveSharedVenuePhotoUri(table.venuePhoto);
+  const [photos, setPhotos] = useState<VenuePhotoItem[]>(() => savedUri
+    ? [{ uri: savedUri, attribution: table.venuePhotoAttribution || table.venueName }]
+    : []);
+  const [selectedIndex, setSelectedIndex] = useState(0);
+  const apiBase = PANDA_RUNTIME_API.replace(/\/+$/, '');
+  const photoSignature = photos.map((photo) => photo.uri).join('|');
+
+  useEffect(() => {
+    if (!table.venuePlaceId) return undefined;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15_000);
+    void fetch(
+      `${apiBase}/api/partner/venues/${encodeURIComponent(table.venuePlaceId)}/photos?limit=5`,
+      { signal: controller.signal },
+    )
+      .then(async (response) => {
+        if (!response.ok) return [];
+        const payload = await response.json() as {
+          photos?: Array<{ path?: unknown; attribution?: unknown }>;
+        };
+        const unique = new Map<string, VenuePhotoItem>();
+        for (const photo of payload.photos ?? []) {
+          const uri = resolveSharedVenuePhotoUri(photo.path);
+          if (!uri || unique.has(uri)) continue;
+          unique.set(uri, {
+            uri,
+            attribution: formatPhotoAttribution(
+              photo.attribution,
+              table.venuePhotoAttribution || table.venueName,
+            ),
+          });
+        }
+        return [...unique.values()].slice(0, 5);
+      })
+      .then((nextPhotos) => {
+        if (!controller.signal.aborted && nextPhotos.length) {
+          setPhotos(nextPhotos);
+          setSelectedIndex(0);
+        }
+      })
+      .catch(() => {
+        // Keep the saved cover or the branded fallback when photo lookup is unavailable.
+      })
+      .finally(() => clearTimeout(timeout));
+
+    return () => {
+      clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [apiBase, table.venueName, table.venuePhotoAttribution, table.venuePlaceId]);
+
+  useEffect(() => {
+    setSelectedIndex(0);
+  }, [photoSignature]);
+
+  if (!photos.length) {
+    return (
+      <View style={[styles.planPhoto, styles.planPhotoFallback]}>
+        <Ionicons name="restaurant-outline" size={28} color={colors.green800} />
+      </View>
+    );
+  }
+
+  const activePhoto = photos[Math.min(selectedIndex, photos.length - 1)];
+  return (
+    <>
+      <VenuePhotoCarousel
+        key={`${table.id}:${photoSignature}`}
+        venueId={table.venuePlaceId || table.id}
+        venueName={table.venueName}
+        photos={photos}
+        height={180}
+        prefetchAdjacentPhotos
+        showPagination
+        onIndexChange={setSelectedIndex}
+      />
+      {activePhoto?.attribution ? (
+        <Text style={[styles.planAttribution, styles.planPhotoCaption]} numberOfLines={1}>
+          Photo: {activePhoto.attribution}
+        </Text>
+      ) : null}
+    </>
+  );
 }
 
 function SharedVenueMessageCard({
@@ -1289,6 +1504,7 @@ function SharedVenueMessageCard({
           source={{ uri: photoUri }}
           cachePolicy="memory"
           contentFit="cover"
+          transition={140}
           onError={() => setImageFailed(true)}
           style={styles.sharedPhoto}
         />
@@ -1672,6 +1888,20 @@ function createStyles(c: ReturnType<typeof useColors>) {
     shareHeader: { alignItems: 'center', flexDirection: 'row', gap: 12, justifyContent: 'space-between' },
     shareTitle: { color: c.foreground, fontFamily: 'Georgia', fontSize: 22, marginTop: 5 },
     shareSubtitle: { color: c.mutedForeground, fontFamily: 'Inter_400Regular', fontSize: 11, lineHeight: 16, marginBottom: 12, marginTop: 6 },
+    shareViewPlansButton: {
+      alignItems: 'center',
+      alignSelf: 'flex-start',
+      backgroundColor: c.secondary,
+      borderColor: c.border,
+      borderRadius: 11,
+      borderWidth: 1,
+      flexDirection: 'row',
+      gap: 7,
+      marginTop: -4,
+      minHeight: 34,
+      paddingHorizontal: 10,
+    },
+    shareViewPlansText: { color: c.green800, fontFamily: 'Inter_700Bold', fontSize: 10 },
     shareSearchBox: {
       alignItems: 'center',
       backgroundColor: c.secondary,
@@ -1784,6 +2014,7 @@ function createStyles(c: ReturnType<typeof useColors>) {
     planDetailsContent: { paddingBottom: 20 },
     planPhoto: { height: 180, width: '100%' },
     planPhotoFallback: { alignItems: 'center', backgroundColor: c.mint100, justifyContent: 'center' },
+    planPhotoCaption: { marginTop: 0, paddingHorizontal: 12, paddingVertical: 5 },
     planPreviewBody: { padding: 16 },
     planEyebrow: { color: c.goldDeep, fontFamily: 'Inter_700Bold', fontSize: 9, letterSpacing: 1.2 },
     planName: { color: c.foreground, fontFamily: 'Georgia', fontSize: 24, marginTop: 7 },

@@ -73,7 +73,7 @@ export function SuggestionRow({
             height={74}
             maxDimension={400}
             photoVisibilitySurface={activitySurface === 'discovery' ? 'discovery' : undefined}
-            showPagination={activitySurface !== 'discovery'}
+            showPagination={false}
           />
         </View>
         <View style={styles.copy}>

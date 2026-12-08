@@ -113,6 +113,7 @@ export function VenuePhotoCarousel({
   prefetchAdjacentPhotos = false,
   showPagination = true,
   onFirstPhotoLoad,
+  onIndexChange,
 }: {
   venueId: string;
   venueName: string;
@@ -122,6 +123,7 @@ export function VenuePhotoCarousel({
   prefetchAdjacentPhotos?: boolean;
   showPagination?: boolean;
   onFirstPhotoLoad?: () => void;
+  onIndexChange?: (index: number) => void;
 }) {
   const colors = useColors();
   const scrollRef = useRef<ScrollView>(null);
@@ -195,8 +197,9 @@ export function VenuePhotoCarousel({
         : activeIndexRef.current);
       activeIndexRef.current = next;
       setSelectedIndex(next);
+      onIndexChange?.(next);
     }
-  }, [containerWidth, photos.length]);
+  }, [containerWidth, onIndexChange, photos.length]);
 
   const goToPhoto = useCallback((index: number) => {
     const target = Math.max(0, Math.min(photos.length - 1, index));
@@ -208,11 +211,12 @@ export function VenuePhotoCarousel({
         : activeIndexRef.current);
       activeIndexRef.current = target;
       setSelectedIndex(target);
+      onIndexChange?.(target);
     }
     if (containerWidth) {
       scrollRef.current?.scrollTo({ x: target * containerWidth, y: 0, animated: true });
     }
-  }, [containerWidth, photos.length]);
+  }, [containerWidth, onIndexChange, photos.length]);
 
   return (
     <View
@@ -265,7 +269,6 @@ export function VenuePhotoCarousel({
                   index={index}
                   photoCount={photos.length}
                   active={index === selectedIndex}
-                  backgroundColor="transparent"
                   transition={transition}
                   cachePolicy="memory"
                   onLoad={() => handlePhotoLoad(index)}

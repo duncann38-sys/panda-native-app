@@ -22,7 +22,9 @@ service cloud.firestore {
     }
     function acceptedRequest(requestId, ownerUid, friendUid) {
       let requestPath = /databases/$(database)/documents/friend_requests/$(requestId);
-      return requestId is string && existsAfter(requestPath) && getAfter(requestPath).data.status == 'accepted'
+      return requestId is string && exists(requestPath) && existsAfter(requestPath)
+        && get(requestPath).data.status == 'pending'
+        && getAfter(requestPath).data.status == 'accepted'
         && ((getAfter(requestPath).data.fromUid == ownerUid && getAfter(requestPath).data.toUid == friendUid)
           || (getAfter(requestPath).data.fromUid == friendUid && getAfter(requestPath).data.toUid == ownerUid))
         && (request.auth.uid == ownerUid || request.auth.uid == friendUid);
@@ -53,7 +55,10 @@ service cloud.firestore {
           && request.resource.data.requestId is string
           && request.resource.data.keys().hasOnly(['uid', 'name', 'handle', 'avatar', 'requestId', 'since'])
           && acceptedRequest(request.resource.data.requestId, uid, friendUid);
-        allow update: if false;
+        allow update: if request.resource.data.uid == friendUid
+          && request.resource.data.requestId is string
+          && request.resource.data.keys().hasOnly(['uid', 'name', 'handle', 'avatar', 'requestId', 'since'])
+          && acceptedRequest(request.resource.data.requestId, uid, friendUid);
         allow delete: if isOwner(uid);
       }
 
@@ -99,7 +104,7 @@ service cloud.firestore {
       allow create: if isOwner(uid) && request.resource.data.uid == uid
         && request.resource.data.keys().hasOnly(['uid', 'name', 'handle', 'handleLower', 'avatar', 'displayNameLower', 'discoverable', 'createdAt', 'updatedAt']);
       allow update: if isOwner(uid) && request.resource.data.uid == uid
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'handle', 'handleLower', 'avatar', 'displayNameLower', 'discoverable', 'updatedAt']);
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['uid', 'name', 'handle', 'handleLower', 'avatar', 'displayNameLower', 'discoverable', 'updatedAt']);
       allow delete: if false;
     }
 

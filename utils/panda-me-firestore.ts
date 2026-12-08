@@ -246,6 +246,7 @@ export async function ensurePandaMeProfile(
   const userNeedsProfile = !userSnapshot.exists() || !oldUser.handle || !oldUser.name;
   const publicNeedsProfile =
     !publicSnapshot.exists() ||
+    oldPublic.uid !== uid ||
     !oldPublic.handleLower ||
     typeof oldPublic.discoverable !== 'boolean';
   if (userNeedsProfile)

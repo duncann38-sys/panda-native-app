@@ -1675,6 +1675,8 @@ export default function PandaMeScreen() {
                           source={{ uri: photoUri }}
                           cachePolicy="memory"
                           contentFit="cover"
+                          transition={160}
+                          recyclingKey={item.placeId}
                           style={styles.pulsePhoto}
                         />
                       ) : (
@@ -2304,6 +2306,11 @@ export default function PandaMeScreen() {
           setMessagesOpen(false);
           setActiveThread(null);
           scrollToPlans();
+        }}
+        onOpenBookingsHistory={() => {
+          setMessagesOpen(false);
+          setActiveThread(null);
+          router.push('/bookings');
         }}
       />
     </View>

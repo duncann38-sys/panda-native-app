@@ -31,6 +31,19 @@ test('Panda Me rules protect profile data and allow only accepted-friend feature
       ...profile('hidden', 'Hidden'),
       discoverable: false,
     }));
+    await env.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), 'panda_profiles', 'legacy'), {
+        name: 'Legacy', handle: 'legacy-1234', handleLower: 'legacy-1234',
+        avatar: null, displayNameLower: 'legacy', discoverable: true,
+        createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+      });
+    });
+    const legacy = env.authenticatedContext('legacy').firestore();
+    await assertSucceeds(updateDoc(doc(legacy, 'panda_profiles', 'legacy'), {
+      uid: 'legacy', avatar: 'data:image/jpeg;base64,YWJj', updatedAt: serverTimestamp(),
+    }));
+    const refreshedLegacy = await assertSucceeds(getDoc(doc(alice, 'panda_profiles', 'legacy')));
+    assert.equal(refreshedLegacy.data().avatar, 'data:image/jpeg;base64,YWJj');
     await assertFails(getDoc(doc(alice, 'panda_profiles', 'hidden')));
     await env.withSecurityRulesDisabled(async (context) => {
       await setDoc(doc(context.firestore(), 'users', 'hidden', 'friends', 'alice'), { uid: 'alice' });
@@ -87,6 +100,12 @@ test('Panda Me rules protect profile data and allow only accepted-friend feature
     )));
     await assertFails(getDoc(doc(mallory, 'friend_requests', requestRef.id)));
 
+    await env.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), 'users', 'alice', 'friends', 'bob'), {
+        uid: 'bob', name: 'Bob', handle: 'bob-old', avatar: null,
+        requestId: requestRef.id, since: Timestamp.fromDate(new Date()),
+      });
+    });
     const bobRequestRef = doc(bob, 'friend_requests', requestRef.id);
     await assertSucceeds(runTransaction(bob, async (transaction) => {
       const requestSnapshot = await transaction.get(bobRequestRef);
@@ -100,6 +119,13 @@ test('Panda Me rules protect profile data and allow only accepted-friend feature
         uid: 'alice', name: 'Alice', handle: 'alice-1234', avatar: null,
         requestId: requestRef.id, since: serverTimestamp(),
       });
+    }));
+    const aliceFriend = await assertSucceeds(getDoc(doc(alice, 'users', 'alice', 'friends', 'bob')));
+    const bobFriend = await assertSucceeds(getDoc(doc(bob, 'users', 'bob', 'friends', 'alice')));
+    assert.equal(aliceFriend.data().uid, 'bob');
+    assert.equal(bobFriend.data().uid, 'alice');
+    await assertFails(updateDoc(doc(bob, 'users', 'bob', 'friends', 'alice'), {
+      name: 'Forged name',
     }));
     await assertSucceeds(updateDoc(doc(alice, 'panda_profiles', 'alice'), {
       discoverable: false,

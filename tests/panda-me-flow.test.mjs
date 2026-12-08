@@ -17,6 +17,7 @@ const planCards = fs.readFileSync(new URL('../components/PandaMePlanCards.tsx', 
 const bookingReminders = fs.readFileSync(new URL('../utils/booking-reminders.ts', import.meta.url), 'utf8');
 const reminderControl = fs.readFileSync(new URL('../components/PandaPlanReminderControl.tsx', import.meta.url), 'utf8');
 const alertErrors = fs.readFileSync(new URL('../utils/message-alert-errors.ts', import.meta.url), 'utf8');
+const photoCarousel = fs.readFileSync(new URL('../components/VenuePhotoCarousel.tsx', import.meta.url), 'utf8');
 
 test('table plans use the live venue input and show validation inline', () => {
   assert.match(pandaMe, /venueNameRef\.current\.trim\(\)/);
@@ -172,6 +173,7 @@ test('profile photo changes sync to Panda Me and conversation profiles', () => {
   assert.match(profile, /ImageManipulator\.manipulateAsync/);
   assert.match(profile, /savePandaProfileAvatar\(account\.uid, sharedAvatar\)/);
   assert.match(pandaMeData, /subscribePandaProfile/);
+  assert.match(pandaMeData, /oldPublic\.uid !== uid/);
   assert.match(pandaMeData, /subscribePandaFriends/);
   assert.match(messagesSheet, /senderProfilesByUid\.get\(message\.senderUid\)/);
   assert.match(tabs, /subscribePandaProfile/);
@@ -203,6 +205,25 @@ test('restaurant shares preserve useful venue details without saving photos', ()
   assert.match(messagesSheet, /venue\.website/);
   assert.match(messagesSheet, /venue\.fullAddress/);
   assert.doesNotMatch(pandaMe, /photoUri,\s*photoAttribution/);
+});
+
+test('shared plans show a swipeable multi-photo gallery with photo credits', () => {
+  assert.match(messagesSheet, /function PlanPhotoGallery/);
+  assert.match(messagesSheet, /photos\?limit=5/);
+  assert.match(messagesSheet, /<VenuePhotoCarousel/);
+  assert.match(messagesSheet, /prefetchAdjacentPhotos/);
+  assert.match(messagesSheet, /Photo: \{activePhoto\.attribution\}/);
+  assert.match(photoCarousel, /pagingEnabled/);
+  assert.match(photoCarousel, /cachePolicy="memory"/);
+  assert.match(photoCarousel, /onIndexChange\?\.\(next\)/);
+});
+
+test('Share a place shows on-demand photos and opens booking history from View plans', () => {
+  assert.match(messagesSheet, /onViewableItemsChanged=\{onShareVenueViewableItemsChanged\}/);
+  assert.match(messagesSheet, /photos\?limit=1/);
+  assert.match(messagesSheet, /cachePolicy="memory"/);
+  assert.match(messagesSheet, /testID="messages-share-view-plans"/);
+  assert.match(pandaMe, /onOpenBookingsHistory=\{\(\) => \{[\s\S]*?router\.push\('\/bookings'\)/);
 });
 
 test('Android Firebase installation failures show actionable setup guidance', () => {

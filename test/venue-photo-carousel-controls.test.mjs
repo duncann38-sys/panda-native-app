@@ -74,11 +74,12 @@ test('pagination dots are touch targets that do not bubble into the venue card',
   assert.match(carousel, /scrollRef\.current\?\.scrollTo\(\{ x: target \* containerWidth, y: 0, animated: true \}\)/);
 });
 
-test('Discovery listing photos hide dots while saved rows can keep them', () => {
+test('listing and saved-favourite photos hide dots while remaining swipeable', () => {
   const suggestion = readFileSync(new URL('../components/SuggestionRow.tsx', import.meta.url), 'utf8');
   const newRestaurants = readFileSync(new URL('../app/new-restaurants.tsx', import.meta.url), 'utf8');
 
-  assert.match(suggestion, /showPagination=\{activitySurface !== 'discovery'\}/);
+  assert.match(suggestion, /showPagination=\{false\}/);
+  assert.match(carousel, /pagingEnabled/);
   assert.match(newRestaurants, /showPhotoPagination=\{false\}/);
 });
 
