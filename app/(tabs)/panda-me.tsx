@@ -61,6 +61,7 @@ import {
   subscribePandaHiddenThreads,
   subscribePandaMessages,
   subscribePandaPromotions,
+  subscribePandaProfile,
   subscribePandaThreads,
   togglePandaMessageReaction,
   updatePandaTable,
@@ -523,6 +524,7 @@ export default function PandaMeScreen() {
       return;
     }
     let live = true;
+    let offProfile = () => {};
     let offFriends = () => {};
     let offRequests = () => {};
     let offTables = () => {};
@@ -533,6 +535,35 @@ export default function PandaMeScreen() {
       .then((value) => {
         if (!live) return;
         setProfile(value);
+        offProfile = subscribePandaProfile(
+          account.uid,
+          (data) => {
+            if (!data) return;
+            setProfile((current) => {
+              if (!current) return current;
+              const name = typeof data.name === 'string' ? data.name : current.name;
+              const handle = typeof data.handle === 'string' ? data.handle : current.handle;
+              return {
+                ...current,
+                name,
+                handle,
+                handleLower: typeof data.handleLower === 'string'
+                  ? data.handleLower
+                  : handle.toLowerCase(),
+                avatar: typeof data.avatar === 'string' || data.avatar === null
+                  ? data.avatar
+                  : current.avatar,
+                displayNameLower: typeof data.displayNameLower === 'string'
+                  ? data.displayNameLower
+                  : name.toLowerCase(),
+                discoverable: typeof data.discoverable === 'boolean'
+                  ? data.discoverable
+                  : current.discoverable,
+              };
+            });
+          },
+          reportPandaMeSourceError('your profile'),
+        );
         offFriends = subscribePandaFriends(account.uid, setFriends, reportPandaMeSourceError('your friends'));
         offRequests = subscribeIncomingPandaRequests(account.uid, setRequests, reportPandaMeSourceError('friend requests'));
         offTables = subscribePandaBookings(account.uid, setTables, reportPandaMeSourceError('your plans'));
@@ -550,6 +581,7 @@ export default function PandaMeScreen() {
       });
     return () => {
       live = false;
+      offProfile();
       offFriends();
       offRequests();
       offTables();
