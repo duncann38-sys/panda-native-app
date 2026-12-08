@@ -1,4 +1,24 @@
 const fs = require('node:fs');
+const path = require('node:path');
+
+function resolveGoogleServicesFile({
+  appRoot = __dirname,
+  configuredFile = process.env.GOOGLE_SERVICES_JSON,
+  isEasAndroidBuild = process.env.EAS_BUILD_PLATFORM === 'android',
+} = {}) {
+  const configuredPath = typeof configuredFile === 'string' ? configuredFile.trim() : '';
+  if (configuredPath) {
+    return path.isAbsolute(configuredPath)
+      ? configuredPath
+      : path.resolve(appRoot, configuredPath);
+  }
+
+  // Never let a checked-in/local file silently replace the EAS Preview file.
+  if (isEasAndroidBuild) return null;
+
+  const localFallback = path.join(appRoot, 'google-services.json');
+  return fs.existsSync(localFallback) ? localFallback : null;
+}
 
 function validateGoogleServicesFile(filePath, expectedProjectId, expectedPackage) {
   let firebaseConfig;
@@ -12,26 +32,35 @@ function validateGoogleServicesFile(filePath, expectedProjectId, expectedPackage
     throw new Error('Android Firebase project does not match the Panda account project.');
   }
 
-  const hasMatchingAndroidApp = Array.isArray(firebaseConfig.client)
-    && firebaseConfig.client.some(
+  const matchingAndroidApp = Array.isArray(firebaseConfig.client)
+    ? firebaseConfig.client.find(
       (client) => client.client_info?.android_client_info?.package_name === expectedPackage,
-    );
-  if (!hasMatchingAndroidApp) {
+    )
+    : undefined;
+  if (!matchingAndroidApp) {
     throw new Error('Android Firebase configuration is missing the Panda app registration.');
+  }
+  const hasAndroidApiKey = Array.isArray(matchingAndroidApp.api_key)
+    && matchingAndroidApp.api_key.some(
+      (entry) => typeof entry.current_key === 'string' && entry.current_key.trim().length > 0,
+    );
+  if (!hasAndroidApiKey) {
+    throw new Error('Android Firebase configuration is missing the app API key.');
   }
 }
 
-module.exports = ({ config }) => {
+const appConfig = ({ config }) => {
   const key = process.env.GOOGLE_MAPS_ANDROID_KEY;
-  const googleServicesFile = process.env.GOOGLE_SERVICES_JSON;
+  const isEasAndroidBuild = process.env.EAS_BUILD_PLATFORM === 'android';
+  const googleServicesFile = resolveGoogleServicesFile({ isEasAndroidBuild });
   if (process.env.EAS_BUILD_PLATFORM === 'android' && !key) {
     throw new Error('Android Google Maps configuration is missing. Refusing to build a crashing Map tab.');
   }
-  if (process.env.EAS_BUILD_PLATFORM === 'android' && !googleServicesFile) {
-    throw new Error('Android Firebase configuration is missing. GOOGLE_SERVICES_JSON must be an EAS file environment variable.');
+  if (isEasAndroidBuild && !googleServicesFile) {
+    throw new Error('Android Firebase configuration is missing. Set GOOGLE_SERVICES_JSON as an EAS file variable for this build environment.');
   }
   if (googleServicesFile && !fs.existsSync(googleServicesFile)) {
-    throw new Error('GOOGLE_SERVICES_JSON must point to an existing google-services.json file.');
+    throw new Error('GOOGLE_SERVICES_JSON must point to an existing google-services.json file; no local fallback is used for EAS Android builds.');
   }
   if (googleServicesFile) {
     validateGoogleServicesFile(
@@ -40,13 +69,19 @@ module.exports = ({ config }) => {
       config.android?.package,
     );
   }
+  const android = { ...(config.android || {}) };
+  // Do not inherit a stale static app.json value when the EAS file variable is absent.
+  delete android.googleServicesFile;
   return {
     ...config,
     plugins: [...(config.plugins || []), '@react-native-community/datetimepicker'],
     android: {
-      ...config.android,
+      ...android,
       ...(googleServicesFile && { googleServicesFile }),
       config: { ...config.android?.config, googleMaps: { apiKey: key } },
     },
   };
 };
+
+module.exports = appConfig;
+module.exports.resolveGoogleServicesFile = resolveGoogleServicesFile;
