@@ -2,7 +2,6 @@ import { Feather, Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
 import { useFocusEffect, useRouter } from 'expo-router';
-import * as ImageManipulator from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Location from 'expo-location';
@@ -25,7 +24,11 @@ import {
 } from '@/utils/profile-preferences';
 import { profilePreferenceStore } from '@/utils/profile-preferences-store';
 import { ensurePandaMeProfile, savePandaProfileAvatar } from '@/utils/panda-me-firestore';
-import { persistProfileAvatar, removeProfileAvatar } from '@/utils/profile-avatar';
+import {
+  persistProfileAvatar,
+  prepareSharedProfileAvatar,
+  removeProfileAvatar,
+} from '@/utils/profile-avatar';
 import { getMessageAlertFailureMessage } from '@/utils/message-alert-errors';
 import { PANDA_PRODUCTION_API } from '@/constants/services';
 
@@ -442,19 +445,10 @@ export default function ProfileScreen() {
       const avatarUri = result.canceled ? null : result.assets[0]?.uri;
       if (!avatarUri) return;
 
-      const optimized = await ImageManipulator.manipulateAsync(
-        avatarUri,
-        [{ resize: { width: 192, height: 192 } }],
-        { compress: 0.62, format: ImageManipulator.SaveFormat.JPEG, base64: true },
-      );
-      if (!optimized.base64) throw new Error('Panda could not prepare a small profile photo.');
-      const sharedAvatar = `data:image/jpeg;base64,${optimized.base64}`;
-      if (sharedAvatar.length > 350_000) {
-        throw new Error('Choose a simpler photo. Panda could not safely sync this image.');
-      }
+      const { sharedAvatar, optimizedUri } = await prepareSharedProfileAvatar(avatarUri);
       copiedUri = Platform.OS === 'web'
         ? sharedAvatar
-        : await persistProfileAvatar(optimized.uri, FileSystem);
+        : await persistProfileAvatar(optimizedUri, FileSystem);
       if (account?.uid) {
         await ensurePandaMeProfile(account.uid, account.name);
         await savePandaProfileAvatar(account.uid, sharedAvatar);
