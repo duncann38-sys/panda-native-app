@@ -93,6 +93,18 @@ function RootLayoutNav() {
         });
         return;
       }
+      if (notificationType === 'PANDA_PLAN_REMINDER') {
+        const bookingId = typeof data?.bookingId === 'string' ? data.bookingId : '';
+        if (!bookingId) return;
+        const id = response.notification.request.identifier;
+        if (handledOpeningNotification.current === id) return;
+        handledOpeningNotification.current = id;
+        router.push({
+          pathname: '/(tabs)/panda-me',
+          params: { focusPlanId: bookingId },
+        });
+        return;
+      }
       if (notificationType !== 'NEW_OPENINGS_WEEKLY' && notificationType !== 'NEW_OPENINGS_WEEKLY_TEST') return;
       const id = response.notification.request.identifier;
       if (handledOpeningNotification.current === id) return;

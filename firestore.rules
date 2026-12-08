@@ -129,14 +129,16 @@ service cloud.firestore {
       allow create: if signedIn() && request.resource.data.hostUid == request.auth.uid
         && request.resource.data.guestUids is list
         && request.resource.data.guestUids[0] == request.auth.uid && request.resource.data.guestUids.size() >= 1 && request.resource.data.guestUids.size() <= 12 && request.resource.data.partySize is int && request.resource.data.partySize >= 2 && request.resource.data.partySize <= 12 && request.resource.data.guestUids.size() <= request.resource.data.partySize
-        && request.resource.data.keys().hasOnly(['hostUid', 'threadId', 'venuePlaceId', 'venueName', 'venuePhoto', 'venuePhotoAttribution', 'neighborhood', 'venueAddress', 'venueLat', 'venueLng', 'dateTime', 'partySize', 'notes', 'status', 'source', 'promotionId', 'guestUids', 'createdAt', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['hostUid', 'threadId', 'occasionTitle', 'venuePlaceId', 'venueName', 'venuePhoto', 'venuePhotoAttribution', 'neighborhood', 'venueAddress', 'venueLat', 'venueLng', 'dateTime', 'partySize', 'notes', 'status', 'source', 'promotionId', 'guestUids', 'createdAt', 'updatedAt'])
         && (!('threadId' in request.resource.data) || (request.resource.data.threadId is string && request.resource.data.threadId.size() <= 150 && request.resource.data.guestUids.size() > 1))
+        && (!('occasionTitle' in request.resource.data) || (request.resource.data.occasionTitle is string && request.resource.data.occasionTitle.size() <= 80))
         && (!('venuePhotoAttribution' in request.resource.data) || request.resource.data.venuePhotoAttribution == null
           || (request.resource.data.venuePhotoAttribution is string && request.resource.data.venuePhotoAttribution.size() <= 500))
         && request.resource.data.status == 'upcoming' && request.resource.data.source in ['manual', 'opentable'];
       allow update: if signedIn() && resource.data.hostUid == request.auth.uid
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['threadId', 'guestUids', 'venueName', 'venuePhoto', 'venuePhotoAttribution', 'neighborhood', 'venueAddress', 'venueLat', 'venueLng', 'dateTime', 'partySize', 'notes', 'status', 'promotionId', 'updatedAt'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['threadId', 'guestUids', 'occasionTitle', 'venueName', 'venuePhoto', 'venuePhotoAttribution', 'neighborhood', 'venueAddress', 'venueLat', 'venueLng', 'dateTime', 'partySize', 'notes', 'status', 'promotionId', 'updatedAt'])
         && request.resource.data.partySize is int && request.resource.data.partySize >= 2 && request.resource.data.partySize <= 12
+        && (!('occasionTitle' in request.resource.data) || (request.resource.data.occasionTitle is string && request.resource.data.occasionTitle.size() <= 80))
         && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['guestUids']) || (
           request.resource.data.guestUids is list
           && request.resource.data.guestUids.hasAll(resource.data.guestUids)

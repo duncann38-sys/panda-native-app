@@ -39,7 +39,7 @@ test('Plan venue results use Discovery search and cards without changing Discove
 
 test('Panda Me permission notices identify which account section failed', () => {
   assert.match(pandaMe, /reportPandaMeSourceError\('your plans'\)/);
-  assert.match(pandaMe, /could not sync \$\{source\}; Firestore denied access/);
+  assert.match(pandaMe, /could not sync \$\{source\}\$\{sourceDetail\}; Firestore denied access/);
 });
 
 test('My Favourites live in Panda Me and use the same real venue cards as saved listings', () => {
@@ -112,6 +112,24 @@ test('editing a plan adds new guests, sends an invite, and reports push delivery
   assert.match(pandaMeData, /export async function addPandaGuestsToTable/);
   assert.match(pandaMeData, /sendPandaMessage\([\s\S]*?'table_invite'/);
   assert.match(pandaMeData, /api\/panda-message-notifications/);
+});
+
+test('plans keep occasion titles separate and link guests to the group conversation', () => {
+  assert.match(pandaMe, /OCCASION TITLE \(OPTIONAL\)/);
+  assert.match(pandaMe, /onOpenMessages=\{openPlanMessages\}/);
+  assert.match(pandaMe, /Plan updated: \$\{planLabel\}/);
+  assert.match(pandaMeData, /occasionTitle\?: string/);
+  assert.match(planCards, /Open group messages/);
+  assert.match(planCards, /table\.occasionTitle \|\| table\.venueName/);
+  assert.match(messagesSheet, /currentPlan\.occasionTitle/);
+});
+
+test('plan reminders use compact controls and include the occasion in alert text', () => {
+  assert.match(reminderControl, /compactSwitch/);
+  assert.match(bookingReminders, /table\.occasionTitle/);
+  assert.match(reminderControl, /Remind everyone/);
+  assert.match(pandaMeData, /api\/panda-plan-reminders/);
+  assert.match(root, /PANDA_PLAN_REMINDER/);
 });
 
 test('friend requests can be accepted without a composite index and friends can be removed', () => {
@@ -215,7 +233,7 @@ test('plans can be created in a conversation with guests, directions, and remind
   assert.match(messagesSheet, /<PandaPlanReminderControl table=\{currentPlan\} \/>/);
   assert.match(bookingReminders, /pandaPlanReminderBooking/);
   assert.match(bookingReminders, /day-before/);
-  assert.match(reminderControl, /One day and two hours before/);
+  assert.match(reminderControl, /1 day and 2 hours before/);
   assert.match(planCards, /testID="plan-directions"/);
 });
 

@@ -8,7 +8,7 @@ export type ReminderKind = 'day-before' | 'two-hours';
 export type BookingReminder = { kind: ReminderKind; at: number };
 
 export function pandaPlanReminderBooking(
-  table: Pick<PandaTable, 'id' | 'status' | 'dateTime' | 'venueName' | 'partySize'>,
+  table: Pick<PandaTable, 'id' | 'status' | 'dateTime' | 'venueName' | 'occasionTitle' | 'partySize'>,
   timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/London',
 ): ReminderBooking | null {
   const value = table.dateTime as { toDate?: () => Date } | Date | string | number | null;
@@ -36,7 +36,9 @@ export function pandaPlanReminderBooking(
     status: table.status === 'upcoming' ? 'confirmed' : table.status,
     startDateTime: `${part('year')}-${part('month')}-${part('day')}T${part('hour')}:${part('minute')}`,
     timeZone,
-    venueName: table.venueName,
+    venueName: table.occasionTitle
+      ? `${table.occasionTitle} at ${table.venueName}`
+      : table.venueName,
     partySize: table.partySize,
     environment: 'panda-plan',
   };

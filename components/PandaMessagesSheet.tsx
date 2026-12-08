@@ -358,7 +358,11 @@ export function PandaMessagesSheet({
                       styles={styles}
                     />
                     <View style={styles.planPreviewBody}>
-                      <Text style={styles.planEyebrow}>DINNER INVITATION</Text>
+                      <Text style={styles.planEyebrow}>
+                        {currentPlan.occasionTitle
+                          ? `${currentPlan.occasionTitle.toUpperCase()} · PLAN`
+                          : 'DINNER INVITATION'}
+                      </Text>
                       <Text style={styles.planName}>{currentPlan.venueName}</Text>
                       <Text style={styles.planDetails}>
                         {[tableDate(currentPlan.dateTime), currentPlan.neighborhood]

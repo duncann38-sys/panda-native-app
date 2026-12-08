@@ -64,6 +64,8 @@ export type PandaTable = {
   id: string;
   hostUid: string;
   threadId?: string;
+  occasionTitle?: string;
+  groupReminderEnabled?: boolean;
   venuePlaceId?: string | null;
   venueName: string;
   venuePhoto?: string | null;
@@ -608,6 +610,13 @@ export function subscribePandaBookings(
     limit(40),
   );
   const guestQuery = query(collectionGroup(db, 'guests'), where('uid', '==', uid), limit(50));
+  const reportPlanSubscriptionError = (source: string, error: Error) => {
+    if (!onError) return;
+    const reported = new Error(`Plan data listener: ${source}; ${error.message}`);
+    const code = (error as Error & { code?: unknown }).code;
+    if (typeof code === 'string') Object.assign(reported, { code });
+    onError(reported);
+  };
   const hostSubscription = onSnapshot(
     hostQuery,
     (snapshot) => {
@@ -615,7 +624,7 @@ export function subscribePandaBookings(
         itemsById.set(item.id, { id: item.id, ...item.data() } as PandaTable);
       emit();
     },
-    onError,
+    (error) => reportPlanSubscriptionError('host plan list', error),
   );
   const guestIndexSubscription = onSnapshot(
     guestQuery,
@@ -642,13 +651,13 @@ export function subscribePandaBookings(
             else itemsById.delete(bookingId);
             emit();
           },
-          onError,
+          (error) => reportPlanSubscriptionError('plan details', error),
         );
         guestSubscriptions.set(bookingId, unsubscribe);
       }
       emit();
     },
-    onError,
+    (error) => reportPlanSubscriptionError('guest plan index', error),
   );
   return () => {
     hostSubscription();
@@ -666,6 +675,7 @@ function toDate(value: unknown): number {
 
 export async function createPandaTable(input: {
   host: PandaMeProfile;
+  occasionTitle?: string;
   venueName: string;
   venuePlaceId?: string | null;
   venuePhoto?: string | null;
@@ -690,6 +700,8 @@ export async function createPandaTable(input: {
     throw new Error('A shared table chat can include up to nine friends.');
   }
   const guests = input.guests;
+  const occasionTitle = input.occasionTitle?.trim().slice(0, 80) || '';
+  const planName = [occasionTitle, input.venueName.trim()].filter(Boolean).join(' at ');
   const guestUids = [input.host.uid, ...guests.map((friend) => friend.uid)];
   const threadRef = guests.length
     ? input.inviteThread?.id
@@ -700,6 +712,7 @@ export async function createPandaTable(input: {
   batch.set(bookingRef, {
     hostUid: input.host.uid,
     ...(threadRef ? { threadId: threadRef.id } : {}),
+    ...(occasionTitle ? { occasionTitle } : {}),
     venuePlaceId: input.venuePlaceId || null,
     venueName: input.venueName.trim(),
     venuePhoto: input.venuePhoto || null,
@@ -750,7 +763,7 @@ export async function createPandaTable(input: {
         ? { title: input.inviteThread.title }
         : input.inviteThread
           ? {}
-          : { title: 'Table at ' + input.venueName.trim().slice(0, 90) }),
+          : { title: planName.slice(0, 90) }),
       participantUids: guestUids,
       participantProfiles: [input.host, ...guests],
     };
@@ -758,7 +771,7 @@ export async function createPandaTable(input: {
       const result = await sendPandaMessage(
         thread,
         input.host.uid,
-        input.host.name + ' invited everyone to a table at ' + input.venueName.trim(),
+        `${input.host.name} invited everyone to ${occasionTitle ? `${occasionTitle} at ` : 'a table at '}${input.venueName.trim()}`,
         'table_invite',
         undefined,
         bookingRef.id,
@@ -776,6 +789,7 @@ export async function createPandaTable(input: {
 export async function updatePandaTable(
   bookingId: string,
   updates: {
+    occasionTitle?: string;
     venueName?: string;
     venuePhoto?: string | null;
     venuePhotoAttribution?: string | null;
@@ -790,6 +804,8 @@ export async function updatePandaTable(
   },
 ) {
   const payload: Record<string, unknown> = { updatedAt: serverTimestamp() };
+  if (updates.occasionTitle !== undefined)
+    payload.occasionTitle = updates.occasionTitle.trim().slice(0, 80);
   if (updates.venueName !== undefined) payload.venueName = updates.venueName.trim();
   if (updates.venuePhoto !== undefined) payload.venuePhoto = updates.venuePhoto;
   if (updates.venuePhotoAttribution !== undefined)
@@ -857,7 +873,8 @@ export async function addPandaGuestsToTable(input: {
   const thread: PandaThread = {
     id: threadId,
     bookingId: input.table.id,
-    title: input.inviteThread?.title || `Table at ${input.table.venueName}`.slice(0, 100),
+    title: input.inviteThread?.title
+      || [input.table.occasionTitle, input.table.venueName].filter(Boolean).join(' at ').slice(0, 100),
     participantUids: guestUids,
     participantProfiles,
   };
@@ -866,7 +883,7 @@ export async function addPandaGuestsToTable(input: {
     const result = await sendPandaMessage(
       thread,
       input.host.uid,
-      `${input.host.name} invited ${names} to join the table at ${input.table.venueName}.`,
+      `${input.host.name} invited ${names} to join ${input.table.occasionTitle ? `${input.table.occasionTitle} at ` : 'the table at '}${input.table.venueName}.`,
       'table_invite',
       undefined,
       input.table.id,
@@ -1139,6 +1156,35 @@ export async function sendPandaMessage(
     }
   }
   return { messageId: messageRef.id, notificationStatus };
+}
+
+export async function setPandaPlanGroupReminder(bookingId: string, enabled: boolean) {
+  const app = getApps().find((candidate) => candidate.name === 'panda-native-auth');
+  const currentUser = app ? getAuth(app).currentUser : null;
+  if (!currentUser) throw new Error('Sign in again to change shared plan reminders.');
+  const idToken = await currentUser.getIdToken();
+  const response = await fetch(`${PANDA_RUNTIME_API}/api/panda-plan-reminders`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${idToken}`,
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    },
+    body: JSON.stringify({ action: 'schedule', bookingId, enabled }),
+  });
+  const result = await response.json().catch(() => ({})) as {
+    status?: unknown;
+    message?: unknown;
+  };
+  const expectedStatus = enabled ? 'scheduled' : 'disabled';
+  if (!response.ok || result.status !== expectedStatus) {
+    throw new Error(
+      typeof result.message === 'string'
+        ? result.message
+        : 'Panda could not update shared plan reminders. Please try again.',
+    );
+  }
+  return result;
 }
 
 export async function markPandaThreadRead(threadId: string, uid: string) {

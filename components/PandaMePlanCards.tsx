@@ -34,6 +34,7 @@ type PandaMePlanCardsProps = {
   guestStatuses: Record<string, string>;
   home: { formattedAddress: string; lat?: number; lng?: number } | null;
   onOpenVenue: (table: PandaTable) => void;
+  onOpenMessages: (table: PandaTable) => void;
   onDirections: (table: PandaTable) => void;
   onUberThere: (table: PandaTable) => void;
   onUberHome: (home: { formattedAddress: string; lat?: number; lng?: number }) => void;
@@ -155,6 +156,7 @@ export function PandaMePlanCards({
   guestStatuses,
   home,
   onOpenVenue,
+  onOpenMessages,
   onDirections,
   onUberThere,
   onUberHome,
@@ -344,7 +346,12 @@ export function PandaMePlanCards({
               </View>
               <View style={styles.heroCopy}>
                 <Text style={styles.heroEyebrow}>YOUR NEXT PLAN</Text>
-                <Text style={styles.heroName} numberOfLines={1}>{table.venueName}</Text>
+                <Text style={styles.heroName} numberOfLines={1}>
+                  {table.occasionTitle || table.venueName}
+                </Text>
+                {table.occasionTitle ? (
+                  <Text style={styles.heroVenue} numberOfLines={1}>{table.venueName}</Text>
+                ) : null}
                 <Text style={styles.heroMeta} numberOfLines={1}>
                   {[table.neighborhood, dateLabel(table.dateTime)].filter(Boolean).join(' · ')}
                 </Text>
@@ -464,7 +471,11 @@ export function PandaMePlanCards({
             <View style={styles.handle} />
             <View style={styles.sheetHeader}>
               <View style={styles.sheetCopy}>
-                <Text style={styles.sheetEyebrow}>YOUR PLAN</Text>
+                <Text style={styles.sheetEyebrow}>
+                  {selectedTable?.occasionTitle
+                    ? `${selectedTable.occasionTitle.toUpperCase()} · YOUR PLAN`
+                    : 'YOUR PLAN'}
+                </Text>
                 <Text style={styles.sheetTitle} numberOfLines={2}>
                   {selectedTable?.venueName || 'Guests'}
                 </Text>
@@ -485,6 +496,22 @@ export function PandaMePlanCards({
             {selectedTable ? (
               <>
                 <PandaPlanReminderControl table={selectedTable} />
+                {selectedTable.guestUids.length > 1 ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Open messages for ${selectedTable.occasionTitle || selectedTable.venueName}`}
+                    onPress={() => {
+                      onOpenMessages(selectedTable);
+                      setSelectedTable(null);
+                    }}
+                    style={styles.messagesButton}
+                    testID="plan-open-messages"
+                  >
+                    <Ionicons name="chatbubble-ellipses-outline" size={15} color={colors.green800} />
+                    <Text style={styles.messagesText}>Open group messages</Text>
+                    <Ionicons name="arrow-forward" size={14} color={colors.green800} />
+                  </Pressable>
+                ) : null}
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={`Open directions to ${selectedTable.venueName}`}
@@ -589,6 +616,7 @@ function createStyles(c: ReturnType<typeof useColors>) {
     heroCopy: { bottom: 13, left: 14, position: 'absolute', right: 14 },
     heroEyebrow: { color: c.mint100, fontFamily: 'Inter_700Bold', fontSize: 8, letterSpacing: 1.2 },
     heroName: { color: c.ivory, fontFamily: 'Georgia', fontSize: 20, lineHeight: 24, marginTop: 3 },
+    heroVenue: { color: c.ivory, fontFamily: 'Inter_600SemiBold', fontSize: 10, marginTop: 1, opacity: 0.94 },
     heroMeta: { color: c.ivory, fontFamily: 'Inter_500Medium', fontSize: 10, marginTop: 4 },
     heroAttribution: { color: c.ivory, fontFamily: 'Inter_400Regular', fontSize: 8, marginTop: 3, opacity: 0.9 },
     guestSummary: {
@@ -632,6 +660,8 @@ function createStyles(c: ReturnType<typeof useColors>) {
     cancelText: { color: c.destructive, fontFamily: 'Inter_600SemiBold', fontSize: 10 },
     directionsButton: { alignItems: 'center', alignSelf: 'flex-start', backgroundColor: c.honeySoft, borderRadius: 10, flexDirection: 'row', gap: 7, marginTop: 10, minHeight: 36, paddingHorizontal: 12 },
     directionsText: { color: c.green800, fontFamily: 'Inter_700Bold', fontSize: 10 },
+    messagesButton: { alignItems: 'center', alignSelf: 'flex-start', backgroundColor: c.secondary, borderRadius: 10, flexDirection: 'row', gap: 7, marginTop: 8, minHeight: 34, paddingHorizontal: 10 },
+    messagesText: { color: c.green800, fontFamily: 'Inter_700Bold', fontSize: 10 },
     sheetScrim: { backgroundColor: c.overlay, flex: 1, justifyContent: 'flex-end' },
     guestSheet: {
       backgroundColor: c.card,
