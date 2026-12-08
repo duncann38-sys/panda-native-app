@@ -39,4 +39,5 @@ yarn-error.*
 .vercel
 
 .env
+/google-services.json
 /generated-artifacts/
