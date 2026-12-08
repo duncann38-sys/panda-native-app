@@ -53,6 +53,7 @@ APK 140 artifact downloaded and verified: HTTP 200, 100,734,512 bytes; SHA-256 `
      | 146 | Canceled before artifact; corrected profile refresh before release | `panda-build-146` · `0d0253843c524810b5742340ff8f191023c3bd43` | Fri 4 Dec 2026, 20:18:32 | `c1cd5774-249e-4457-b703-5465bcdb6f2c` · 20:18:48–20:20:36 Fri 4 Dec | No artifact |
      | 146 | Canceled before artifact; corrected on-demand venue photo loading | `panda-build-146` · `7091edbac797a93cbd9c3c9e75b26fba0d4a1ce6` | Fri 4 Dec 2026, 20:20:51 | `ccddc1d1-5c22-4751-bcfd-7c03de0ececd` · 20:21:02–20:30:05 Fri 4 Dec | No artifact |
      | 146 | Finished; Panda Me bookings, Circle Pulse, venue sharing and home-address placement | `panda-build-146` · `27650300223fc1e654fd7ff7e03d13ee139ff8d5` | Tue 8 Dec 2026, 09:54:57 | `00b14b38-0e77-44bb-8ba3-cd4f97cccdad` · 09:55:02–10:16:14 Tue 8 Dec | [Panda Native APK 146](https://expo.dev/artifacts/eas/_4Fj8UAOm_PnJZbhr6Jfj7p_ytsm-Oovv7DBfuu-2Ek.apk) |
+     | 147 | Finished; Panda Me photo sync, separate bookings, conversation plans and venue cards | `panda-build-147` · `1090af4be79d5af576f0afa23b48c2bee6443288` | Tue 8 Dec 2026, 11:26:47 | `f2dacb15-eacc-4bd9-b06d-03e023841fd5` · 11:27:32–11:49:31 Tue 8 Dec | [Panda Native APK 147](https://expo.dev/artifacts/eas/df85QRwHDd1dVttjP0890ib6CHl0QtT3PJYUlUesuYk.apk) |
 
     APK 114 was downloaded and verified: HTTP 200, 100,604,948 bytes. SHA-256: `6ef2695dae19d2e6c86d7cd1c440b7164368ddae9b854725c513624ede1b223c`.
 
@@ -79,3 +80,5 @@ APK 125 artifact verified: HTTP 200, 100,625,216 bytes; SHA-256 `ca4f88c5104e19f
 APK 126 artifact verified: HTTP 200, 100,624,572 bytes; SHA-256 `a6c46537f1c164327e9a64a8194490a3003f3d130a015924310b8ba79c871844`. Internal preview only; not installed on a physical device or submitted to a store in this task.
 
 APK 135 artifact downloaded and verified: 100,651,816 bytes; SHA-256 `c84ce762a06eb47a0cb8a3db446a80c5ead0f2f86c2ecdfd518abacc73989ce8`. The ZIP CRC test passed for all 1,362 entries. Internal preview only; not installed on a physical device or submitted to a store in this task.
+
+APK 147 artifact downloaded and verified: HTTP 200, 100,777,340 bytes; SHA-256 `2528e98fcb31341a1096ed3f98f170ab366857d173b033278b4e43653a879ac7`. Python ZIP CRC verification passed for all 1,362 entries. Internal preview only; not installed on a physical device or submitted to a store in this task.
