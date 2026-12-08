@@ -296,6 +296,26 @@ export async function savePandaProfileAvatar(uid: string, avatar: string | null)
   );
 }
 
+/** Backfill a previously local-only profile photo without replacing a cloud avatar. */
+export async function syncPandaProfileAvatarIfMissing(uid: string, avatar: string): Promise<string> {
+  if (!uid || !avatar.startsWith('data:image/jpeg;base64,') || avatar.length > 350_000) {
+    throw new Error('The profile photo is too large to sync safely.');
+  }
+  const db = getPandaMeDb();
+  const profileRef = doc(db, 'panda_profiles', uid);
+  return runTransaction(db, async (transaction) => {
+    const snapshot = await transaction.get(profileRef);
+    const existingAvatar = snapshot.exists() ? snapshot.data().avatar : null;
+    if (typeof existingAvatar === 'string' && existingAvatar.trim()) return existingAvatar;
+    transaction.set(
+      profileRef,
+      { uid, avatar, updatedAt: serverTimestamp() },
+      { merge: true },
+    );
+    return avatar;
+  });
+}
+
 export async function searchPandaProfiles(
   searchText: string,
   currentUid: string,
@@ -543,7 +563,11 @@ export function subscribePandaFriends(
             profiles.set(friend.uid, {
               name: typeof data.name === 'string' ? data.name : friend.name,
               handle: typeof data.handle === 'string' ? data.handle : friend.handle,
-              avatar: typeof data.avatar === 'string' ? data.avatar : null,
+              avatar: typeof data.avatar === 'string' && data.avatar.trim()
+                ? data.avatar
+                : data.avatar === null
+                  ? null
+                  : friend.avatar ?? null,
             });
             emit();
           },
@@ -986,6 +1010,26 @@ export async function deletePandaMessagesForUser(threadId: string, messageIds: s
     });
   });
   await batch.commit();
+}
+
+/** Hide every existing message in a thread from this account, preserving other participants' copies. */
+export async function clearPandaMessagesForUser(threadId: string, uid: string): Promise<string[]> {
+  if (!uid || !threadId) throw new Error('Choose a conversation to clear.');
+  const db = getPandaMeDb();
+  const snapshot = await getDocs(collection(db, 'threads', threadId, 'messages'));
+  const messageDocs = snapshot.docs;
+  const pending = messageDocs.filter((message) => {
+    const deletedForUids = message.data().deletedForUids;
+    return !Array.isArray(deletedForUids) || !deletedForUids.includes(uid);
+  });
+  for (let offset = 0; offset < pending.length; offset += 450) {
+    const batch = writeBatch(db);
+    pending.slice(offset, offset + 450).forEach((message) => {
+      batch.update(message.ref, { deletedForUids: arrayUnion(uid) });
+    });
+    await batch.commit();
+  }
+  return messageDocs.map((message) => message.id);
 }
 
 export async function togglePandaMessageReaction(
