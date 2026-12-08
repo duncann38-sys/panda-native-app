@@ -40,6 +40,7 @@ import {
 } from '@/utils/saved-venue-hydration';
 import {
   cancelPandaTable,
+  clearPandaMessagesForUser,
   createPandaTable,
   addPandaGuestsToTable,
   deletePandaFriend,
@@ -50,6 +51,7 @@ import {
   respondToPandaInvite,
   respondToPandaRequest,
   searchPandaProfiles,
+  syncPandaProfileAvatarIfMissing,
   sendPandaFriendRequest,
   sendPandaMessage,
   subscribeIncomingPandaRequests,
@@ -77,6 +79,7 @@ import {
 } from '@/utils/panda-me-firestore';
 import { parseProfilePreferences } from '@/utils/profile-preferences';
 import { profilePreferenceStore } from '@/utils/profile-preferences-store';
+import { prepareSharedProfileAvatar, shouldBackfillProfileAvatar } from '@/utils/profile-avatar';
 import { syncPandaPlanReminder } from '@/utils/booking-reminder-device';
 
 function formatTableDate(value: unknown) {
@@ -253,6 +256,9 @@ export default function PandaMeScreen() {
     toggleSaved,
   } = useSavedVenues();
   const [profile, setProfile] = useState<PandaMeProfile | null>(null);
+  const [localProfileAvatar, setLocalProfileAvatar] = useState<{ uid: string; uri: string } | null>(null);
+  const [profileCloudReadyUid, setProfileCloudReadyUid] = useState<string | null>(null);
+  const avatarBackfillKey = useRef<string | null>(null);
   const [home, setHome] = useState<{
     label: string;
     formattedAddress: string;
@@ -483,10 +489,19 @@ export default function PandaMeScreen() {
   useFocusEffect(
     useCallback(() => {
     let active = true;
-    profilePreferenceStore.read(account?.uid ?? null)
+    const uid = account?.uid;
+    if (!uid) {
+      setLocalProfileAvatar(null);
+      setHome(null);
+      return () => { active = false; };
+    }
+    profilePreferenceStore.read(uid)
       .then((stored) => {
         if (!active) return;
         const preferences = parseProfilePreferences(stored);
+        setLocalProfileAvatar(
+          preferences.avatarUri ? { uid, uri: preferences.avatarUri } : null,
+        );
         setHome(
           preferences.homeAddress
             ? {
@@ -499,15 +514,20 @@ export default function PandaMeScreen() {
         );
       })
       .catch(() => {
-        if (active) setHome(null);
+        if (active) {
+          setLocalProfileAvatar(null);
+          setHome(null);
+        }
       });
     return () => { active = false; };
     }, [account?.uid]),
   );
 
   useEffect(() => {
+    setProfileCloudReadyUid(null);
     if (!account) {
       setProfile(null);
+      setLocalProfileAvatar(null);
       setFriends([]);
       setRequests([]);
       setOutgoingRequests([]);
@@ -537,6 +557,7 @@ export default function PandaMeScreen() {
         offProfile = subscribePandaProfile(
           account.uid,
           (data) => {
+            setProfileCloudReadyUid(account.uid);
             if (!data) return;
             setProfile((current) => {
               if (!current) return current;
@@ -591,6 +612,49 @@ export default function PandaMeScreen() {
       offPromotions();
     };
   }, [account]);
+
+  useEffect(() => {
+    const uid = account?.uid;
+    const localAvatar = localProfileAvatar;
+    if (
+      !uid
+      || profile?.uid !== uid
+      || profileCloudReadyUid !== uid
+      || localAvatar?.uid !== uid
+      || !shouldBackfillProfileAvatar(localAvatar.uri, profile.avatar)
+    ) return;
+
+    const key = `${uid}:${localAvatar.uri}`;
+    if (avatarBackfillKey.current === key) return;
+    avatarBackfillKey.current = key;
+    let active = true;
+    void (async () => {
+      try {
+        const { sharedAvatar } = await prepareSharedProfileAvatar(localAvatar.uri);
+        const currentAvatar = await syncPandaProfileAvatarIfMissing(uid, sharedAvatar);
+        if (!active) return;
+        setProfile((current) => current?.uid === uid
+          ? { ...current, avatar: currentAvatar }
+          : current);
+      } catch (error) {
+        if (active) {
+          if (avatarBackfillKey.current === key) avatarBackfillKey.current = null;
+          reportPandaMeError(
+            error instanceof Error ? error : new Error('Panda could not sync your saved profile photo.'),
+            'your profile photo',
+          );
+        }
+      }
+    })();
+    return () => { active = false; };
+  }, [
+    account?.uid,
+    avatarBackfillKey,
+    localProfileAvatar,
+    profile?.avatar,
+    profile?.uid,
+    profileCloudReadyUid,
+  ]);
 
   useEffect(() => {
     if (!account) {
@@ -966,6 +1030,35 @@ export default function PandaMeScreen() {
               })
               .catch((error: unknown) => Alert.alert(
                 'Could not delete messages',
+                error instanceof Error ? error.message : 'Please try again.',
+              ));
+          },
+        },
+      ],
+    );
+  };
+
+  const clearActiveConversation = () => {
+    if (!account || !activeThread || messages.length === 0) return;
+    const threadId = activeThread.id;
+    Alert.alert(
+      'Clear conversation for you?',
+      'All messages will be hidden only from your account. Other people keep their copies, and new messages will still appear.',
+      [
+        { text: 'Keep messages', style: 'cancel' },
+        {
+          text: 'Clear for me',
+          style: 'destructive',
+          onPress: () => {
+            void clearPandaMessagesForUser(threadId, account.uid)
+              .then((messageIds) => {
+                const clearedIds = new Set(messageIds);
+                setMessages((current) => current.filter((message) => !clearedIds.has(message.id)));
+                setSelectedMessageIds([]);
+                setMessageSelectionMode(false);
+              })
+              .catch((error: unknown) => Alert.alert(
+                'Could not clear conversation',
                 error instanceof Error ? error.message : 'Please try again.',
               ));
           },
@@ -1437,7 +1530,12 @@ export default function PandaMeScreen() {
             size={62}
             active
             name={profile?.name || account?.name}
-            imageUri={profile?.avatar}
+            imageUri={
+              profile?.avatar
+              || (localProfileAvatar && localProfileAvatar.uid === account?.uid
+                ? localProfileAvatar.uri
+                : null)
+            }
           />
           <View style={styles.profileCopy}>
             <Text style={styles.pageTitle}>Panda Me</Text>
@@ -2277,6 +2375,7 @@ export default function PandaMeScreen() {
         }}
         onToggleMessageSelection={toggleMessageSelection}
         onDeleteSelected={deleteSelectedMessages}
+        onClearConversation={clearActiveConversation}
         onChangeMessage={setMessageInput}
         onSendMessage={() => {
           void submitMessage();
