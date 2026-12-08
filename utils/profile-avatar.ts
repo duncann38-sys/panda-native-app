@@ -1,3 +1,5 @@
+import * as ImageManipulator from 'expo-image-manipulator';
+
 type AvatarFiles = {
   documentDirectory: string | null;
   makeDirectoryAsync: (uri: string, options: { intermediates: boolean }) => Promise<void>;
@@ -5,6 +7,30 @@ type AvatarFiles = {
   getInfoAsync: (uri: string) => Promise<{ exists: boolean; size?: number }>;
   deleteAsync: (uri: string, options: { idempotent: boolean }) => Promise<void>;
 };
+
+export function shouldBackfillProfileAvatar(
+  localAvatarUri: string | null | undefined,
+  cloudAvatar: string | null | undefined,
+): boolean {
+  return Boolean(localAvatarUri?.trim()) && !Boolean(cloudAvatar?.trim());
+}
+
+export async function prepareSharedProfileAvatar(uri: string): Promise<{
+  sharedAvatar: string;
+  optimizedUri: string;
+}> {
+  const optimized = await ImageManipulator.manipulateAsync(
+    uri,
+    [{ resize: { width: 192, height: 192 } }],
+    { compress: 0.62, format: ImageManipulator.SaveFormat.JPEG, base64: true },
+  );
+  if (!optimized.base64) throw new Error('Panda could not prepare a small profile photo.');
+  const sharedAvatar = `data:image/jpeg;base64,${optimized.base64}`;
+  if (sharedAvatar.length > 350_000) {
+    throw new Error('Choose a simpler photo. Panda could not safely sync this image.');
+  }
+  return { sharedAvatar, optimizedUri: optimized.uri };
+}
 
 export async function removeProfileAvatar(uri: string, files: AvatarFiles): Promise<void> {
   const prefix = `${files.documentDirectory}panda-profile-avatars/`;
