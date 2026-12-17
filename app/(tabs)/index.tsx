@@ -59,7 +59,10 @@ import { loadPartnerVenues } from '@/utils/partner-venues';
 import { interleavePromotions, distanceBetween } from '@/utils/venue-actions';
 import { bangingClock, isOrganicBangingVenue, rotateBanging } from '@/utils/banging-rotation';
 import { getBangingAreaResults } from '@/utils/banging-area-search';
-import { buildBangingFallbackCandidates, mergeBangingOrganicResults } from '@/utils/banging-fallback';
+import {
+  buildBangingFallbackCandidates,
+  mergeBangingOrganicResults,
+} from '@/utils/banging-fallback';
 
 type TopCategory = 'All' | DiscoveryCategory;
 
@@ -501,6 +504,15 @@ export default function DiscoverScreen() {
     return () => listener.remove();
   }, []));
   const [bangingIsOpen, setBangingIsOpen] = useState(false);
+  const [bangingOpenCycle, setBangingOpenCycle] = useState(0);
+  const bangingOpenRef = useRef(false);
+  const handleBangingOpenChange = useCallback((open: boolean) => {
+    setBangingIsOpen(open);
+    if (open && !bangingOpenRef.current) {
+      setBangingOpenCycle(cycle => cycle + 1);
+    }
+    bangingOpenRef.current = open;
+  }, []);
   const discoveryImpressions = useVenueImpressions('discovery', !bangingIsOpen);
   const discoveryViewabilityPairs = useRef([discoveryImpressions.presentationPair, discoveryImpressions]).current;
   const colors = useColors();
@@ -536,9 +548,11 @@ export default function DiscoverScreen() {
   const [liveDiscoveryState, setLiveDiscoveryState] = useState<LiveDiscoveryState>('loading');
   const [partners, setPartners] = useState<{ tiers: Record<string, string>; venues: Venue[] }>({ tiers: {}, venues: [] });
   const [bangingSupplement, setBangingSupplement] = useState<Venue[]>([]);
-  const [bangingStatus, setBangingStatus] = useState('Finding luxury venues…');
+  const bangingSupplementRef = useRef(bangingSupplement);
+  bangingSupplementRef.current = bangingSupplement;
+  const [bangingStatus, setBangingStatus] = useState('Finding Banging restaurants…');
   const [bangingRefreshTick, setBangingRefreshTick] = useState(0);
-  const bangingOrigin = useRef('');
+  const bangingOrigin = useRef<{ key: string; latitude: number; longitude: number } | null>(null);
   const [bangingPremiumJourneys, setBangingPremiumJourneys] = useState<Record<string, {
     bangingTransitMinutes: number; bangingVerifiedAt: number;
   }>>({});
@@ -995,7 +1009,6 @@ export default function DiscoverScreen() {
     const timer = setInterval(() => {
       const clock = bangingClock();
       setRotationWindow(`${clock.day}:${clock.slot}`);
-      setBangingRefreshTick(value => value + 1);
     }, 60_000);
     return () => clearInterval(timer);
   }, []);
@@ -1021,13 +1034,24 @@ export default function DiscoverScreen() {
     let active = true;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     const originKey = `${coordinates.latitude.toFixed(4)}:${coordinates.longitude.toFixed(4)}`;
-    if (bangingOrigin.current !== originKey) {
-      bangingOrigin.current = originKey;
-      setBangingSupplement(bangingFallbackCandidates);
+    const previousOrigin = bangingOrigin.current;
+    if (previousOrigin?.key !== originKey) {
+      const canReuseNearbyDeck = previousOrigin !== null
+        && distanceInMeters(previousOrigin, coordinates) <= CACHE_REUSE_DISTANCE_METERS;
+      bangingOrigin.current = { key: originKey, ...coordinates };
+      if (!canReuseNearbyDeck) setBangingSupplement(bangingFallbackCandidates);
+      else if (!bangingSupplementRef.current.length && bangingFallbackCandidates.length) {
+        setBangingSupplement(bangingFallbackCandidates);
+      }
       setBangingPremiumJourneys({});
-      setBangingStatus(bangingFallbackCandidates.length
-        ? 'Showing nearby picks while the full selection refreshes'
-        : 'Finding luxury venues…');
+      setBangingStatus(canReuseNearbyDeck || bangingFallbackCandidates.length
+        ? ''
+        : 'Finding Banging restaurants…');
+    } else if (!bangingSupplementRef.current.length && bangingFallbackCandidates.length) {
+      // Restore the already-loaded nearby cache immediately while the
+      // Google-backed two-hour selection refreshes in the background.
+      setBangingSupplement(bangingFallbackCandidates);
+      setBangingStatus('');
     }
     const premiumIds = partners.venues
       .filter(venue => venue.banging && venue.premium)
@@ -1054,20 +1078,21 @@ export default function DiscoverScreen() {
         }];
       }).filter(venue => !partners.tiers[venue.id] && isOrganicBangingVenue(venue)
         && Number.isFinite(venue.distanceMeters));
-      const combined = mergeBangingOrganicResults(additional, bangingFallbackCandidates, 40);
+      const organicTarget = premiumIds.length ? 40 : 50;
+      const combined = mergeBangingOrganicResults(additional, bangingFallbackCandidates, organicTarget);
       setBangingSupplement(combined);
-      setBangingStatus(combined.length >= 40 || body.complete
+      setBangingStatus(combined.length >= organicTarget
         ? ''
         : combined.length
-          ? `Showing ${combined.length} nearby picks while the full selection refreshes`
-          : 'Limited verified luxury choices in this area');
+          ? `Showing ${combined.length} Banging restaurants`
+          : 'No verified high-end restaurants found yet');
     }).catch((error: unknown) => {
       if (!active) return;
       console.warn('[Panda Banging] Wider lookup unavailable:', error);
       setBangingSupplement(bangingFallbackCandidates);
       setBangingStatus(bangingFallbackCandidates.length
-        ? `Showing ${bangingFallbackCandidates.length} nearby picks while refreshing`
-        : 'Banging selection is refreshing · try again shortly');
+        ? `Google data unavailable · showing ${bangingFallbackCandidates.length} local picks`
+        : 'Google data unavailable · no cached local high-end restaurants');
       retryTimer = setTimeout(() => setBangingRefreshTick(tick => tick + 1), 65_000);
     });
     return () => {
@@ -1118,6 +1143,7 @@ export default function DiscoverScreen() {
     ));
   }, [category, safeLiveVenues, safePartnerVenues, priceFilter, sortBy, hasDeferredListings]);
 
+  const bangingRotationIdentity = `${coordinates?.latitude.toFixed(4) ?? 'unlocated'}:${coordinates?.longitude.toFixed(4) ?? 'unlocated'}:${bangingOpenCycle}`;
   const bangingVenues = useMemo(() => rotateBanging([
     ...partners.venues.filter(venue => venue.banging).map(venue => ({
       ...venue,
@@ -1129,7 +1155,14 @@ export default function DiscoverScreen() {
       premium: false,
       banging: true,
     })),
-  ]), [partners, bangingSupplement, bangingPremiumJourneys, rotationWindow, bangingRefreshTick]);
+  ], new Date(), bangingRotationIdentity), [
+    partners,
+    bangingSupplement,
+    bangingPremiumJourneys,
+    rotationWindow,
+    bangingRefreshTick,
+    bangingRotationIdentity,
+  ]);
   useVenueResultAppearances(filteredVenues, 'discovery', !bangingIsOpen,
     `${discoveryGeneration.current}:${category}:${priceFilter}:${sortBy}`);
 
@@ -1261,7 +1294,7 @@ export default function DiscoverScreen() {
         viewabilityConfigCallbackPairs={discoveryViewabilityPairs}
         style={styles.feed}
         data={filteredVenues}
-        keyExtractor={(item, index) => `${item.id}:${index}`}
+        keyExtractor={(item) => item.id}
         numColumns={1}
         initialNumToRender={8}
         maxToRenderPerBatch={10}
@@ -1492,7 +1525,7 @@ export default function DiscoverScreen() {
         }
       />
       <BangingDrawer
-        onOpenChange={setBangingIsOpen}
+        onOpenChange={handleBangingOpenChange}
         venues={bangingVenues}
         status={bangingStatus}
         isSaved={isSaved}
@@ -1551,6 +1584,7 @@ export default function DiscoverScreen() {
             pathname: '/venue/[id]',
             params: {
               id: venue.id,
+              venueData: JSON.stringify(venue),
               fromPlanner: '1',
               plannerIds: context.plan.map((item) => item.id).join(','),
               plannerVenues: JSON.stringify(context.plan),

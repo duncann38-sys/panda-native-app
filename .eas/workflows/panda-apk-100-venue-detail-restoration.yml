@@ -1,0 +1,12 @@
+name: Panda 107 - Restore 50-card Banging deck
+on:
+  push:
+    branches:
+      - panda-apk-100-venue-detail-restoration
+jobs:
+  build_android_preview:
+    name: Panda 107 Banging Preview Android APK
+    type: build
+    params:
+      platform: android
+      profile: preview
