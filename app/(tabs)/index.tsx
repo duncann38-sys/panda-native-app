@@ -53,6 +53,7 @@ import {
   liveDiscoverySearchQuery,
   liveSearchRequest,
   LIVE_DISCOVERY_EXPANSION_RINGS_KM,
+  shouldContinueLiveDiscoveryBatch,
   type LiveSearchCursor,
 } from '@/utils/live-discovery-search';
 import { recordVenueActivity, withVenueActivityContext } from '@/utils/record-venue-activity';
@@ -734,8 +735,12 @@ export default function DiscoverScreen() {
         'All',
       );
       let cursor = advanceLiveSearchCursor({ ringIndex: 0 }, firstSearchPage.nextPageToken);
+      if (firstPageVenues.length) {
+        setLiveVenues(mergeIndexedVenuePages(baseVenues, firstPageVenues));
+      }
       let fallbackFailure: DiscoveryPageFailure | undefined;
-      while (!firstPageVenues.length && hasMoreLiveSearch(cursor)) {
+      let pagesLoaded = 1;
+      while (shouldContinueLiveDiscoveryBatch(firstPageVenues.length, pagesLoaded, cursor)) {
         const request = liveSearchRequest(cursor);
         const usedExpansionRing = request.expansionRingKm !== undefined;
         const nextPage = await fetchLiveSearchPage('All', locationPayload, cursor, reserveDiscoveryRequest, requestController.signal);
@@ -749,6 +754,10 @@ export default function DiscoverScreen() {
           eligibleSearchPageVenues(nextPage.venues, origin, area, 'All'),
         );
         cursor = advanceLiveSearchCursor(cursor!, nextPage.nextPageToken, usedExpansionRing);
+        pagesLoaded += 1;
+        if (firstPageVenues.length) {
+          setLiveVenues(mergeIndexedVenuePages(baseVenues, firstPageVenues));
+        }
       }
       if (fallbackFailure && !firstPageVenues.length) {
         setLiveDiscoveryFailure(fallbackFailure.code);
@@ -826,8 +835,12 @@ export default function DiscoverScreen() {
         selectedCategory,
       );
       let cursor = advanceLiveSearchCursor({ ringIndex: 0 }, page.nextPageToken);
+      if (eligible.length) {
+        setLiveVenues(mergeIndexedVenuePages(liveVenuesRef.current, eligible));
+      }
       let fallbackFailure: DiscoveryPageFailure | undefined;
-      while (!eligible.length && hasMoreLiveSearch(cursor)) {
+      let pagesLoaded = 1;
+      while (shouldContinueLiveDiscoveryBatch(eligible.length, pagesLoaded, cursor)) {
         const request = liveSearchRequest(cursor);
         const usedExpansionRing = request.expansionRingKm !== undefined;
         const nextPage = await fetchLiveSearchPage(
@@ -852,6 +865,10 @@ export default function DiscoverScreen() {
           ),
         );
         cursor = advanceLiveSearchCursor(cursor!, nextPage.nextPageToken, usedExpansionRing);
+        pagesLoaded += 1;
+        if (eligible.length) {
+          setLiveVenues(mergeIndexedVenuePages(liveVenuesRef.current, eligible));
+        }
       }
       if (hasMoreLiveSearch(cursor)) feedCursors.current.set(selectedCategory, cursor!);
       else feedExhausted.current.add(selectedCategory);
@@ -900,7 +917,8 @@ export default function DiscoverScreen() {
       let nextCursor: LiveSearchCursor | undefined = cursor;
       let eligible: Venue[] = [];
       let failure: DiscoveryPageFailure | undefined;
-      while (hasMoreLiveSearch(nextCursor) && !eligible.length) {
+      let pagesLoaded = 0;
+      while (shouldContinueLiveDiscoveryBatch(eligible.length, pagesLoaded, nextCursor)) {
         const request = liveSearchRequest(nextCursor);
         const usedExpansionRing = request.expansionRingKm !== undefined;
         const page = await fetchLiveSearchPage(
@@ -921,9 +939,16 @@ export default function DiscoverScreen() {
           liveArea || 'your location',
           selectedCategory,
         );
-        eligible = pageVenues.filter((venue) => !categoryIds.has(venue.id));
+        eligible = mergeIndexedVenuePages(
+          eligible,
+          pageVenues.filter((venue) => !categoryIds.has(venue.id)),
+        );
         pageVenues.forEach((venue) => categoryIds.add(venue.id));
         nextCursor = advanceLiveSearchCursor(nextCursor!, page.nextPageToken, usedExpansionRing);
+        pagesLoaded += 1;
+        if (eligible.length) {
+          setLiveVenues(mergeIndexedVenuePages(liveVenuesRef.current, eligible));
+        }
       }
       feedVenueIds.current.set(selectedCategory, categoryIds);
       if (hasMoreLiveSearch(nextCursor)) feedCursors.current.set(selectedCategory, nextCursor!);

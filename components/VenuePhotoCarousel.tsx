@@ -31,6 +31,7 @@ function PhotoSlide({
   transition,
   cachePolicy,
   onLoad,
+  onFailure,
 }: {
   photo: VenuePhotoItem;
   venueName: string;
@@ -41,6 +42,7 @@ function PhotoSlide({
   transition: number;
   cachePolicy: 'none' | 'memory';
   onLoad: () => void;
+  onFailure: () => void;
 }) {
   const [usingFallback, setUsingFallback] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -87,6 +89,7 @@ function PhotoSlide({
             return;
           }
           setFailed(true);
+          onFailure();
         }}
         style={StyleSheet.absoluteFillObject}
       />
@@ -129,16 +132,11 @@ export function VenuePhotoCarousel({
   const scrollRef = useRef<ScrollView>(null);
   const prefetchedPhotoUris = useRef(new Set<string>());
   const loadedPhotoUris = useRef(new Set<string>());
-  const underlayReleaseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const activeIndexRef = useRef(0);
   const photoSignature = photos.map(photo => photo.uri).join('|');
   const [containerWidth, setContainerWidth] = useState(0);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [underlayIndex, setUnderlayIndex] = useState<number | null>(null);
-
-  useEffect(() => () => {
-    if (underlayReleaseTimer.current) clearTimeout(underlayReleaseTimer.current);
-  }, []);
 
   const preloadAdjacentPhotos = useCallback((photoIndex: number) => {
     if (!prefetchAdjacentPhotos) return;
@@ -153,7 +151,6 @@ export function VenuePhotoCarousel({
   }, [photos, prefetchAdjacentPhotos]);
 
   useEffect(() => {
-    if (underlayReleaseTimer.current) clearTimeout(underlayReleaseTimer.current);
     prefetchedPhotoUris.current.clear();
     loadedPhotoUris.current.clear();
     activeIndexRef.current = 0;
@@ -173,15 +170,15 @@ export function VenuePhotoCarousel({
     if (!uri) return;
     loadedPhotoUris.current.add(uri);
     if (index === activeIndexRef.current) {
-      if (underlayReleaseTimer.current) clearTimeout(underlayReleaseTimer.current);
-      underlayReleaseTimer.current = setTimeout(() => {
-        underlayReleaseTimer.current = null;
-        setUnderlayIndex(null);
-      }, 180);
+      setUnderlayIndex(null);
     }
     if (index === 0) onFirstPhotoLoad?.();
     if (index === selectedIndex) preloadAdjacentPhotos(index);
   }, [onFirstPhotoLoad, photos, preloadAdjacentPhotos, selectedIndex]);
+
+  const handlePhotoFailure = useCallback((index: number) => {
+    if (index === activeIndexRef.current) setUnderlayIndex(null);
+  }, []);
 
   const selectPageFromOffset = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
     if (!containerWidth || !photos.length) return;
@@ -190,7 +187,6 @@ export function VenuePhotoCarousel({
       Math.round(event.nativeEvent.contentOffset.x / containerWidth),
     ));
     if (activeIndexRef.current !== next) {
-      if (underlayReleaseTimer.current) clearTimeout(underlayReleaseTimer.current);
       const incomingUri = photos[next]?.uri;
       setUnderlayIndex(incomingUri && loadedPhotoUris.current.has(incomingUri)
         ? null
@@ -204,7 +200,6 @@ export function VenuePhotoCarousel({
   const goToPhoto = useCallback((index: number) => {
     const target = Math.max(0, Math.min(photos.length - 1, index));
     if (activeIndexRef.current !== target) {
-      if (underlayReleaseTimer.current) clearTimeout(underlayReleaseTimer.current);
       const incomingUri = photos[target]?.uri;
       setUnderlayIndex(incomingUri && loadedPhotoUris.current.has(incomingUri)
         ? null
@@ -272,6 +267,7 @@ export function VenuePhotoCarousel({
                   transition={transition}
                   cachePolicy="memory"
                   onLoad={() => handlePhotoLoad(index)}
+                  onFailure={() => handlePhotoFailure(index)}
                 />
               ) : null}
             </View>

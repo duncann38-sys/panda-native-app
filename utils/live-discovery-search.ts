@@ -38,6 +38,9 @@ export const LIVE_DISCOVERY_EXPANSION_RINGS_KM = [
   1.2, 2.4, 3.6, 4, 6, 8, 10, 12, 16, 20,
 ] as const;
 
+export const LIVE_DISCOVERY_BATCH_SIZE = 20;
+export const LIVE_DISCOVERY_MAX_PAGES_PER_BATCH = 4;
+
 export type LiveSearchCursor = {
   pageToken?: string;
   ringIndex: number;
@@ -72,4 +75,14 @@ export function advanceLiveSearchCursor(
 
 export function hasMoreLiveSearch(cursor?: LiveSearchCursor): boolean {
   return Boolean(cursor && (cursor.pageToken || cursor.ringIndex < LIVE_DISCOVERY_EXPANSION_RINGS_KM.length));
+}
+
+export function shouldContinueLiveDiscoveryBatch(
+  venueCount: number,
+  pagesLoaded: number,
+  cursor?: LiveSearchCursor,
+): boolean {
+  return venueCount < LIVE_DISCOVERY_BATCH_SIZE
+    && pagesLoaded < LIVE_DISCOVERY_MAX_PAGES_PER_BATCH
+    && hasMoreLiveSearch(cursor);
 }

@@ -8,6 +8,9 @@ import {
   liveSearchRequest,
   LIVE_DISCOVERY_SEARCH_QUERIES,
   LIVE_DISCOVERY_EXPANSION_RINGS_KM,
+  LIVE_DISCOVERY_BATCH_SIZE,
+  LIVE_DISCOVERY_MAX_PAGES_PER_BATCH,
+  shouldContinueLiveDiscoveryBatch,
 } from '../utils/live-discovery-search.ts';
 import { classifyGooglePlace } from '../data/venue-categories.ts';
 
@@ -37,6 +40,23 @@ test('live search rings expand after provider pages and stop at twenty kilometre
   assert.equal(advanceLiveSearchCursor({ ringIndex: 9 }, undefined, true), undefined);
   assert.equal(hasMoreLiveSearch({ ringIndex: -1 }), true);
   assert.equal(hasMoreLiveSearch(undefined), false);
+});
+
+test('sparse discovery batches fill to twenty places with a four-page request cap', () => {
+  assert.equal(LIVE_DISCOVERY_BATCH_SIZE, 20);
+  assert.equal(LIVE_DISCOVERY_MAX_PAGES_PER_BATCH, 4);
+  assert.equal(shouldContinueLiveDiscoveryBatch(5, 1, { ringIndex: 0 }), true);
+  assert.equal(shouldContinueLiveDiscoveryBatch(19, 3, { ringIndex: 0 }), true);
+  assert.equal(shouldContinueLiveDiscoveryBatch(20, 1, { ringIndex: 0 }), false);
+  assert.equal(shouldContinueLiveDiscoveryBatch(5, 4, { ringIndex: 0 }), false);
+  assert.equal(shouldContinueLiveDiscoveryBatch(5, 1, undefined), false);
+
+  const screen = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
+  assert.match(screen, /while \(shouldContinueLiveDiscoveryBatch\(firstPageVenues\.length, pagesLoaded, cursor\)\)/);
+  assert.match(screen, /setLiveVenues\(mergeIndexedVenuePages\(baseVenues, firstPageVenues\)\)/);
+
+  const appConfig = readFileSync(new URL('../app.json', import.meta.url), 'utf8');
+  assert.match(appConfig, /"versionCode":\s*153/);
 });
 
 test('category tags use both Google types and live query context without over-tagging All', () => {

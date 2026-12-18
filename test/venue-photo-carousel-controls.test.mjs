@@ -34,6 +34,8 @@ test('venue-card photos use memory cache and prefetch adjacent slides only', () 
   assert.match(carousel, /photoIndex - 1, photoIndex \+ 1/);
   assert.match(carousel, /Math\.abs\(index - selectedIndex\) <= 1/);
   assert.match(carousel, /testID=\{`venue-photo-underlay-\$\{venueId\}`\}/);
+  assert.doesNotMatch(carousel, /underlayReleaseTimer|}, 180\)/);
+  assert.match(carousel, /onFailure=\{\(\) => handlePhotoFailure\(index\)\}/);
   assert.match(carousel, /transition=\{transition\}/);
 });
 

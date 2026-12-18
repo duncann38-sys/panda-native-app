@@ -60,6 +60,10 @@ test('the expanded viewer covers the venue card with a black backdrop', () => {
   const colors = readFileSync(new URL('../constants/colors.ts', import.meta.url), 'utf8');
   assert.match(gallery, /backgroundColor: visible \? colors\.photoViewerBackground : 'transparent'/);
   assert.match(colors, /photoViewerBackground:\s*'#000000'/);
+  assert.match(gallery, /backgroundColor=\{expanded \? colors\.photoViewerBackground : 'transparent'\}/);
+  assert.match(gallery, /underlayPhoto && !expanded/);
+  assert.doesNotMatch(gallery, /underlayReleaseTimer|}, 180\)/);
+  assert.match(gallery, /onFailure=\{\(\) => handlePhotoFailure\(index\)\}/);
 });
 
 test('tapping opens the simple WAP-style viewer while horizontal swipes stay native', () => {
