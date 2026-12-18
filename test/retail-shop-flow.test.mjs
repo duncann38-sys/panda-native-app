@@ -24,8 +24,11 @@ test('shop cards show only Shop and Directions and open the retailer inside Pand
   const layout = read('../app/_layout.tsx');
 
   assert.match(card, /action\.kind === 'directions' \|\| action\.kind === 'website'/);
+  assert.match(card, /maxDimension=\{400\}/);
+  assert.match(card, /photoVisibilitySurface=\{activitySurface === 'discovery' \? 'discovery' : undefined\}/);
   assert.match(actions, /const websiteLabel = category === 'Shop' \? 'Shop' : 'Website'/);
   assert.match(actions, /category === 'Shop' \? \[\] : \[\{ kind: 'transit'/);
+  assert.match(actions, /return actions;\s*\n\}/);
   assert.match(actions, /pathname: '\/venue\/\[id\]\/shop'/);
   assert.match(route, /VenueBrowserScreen kind="shop"/);
   assert.match(layout, /name="venue\/\[id\]\/shop"/);
