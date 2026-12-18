@@ -5,6 +5,14 @@ type VenuePhotoViewToken = {
   item?: { id?: unknown };
 };
 
+export function isVenueDiscoveryRoute(path: string): boolean {
+  const normalized = path.trim().replace(/\/+$/, '') || '/';
+  return normalized === '/'
+    || normalized === '/index'
+    || normalized.endsWith('/(tabs)')
+    || normalized.endsWith('/(tabs)/index');
+}
+
 const visibleVenueIds = new Map<PhotoVisibilitySurface, Set<string>>();
 const subscribers = new Map<string, Set<() => void>>();
 

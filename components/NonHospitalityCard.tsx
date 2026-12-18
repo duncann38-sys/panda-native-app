@@ -81,7 +81,7 @@ export function NonHospitalityCard({
   };
 
   if (isShop) {
-    const shopActions = actions.filter((action) => action.kind === 'directions' || action.kind === 'transit' || action.kind === 'website');
+    const shopActions = actions.filter((action) => action.kind === 'directions' || action.kind === 'website');
     const thumb = compact ? 92 : 112;
     const meta = [venue.rating ? `${venue.rating} rating` : '', venue.walkingTime || '', status.label].filter(Boolean).join(', ');
     return (

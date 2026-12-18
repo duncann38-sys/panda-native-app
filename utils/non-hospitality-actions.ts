@@ -61,10 +61,11 @@ export function nonHospitalityActions(venue: Venue): NonHospitalityAction[] {
   const dining = category === 'Place of Interest' ? visitUrl(venue, 'diningUrl') : null;
   const destination = `${venue.name} ${venue.fullAddress || venue.neighborhood}`;
   const directions = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destination)}&destination_place_id=${encodeURIComponent(venue.id)}`;
-  return [
+  const websiteLabel = category === 'Shop' ? 'Shop' : 'Website';
+  const actions: NonHospitalityAction[] = [
     { kind: 'directions', label: 'Directions', url: directions },
-    { kind: 'transit', label: 'Transit', url: directions + '&travelmode=transit' },
-    { kind: 'website', label: 'Website', url: website || '' },
+    ...(category === 'Shop' ? [] : [{ kind: 'transit' as const, label: 'Transit', url: directions + '&travelmode=transit' }]),
+    { kind: 'website', label: websiteLabel, url: website || '' },
     ...(ticket ? [{ kind: 'tickets' as const, label: 'Tickets / Book a visit', url: ticket }] : []),
     ...(dining ? [{ kind: 'dining' as const, label: 'Food & drink', url: dining }] : []),
   ];
@@ -78,6 +79,13 @@ export async function openNonHospitalityAction(venue: Venue, action: NonHospital
   if (current.kind === 'directions' || current.kind === 'transit') {
     recordVenueActivity('directions_click', venue, surface);
     router.push({ pathname: '/(tabs)/map', params: { directionsVenueId: venue.id, directionsVenueData: JSON.stringify(venue), directionsReturn: 'back', routeMode: current.kind === 'transit' ? 'transit' : 'walking' } });
+    return;
+  }
+  if (current.kind === 'website' && venuePresentationCategory(venue) === 'Shop') {
+    router.push({
+      pathname: '/venue/[id]/shop',
+      params: { id: venue.id, venueData: JSON.stringify(venue) },
+    });
     return;
   }
   let url = current.url;

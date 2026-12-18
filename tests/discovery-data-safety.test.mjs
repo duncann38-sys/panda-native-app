@@ -62,3 +62,12 @@ test('malformed cached/category venues are dropped and safe optional data defaul
   assert.deepEqual(normalizeDiscoveryVenueList([null, venue(), venue(), venue({ id: '' })]).map((item) => item.id), ['place-1']);
   assert.deepEqual(normalizeDiscoveryVenueList({ venues: [venue()] }), []);
 });
+
+test('discovery cache retains all approved category pages and drops removed category tags', () => {
+  const manyPlaces = Array.from({ length: 600 }, (_, index) => venue({ id: `place-${index}` }));
+  assert.equal(normalizeDiscoveryVenueList(manyPlaces).length, 600);
+  const normalized = normalizeDiscoveryVenue(venue({
+    discoveryCategories: ['Retail', 'Shops', 'American', 'Turkish', 'Lebanese', 'Live Music'],
+  }));
+  assert.deepEqual(normalized?.discoveryCategories, ['Retail', 'Shops']);
+});

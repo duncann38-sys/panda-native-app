@@ -7,11 +7,8 @@ export type DiscoveryCategory =
   | 'British'
   | 'Japanese'
   | 'Mexican'
-  | 'Turkish'
-  | 'American'
   | 'Meat'
   | 'Bar'
-  | 'Lebanese'
   | 'Thai'
   | 'Chicken'
   | 'Pizza'
@@ -25,9 +22,9 @@ export type DiscoveryCategory =
   | 'Dinner'
   | 'Drinks'
   | 'Sports'
-  | 'Live Music'
   | 'Nightlife'
   | 'Shops'
+  | 'Retail'
   | 'Places of Interest';
 
 type GooglePlaceCategoryInput = {
@@ -46,16 +43,37 @@ const SHOP_TYPES = new Set([
   'furniture_store', 'florist', 'pet_store', 'hardware_store', 'barber_shop',
   'candy_store',
   'convenience_store',
+  'corner_shop',
   'dessert_shop',
+  'fashion_store',
+  'food_store',
+  'grocery',
   'grocery_store',
   'ice_cream_shop',
   'liquor_store',
+  'local_store',
   'market',
+  'little_supermarket',
+  'mini_market',
+  'mini_supermarket',
+  'small_supermarket',
+  'off-licence',
+  'off-license',
+  'off_licence',
+  'off_license',
   'shopping_mall',
   'store',
   'supermarket',
   'wine_store',
 ]);
+
+const FASHION_RETAIL_TYPES = new Set([
+  'clothing_store', 'fashion_store', 'jewelry_store', 'shoe_store',
+]);
+const FASHION_RETAIL_TEXT_SIGNAL =
+  /\b(?:fashion|clothing|apparel|footwear|shoe shops?|boutiques?|zara|h\s*&\s*m|uniqlo|primark|mango|cos|massimo dutti|selfridges|john lewis|river island|new look|marks\s*&\s*spencer)\b/i;
+const SHOP_TEXT_SIGNAL =
+  /\b(?:off[-\s]?licen[cs]e|liquor stores?|corner shops?|mini[-\s]?(?:supermarkets?|markets?)|(?:small|little) supermarkets?|supermarkets?|grocery stores?|convenience stores?)\b/i;
 
 const INTEREST_TYPES = new Set([
   'church', 'mosque', 'synagogue', 'hindu_temple', 'buddhist_temple', 'place_of_worship',
@@ -66,19 +84,29 @@ const INTEREST_TYPES = new Set([
   'aquarium',
   'art_gallery',
   'botanical_garden',
+  'concert_hall',
   'cultural_landmark',
   'garden',
   'historical_landmark',
   'historical_place',
+  'historic_landmark',
+  'historic_site',
+  'landmark',
+  'library',
+  'live_music_venue',
   'marina',
   'monument',
+  'movie_theater',
   'museum',
   'national_park',
+  'natural_feature',
   'observation_deck',
   'park',
+  'performing_arts_theater',
   'plaza',
   'tourist_attraction',
   'visitor_center',
+  'viewpoint',
   'zoo',
 ]);
 
@@ -87,6 +115,9 @@ const FOOD_SERVICE_TYPES = new Set([
   'bar_and_grill',
   'beer_garden',
   'breakfast_restaurant',
+  'brewery',
+  'brewery_taproom',
+  'brewpub',
   'brunch_restaurant',
   'cafe',
   'coffee_shop',
@@ -98,8 +129,11 @@ const FOOD_SERVICE_TYPES = new Set([
   'meal_delivery',
   'meal_takeaway',
   'night_club',
+  'microbrewery',
   'pub',
   'restaurant',
+  'sports_bar',
+  'taproom',
   'wine_bar',
 ]);
 
@@ -112,9 +146,6 @@ const CUISINE_TYPES: Array<[DiscoveryCategory, string[]]> = [
   ['British', ['british_restaurant']],
   ['Japanese', ['japanese_restaurant', 'sushi_restaurant']],
   ['Mexican', ['mexican_restaurant']],
-  ['Turkish', ['turkish_restaurant']],
-  ['American', ['american_restaurant']],
-  ['Lebanese', ['lebanese_restaurant', 'middle_eastern_restaurant']],
   ['Thai', ['thai_restaurant']],
   ['Pizza', ['pizza_restaurant']],
   ['Burgers', ['hamburger_restaurant']],
@@ -129,9 +160,6 @@ const CUISINE_QUERY_SIGNALS: Partial<Record<DiscoveryCategory, RegExp>> = {
   British: /\bbritish\b/,
   Japanese: /\bjapanese\b|\bsushi\b/,
   Mexican: /\bmexican\b/,
-  Turkish: /\bturkish\b/,
-  American: /\bamerican\b|\bdiner\b/,
-  Lebanese: /\blebanese\b|\bmiddle eastern\b/,
   Thai: /\bthai\b/,
   Pizza: /\bpizza\b/,
   Burgers: /\bburgers?\b/,
@@ -141,8 +169,9 @@ const OTHER_SPECIFIC_CUISINE_TYPES =
   /\b(?:portuguese|greek|korean|vietnamese|persian|iranian|moroccan|afghan|pakistani|ethiopian|caribbean|brazilian|peruvian|argentinian|indonesian|malaysian|filipino|nigerian|jamaican|sri lankan|nepalese|polish|german|russian|belgian|dutch)\b/;
 
 const SPORTS_TYPES = new Set(['sports_complex', 'bowling_alley', 'amusement_center', 'sports_bar']);
-const LIVE_MUSIC_TYPES = new Set([
-  'live_music_venue', 'concert_hall', 'karaoke', 'performing_arts_theater', 'amphitheatre',
+const PUB_TYPES = new Set([
+  'beer_garden', 'brewery', 'brewery_taproom', 'brewpub', 'gastropub',
+  'microbrewery', 'pub', 'sports_bar', 'taproom',
 ]);
 const NIGHTLIFE_TYPES = new Set(['night_club', 'dance_hall', 'karaoke', 'bar_and_grill']);
 
@@ -159,6 +188,9 @@ export function classifyGooglePlace(input: GooglePlaceCategoryInput): {
   if (primaryType) placeTypes.add(primaryType);
   const typeText = input.type.toLowerCase();
   const normalized = `${input.name} ${typeText} ${(input.types ?? []).join(' ')}`.toLowerCase();
+  const hasShopTextSignal = SHOP_TEXT_SIGNAL.test(`${input.name} ${typeText}`);
+  const isFashionRetail = hasAny(placeTypes, FASHION_RETAIL_TYPES)
+    || FASHION_RETAIL_TEXT_SIGNAL.test(`${input.name} ${typeText}`);
   const sourceText = (input.sourceQueries ?? []).join(' ').toLowerCase();
   const hasFoodServiceType = hasAny(placeTypes, FOOD_SERVICE_TYPES)
     || /(?:restaurant|cafe|coffee|bar|pub|night club|food court|takeaway)/.test(typeText);
@@ -175,9 +207,10 @@ export function classifyGooglePlace(input: GooglePlaceCategoryInput): {
     || (!INTEREST_TYPES.has(primaryType) && !SHOP_TYPES.has(primaryType)
       && /(?:^|[\s_])(?:restaurant|cafe|coffee|bar|pub|night club|food court|takeaway)(?:$|[\s_])/.test(typeText));
   const primaryIsInterest = INTEREST_TYPES.has(primaryType);
-  const primaryIsShop = SHOP_TYPES.has(primaryType) || primaryType === 'bakery';
+  const primaryIsShop = SHOP_TYPES.has(primaryType) || primaryType === 'bakery' || hasShopTextSignal;
   const isShop = hasAny(placeTypes, SHOP_TYPES)
-    || (placeTypes.has('bakery') && !hasFoodServiceType);
+    || (placeTypes.has('bakery') && !hasFoodServiceType)
+    || hasShopTextSignal;
 
   const categories = new Set<DiscoveryCategory>();
   // Hospitality wins when Google supplies both a service type and a broad
@@ -186,21 +219,19 @@ export function classifyGooglePlace(input: GooglePlaceCategoryInput): {
   if (!primaryIsHospitality && primaryIsInterest) {
     const interestCategories: DiscoveryCategory[] = ['Places of Interest'];
     if (hasAny(placeTypes, SPORTS_TYPES)) interestCategories.push('Sports');
-    if (hasAny(placeTypes, LIVE_MUSIC_TYPES)) interestCategories.push('Live Music');
     return { primary: 'Place of Interest', categories: interestCategories };
   }
   if (!primaryIsHospitality && primaryIsShop) {
-    return { primary: 'Shop', categories: ['Shops'] };
+    return { primary: 'Shop', categories: [isFashionRetail ? 'Retail' : 'Shops'] };
   }
   if (!hasFoodServiceType) {
     if (hasAny(placeTypes, INTEREST_TYPES)) {
       const interestCategories: DiscoveryCategory[] = ['Places of Interest'];
       if (hasAny(placeTypes, SPORTS_TYPES)) interestCategories.push('Sports');
-      if (hasAny(placeTypes, LIVE_MUSIC_TYPES)) interestCategories.push('Live Music');
       return { primary: 'Place of Interest', categories: interestCategories };
     }
     if (isShop) {
-      return { primary: 'Shop', categories: ['Shops'] };
+      return { primary: 'Shop', categories: [isFashionRetail ? 'Retail' : 'Shops'] };
     }
   }
 
@@ -245,9 +276,11 @@ export function classifyGooglePlace(input: GooglePlaceCategoryInput): {
   const isCoffee = placeTypes.has('cafe') || placeTypes.has('coffee_shop')
     || /\b(?:cafe|coffee)\b/.test(input.type.toLowerCase())
     || (isGenericRestaurantResult && /\bcoffee\b/.test(sourceText));
-  const isPub = placeTypes.has('pub') || placeTypes.has('beer_garden')
-    || /\b(?:pub|gastropub|beer garden)\b/.test(input.type.toLowerCase())
-    || (isBarOrRestaurantResult && /\b(?:pubs?|gastropubs?|beer gardens?)\b/.test(sourceText));
+  const pubSignal = /\b(?:pubs?|public houses?|gastropubs?|beer gardens?|alehouses?|taprooms?|brewpubs?|brewery pubs?|sports pubs?|irish pubs?|traditional pubs?)\b/;
+  const isPub = hasAny(placeTypes, PUB_TYPES)
+    || /\b(?:pub|gastropub|beer garden|taproom|brewery|alehouse)\b/.test(input.type.toLowerCase())
+    || (hasFoodServiceType && pubSignal.test(normalized))
+    || (isBarOrRestaurantResult && pubSignal.test(sourceText));
   const isBar = placeTypes.has('bar') || placeTypes.has('wine_bar') || placeTypes.has('bar_and_grill')
     || /\b(?:bar|cocktail)\b/.test(input.type.toLowerCase())
     || (isBarOrRestaurantResult && /\b(?:cocktail|wine bars?)\b/.test(sourceText));
@@ -267,14 +300,6 @@ export function classifyGooglePlace(input: GooglePlaceCategoryInput): {
   ) {
     categories.add('Nightlife');
     categories.add('Drinks');
-  }
-  if (
-    hasAny(placeTypes, LIVE_MUSIC_TYPES)
-    || input.hasMusic
-    || /\b(?:live music|music venue|concert|karaoke)\b/.test(normalized)
-    || (isBarOrRestaurantResult && /\b(?:live music|music venues?|concert halls?|karaoke)\b/.test(sourceText))
-  ) {
-    categories.add('Live Music');
   }
   if (
     hasAny(placeTypes, SPORTS_TYPES)

@@ -9,7 +9,7 @@ import { useColors } from '@/hooks/useColors';
 import { recordVenueActivity } from '@/utils/record-venue-activity';
 import { loadOfficialVenueLinks, safeVenueUrl, type OfficialVenueLinks } from '@/utils/official-venue-links';
 
-type VenueBrowserKind = 'menu' | 'reservation';
+type VenueBrowserKind = 'menu' | 'reservation' | 'shop';
 
 function isGoogleMapUrl(url: string) {
   try {
@@ -50,21 +50,22 @@ export function VenueBrowserScreen({ kind }: { kind: VenueBrowserKind }) {
   const recordedPage = useRef<string | null>(null);
   useEffect(() => {
     const key = venue ? `${venue.id}:${kind}` : null;
-    if (venue && key && recordedPage.current !== key) {
+    if (venue && kind !== 'shop' && key && recordedPage.current !== key) {
       recordedPage.current = key;
       recordVenueActivity(kind === 'menu' ? 'menu_click' : 'booking_click', venue);
     }
   }, [venue, kind]);
   const isMenu = kind === 'menu';
+  const isShop = kind === 'shop';
   const [linkResult, setLinkResult] = useState<{ id: string; links: OfficialVenueLinks | null } | null>(null);
   const [linksPending, setLinksPending] = useState(true);
   const [failedPage, setFailedPage] = useState<string | null>(null);
   const links = linkResult?.id === venue?.id ? linkResult?.links : null;
-  const directUrl = isMenu ? links?.menuUrl : links?.reservationUrl;
+  const directUrl = isMenu ? links?.menuUrl : isShop ? undefined : links?.reservationUrl;
   const pageUrl = directUrl || links?.website || safeVenueUrl(venue?.website) || '';
   const reservationLoading = linksPending || linkResult?.id !== venue?.id;
-  const title = directUrl ? (isMenu ? 'View menu' : 'Reserve a table') : 'Venue website';
-  const eyebrow = directUrl ? (isMenu ? 'PANDA MENU' : 'PANDA RESERVATIONS') : 'OFFICIAL VENUE WEBSITE';
+  const title = isShop ? 'Shop online' : directUrl ? (isMenu ? 'View menu' : 'Reserve a table') : 'Venue website';
+  const eyebrow = isShop ? 'PANDA SHOP' : directUrl ? (isMenu ? 'PANDA MENU' : 'PANDA RESERVATIONS') : 'OFFICIAL VENUE WEBSITE';
 
   useEffect(() => {
     let active = true;
@@ -135,12 +136,16 @@ export function VenueBrowserScreen({ kind }: { kind: VenueBrowserKind }) {
       {reservationLoading ? (
         <View style={styles.loading}>
           <ActivityIndicator color={colors.green800} size="large" />
-          <Text style={[styles.loadingText, { color: colors.foreground }]}>Checking the venue’s official {isMenu ? 'menu' : 'booking'} link…</Text>
+          <Text style={[styles.loadingText, { color: colors.foreground }]}>
+            Checking the venue’s official {isShop ? 'shop' : isMenu ? 'menu' : 'booking'} link…
+          </Text>
         </View>
       ) : !pageUrl || failedPage === pageUrl ? (
         <View style={styles.loading}>
           <Text style={[styles.loadingText, { color: colors.foreground }]}>
-            {!pageUrl ? 'This venue has no verified website available.' : 'This page could not load inside Panda. Try opening it in your browser below.'}
+            {!pageUrl
+              ? isShop ? 'This retailer has no verified website available.' : 'This venue has no verified website available.'
+              : 'This page could not load inside Panda. Try opening it in your browser below.'}
           </Text>
         </View>
       ) : Platform.OS === 'web'
@@ -212,7 +217,9 @@ export function VenueBrowserScreen({ kind }: { kind: VenueBrowserKind }) {
       >
         <Text style={[styles.bottomHintTitle, { color: colors.foreground }]}>{title} inside Panda</Text>
         <Text style={[styles.bottomHintText, { color: colors.mutedForeground }]}>
-          {directUrl
+          {isShop
+            ? 'This is the retailer’s official website in Panda’s mobile view. If the retailer has no dedicated mobile shop, its website still opens here.'
+            : directUrl
             ? 'This link was found on the venue’s official website. No booking has been made by Panda.'
             : `A direct ${isMenu ? 'menu' : 'table-booking'} link could not be verified. ${pageUrl ? 'This is the venue’s website, not a confirmed menu or booking page.' : 'Please try again later.'}`}
         </Text>
