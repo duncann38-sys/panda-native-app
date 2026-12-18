@@ -60,6 +60,7 @@ import {
   liveSearchRequest,
   LIVE_DISCOVERY_CATEGORY_LIMIT,
   LIVE_DISCOVERY_EXPANSION_RINGS_KM,
+  LIVE_DISCOVERY_INITIAL_BATCH_TARGET,
   LIVE_DISCOVERY_SEARCH_QUERIES,
   shouldContinueLiveDiscoveryBatch,
   type LiveSearchCursor,
@@ -404,11 +405,19 @@ async function fetchLiveSearchBatch(
 
   const centers = liveDiscoveryRingLocations(origin, cursor.ringIndex);
   if (!centers.length) return [];
-  return Promise.all(centers.map(async center => {
-    const page = await fetchLiveSearchPage(category, center, undefined, reserveRequest, signal, background);
-    onPage?.(page);
-    return page;
-  }));
+  const results: DiscoveryPage[] = [];
+  const RING_CONCURRENCY = 2;
+  for (let index = 0; index < centers.length; index += RING_CONCURRENCY) {
+    if (signal?.aborted) break;
+    const chunk = centers.slice(index, index + RING_CONCURRENCY);
+    const chunkPages = await Promise.all(chunk.map(async center => {
+      const page = await fetchLiveSearchPage(category, center, undefined, reserveRequest, signal, background);
+      onPage?.(page);
+      return page;
+    }));
+    results.push(...chunkPages);
+  }
+  return results;
 }
 
 function distanceInMeters(
@@ -842,7 +851,7 @@ export default function DiscoverScreen() {
         allVenueIds.size,
         pagesLoaded,
         cursor,
-        LIVE_DISCOVERY_CATEGORY_LIMIT,
+        LIVE_DISCOVERY_INITIAL_BATCH_TARGET,
       )) {
         const usedExpansionRing = cursor!.ringIndex >= 0 && !cursor!.pageToken;
         const pageBatch = await fetchLiveSearchBatch(
@@ -1045,7 +1054,7 @@ export default function DiscoverScreen() {
         categoryIds.size,
         pagesLoaded,
         cursor,
-        LIVE_DISCOVERY_CATEGORY_LIMIT,
+        LIVE_DISCOVERY_INITIAL_BATCH_TARGET,
       )) {
         const usedExpansionRing = cursor!.ringIndex >= 0 && !cursor!.pageToken;
         const pageBatch = await fetchLiveSearchBatch(
@@ -1157,7 +1166,7 @@ export default function DiscoverScreen() {
       let eligible: Venue[] = [];
       let failure: DiscoveryPageFailure | undefined;
       let pagesLoaded = 0;
-      while (shouldContinueLiveDiscoveryBatch(
+      while (pagesLoaded < 1 && shouldContinueLiveDiscoveryBatch(
         categoryIds.size,
         pagesLoaded,
         nextCursor,
@@ -1273,47 +1282,10 @@ export default function DiscoverScreen() {
   useEffect(() => {
     if (category === 'All' && liveDiscoveryState === 'ready' && !loadedCategories.current.has('All')) {
       void loadLiveVenues(false);
-    } else if (category !== 'All' && liveDiscoveryState === 'ready') {
+    } else if (category !== 'All' && liveDiscoveryState === 'ready' && !loadedCategories.current.has(category)) {
       void loadExpandedCategory(category);
     }
   }, [category, liveDiscoveryState, loadExpandedCategory, loadLiveVenues]);
-
-  useEffect(() => {
-    if (
-      category !== 'All'
-      || liveDiscoveryState !== 'ready'
-      || !coordinates
-      || !loadedCategories.current.has('All')
-    ) return;
-
-    const request = backgroundDiscovery.current.begin();
-    let active = true;
-    const categoryKeys = (Object.keys(LIVE_DISCOVERY_SEARCH_QUERIES) as TopCategory[])
-      .filter((candidate): candidate is DiscoveryCategory => candidate !== 'All');
-
-    void (async () => {
-      // Gently warm only the first page of each thin category into an off-UI ref
-      // so tapping any category feels instant without freezing the app or re-rendering.
-      for (const candidate of categoryKeys) {
-        if (!active || request.signal.aborted) break;
-        if (
-          feedExhausted.current.has(candidate)
-          || (feedVenueIds.current.get(candidate)?.size ?? 0) >= 20
-        ) continue;
-        const result = await loadExpandedCategory(candidate, true, request, true);
-        if (result === 'failed') break;
-        if (!active || request.signal.aborted) break;
-        await new Promise((resolve) => setTimeout(resolve, DISCOVERY_BACKGROUND_PAUSE_MS));
-      }
-      backgroundDiscovery.current.finish(request);
-    })();
-
-    return () => {
-      active = false;
-      request.abort();
-      backgroundDiscovery.current.finish(request);
-    };
-  }, [category, coordinates?.latitude, coordinates?.longitude, liveDiscoveryState, loadExpandedCategory]);
 
   useEffect(() => {
     const cursor = feedCursors.current.get(category);
@@ -1666,10 +1638,11 @@ export default function DiscoverScreen() {
         data={filteredVenues}
         keyExtractor={(item) => item.id}
         numColumns={1}
-        initialNumToRender={8}
-        maxToRenderPerBatch={10}
-        removeClippedSubviews={false}
-        windowSize={9}
+        initialNumToRender={6}
+        maxToRenderPerBatch={6}
+        updateCellsBatchingPeriod={50}
+        removeClippedSubviews={Platform.OS === 'android'}
+        windowSize={5}
         onEndReached={() => void loadMoreFeed()}
         onEndReachedThreshold={0.8}
         showsVerticalScrollIndicator={false}
