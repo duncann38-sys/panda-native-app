@@ -50,6 +50,7 @@ test('visible and neighboring photos are prepared in memory before the next swip
 });
 
 test('the viewer keeps photo dots, close control and required Google credit', () => {
+  assert.doesNotMatch(gallery, /venue-hero-photo-dot/);
   assert.match(gallery, /testID="gallery-pagination"/);
   assert.match(gallery, /testID=\{`gallery-photo-dot-\$\{index\}`\}/);
   assert.match(gallery, /accessibilityLabel="Close gallery"/);
