@@ -70,12 +70,15 @@ test('active discovery category loads target three hundred unique places', () =>
   assert.match(screen, /fetchLiveSearchBatch/);
   assert.match(screen, /tagSearchResultForCategory\(venue, category\)/);
   assert.match(screen, /setLiveVenues\(mergeIndexedVenuePages\(baseVenues, firstPageVenues\)\)/);
-  assert.match(screen, /DISCOVERY_BACKGROUND_REQUESTS_PER_WINDOW = 90/);
+  assert.match(screen, /DISCOVERY_BACKGROUND_REQUESTS_PER_WINDOW = 24/);
+  assert.match(screen, /DISCOVERY_BACKGROUND_PAUSE_MS = 750/);
+  assert.match(screen, /NEARBY_CACHE_MAX_VENUES = 120/);
+  assert.match(screen, /preloadedCategoryVenues\.current\.set\(selectedCategory, eligible\)/);
   assert.match(screen, /loadExpandedCategory\(candidate, true, request, true\)/);
-  assert.match(screen, /warming categories/);
+  assert.doesNotMatch(screen, /warming categories/);
 
   const appConfig = readFileSync(new URL('../app.json', import.meta.url), 'utf8');
-  assert.match(appConfig, /"versionCode":\s*155/);
+  assert.match(appConfig, /"versionCode":\s*156/);
 });
 
 test('category tags use both Google types and live query context without over-tagging All', () => {
