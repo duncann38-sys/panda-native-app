@@ -69,6 +69,7 @@ export function nonHospitalityActions(venue: Venue): NonHospitalityAction[] {
     ...(ticket ? [{ kind: 'tickets' as const, label: 'Tickets / Book a visit', url: ticket }] : []),
     ...(dining ? [{ kind: 'dining' as const, label: 'Food & drink', url: dining }] : []),
   ];
+  return actions;
 }
 
 export async function openNonHospitalityAction(venue: Venue, action: NonHospitalityAction, surface: VenueActivitySurface = 'discovery') {
