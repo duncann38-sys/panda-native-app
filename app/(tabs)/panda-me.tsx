@@ -27,6 +27,10 @@ import { PandaMessagesSheet } from '@/components/PandaMessagesSheet';
 import { PandaMeVenueSearch } from '@/components/PandaMeVenueSearch';
 import { PandaMePlanCards } from '@/components/PandaMePlanCards';
 import { SuggestionRow } from '@/components/SuggestionRow';
+import {
+  derivePandaMeArea,
+  sanitizeFavouriteVenueForDisplay,
+} from '@/utils/panda-me-area';
 import { PANDA_RUNTIME_API } from '@/constants/services';
 import { useAuth } from '@/context/auth';
 import { useLiveVenues } from '@/context/live-venues';
@@ -183,29 +187,62 @@ async function fetchPandaVenuePhoto(
   signal?: AbortSignal,
 ): Promise<PandaVenuePhoto | null> {
   const apiBase = PANDA_RUNTIME_API.replace(/\/+$/, '');
-  const response = await fetch(
-    `${apiBase}/api/partner/venues/${encodeURIComponent(placeId)}/photos?limit=1`,
-    signal ? { signal } : undefined,
-  );
-  if (!response.ok) return null;
-  const payload = await response.json() as {
-    photos?: Array<{ path?: unknown; attribution?: unknown }>;
+  const fetchById = async (targetId: string): Promise<PandaVenuePhoto | null> => {
+    const response = await fetch(
+      `${apiBase}/api/partner/venues/${encodeURIComponent(targetId)}/photos?limit=1`,
+      signal ? { signal } : undefined,
+    );
+    if (!response.ok) return null;
+    const payload = await response.json() as {
+      photos?: Array<{ path?: unknown; attribution?: unknown }>;
+    };
+    const photo = payload.photos?.find((item) => resolvePandaPhotoUri(item.path));
+    const uri = resolvePandaPhotoUri(photo?.path);
+    if (!photo || !uri) return null;
+    const attribution = Array.isArray(photo.attribution)
+      ? photo.attribution
+        .map((item) => item && typeof item === 'object' && 'displayName' in item
+          && typeof item.displayName === 'string'
+          ? item.displayName.trim()
+          : '')
+        .filter(Boolean)
+        .join(', ')
+      : typeof photo.attribution === 'string'
+        ? photo.attribution.trim()
+        : '';
+    return { uri, attribution: attribution || venueName };
   };
-  const photo = payload.photos?.find((item) => resolvePandaPhotoUri(item.path));
-  const uri = resolvePandaPhotoUri(photo?.path);
-  if (!photo || !uri) return null;
-  const attribution = Array.isArray(photo.attribution)
-    ? photo.attribution
-      .map((item) => item && typeof item === 'object' && 'displayName' in item
-        && typeof item.displayName === 'string'
-        ? item.displayName.trim()
-        : '')
-      .filter(Boolean)
-      .join(', ')
-    : typeof photo.attribution === 'string'
-      ? photo.attribution.trim()
-      : '';
-  return { uri, attribution: attribution || venueName };
+
+  if (placeId) {
+    const direct = await fetchById(placeId);
+    if (direct) return direct;
+  }
+
+  if (venueName.trim().length >= 3) {
+    try {
+      const searchRes = await fetch(
+        `${apiBase}/api/partner/venues/search?q=${encodeURIComponent(venueName.trim())}`,
+        signal ? { signal } : undefined,
+      );
+      if (searchRes.ok) {
+        const searchPayload = await searchRes.json() as {
+          venues?: Array<{ id?: unknown; placeId?: unknown }>;
+          results?: Array<{ id?: unknown; placeId?: unknown }>;
+        };
+        const list = searchPayload.venues || searchPayload.results || [];
+        const matchedId = list
+          .map((item) => (typeof item.placeId === 'string' ? item.placeId : typeof item.id === 'string' ? item.id : ''))
+          .find((id) => id && id !== placeId);
+        if (matchedId) {
+          return await fetchById(matchedId);
+        }
+      }
+    } catch {
+      // Fall through to null so UI shows clean fallback icon.
+    }
+  }
+
+  return null;
 }
 
 function venueTypeLabel(value: string) {
@@ -291,6 +328,7 @@ export default function PandaMeScreen() {
   const [promotions, setPromotions] = useState<PandaPromotion[]>([]);
   const [circlePulse, setCirclePulse] = useState<PandaCirclePulseItem[]>([]);
   const [circlePulsePhotos, setCirclePulsePhotos] = useState<Record<string, PandaVenuePhoto>>({});
+  const [failedCirclePulsePhotos, setFailedCirclePulsePhotos] = useState<Record<string, true>>({});
   const [circlePulseVisible, setCirclePulseVisible] = useState(false);
   const [friendOpen, setFriendOpen] = useState(false);
   const [tableOpen, setTableOpen] = useState(false);
@@ -738,10 +776,6 @@ export default function PandaMeScreen() {
   }, [account?.uid, messageThreadId, notificationMessageId, threads]);
 
   useEffect(() => {
-    if (liveArea && !venueNeighborhood) setVenueNeighborhood(liveArea);
-  }, [liveArea, venueNeighborhood]);
-
-  useEffect(() => {
     if (!friends.length) {
       setCirclePulse([]);
       return;
@@ -772,7 +806,7 @@ export default function PandaMeScreen() {
   }, [focusPlanId, router, scrollToPlans, tables]);
 
   useEffect(() => {
-    if (!circlePulseVisible) return;
+    if (!circlePulse.length) return;
     let active = true;
     const controllers = new Map<string, AbortController>();
     const settled = new Set<string>();
@@ -781,7 +815,7 @@ export default function PandaMeScreen() {
         item.photoUri || item.venue.photoUris?.[0]?.uri || item.venue.primaryPhotoPath,
       );
       if (
-        item.venue.source !== 'google_places'
+        item.venue.source === 'openstreetmap'
         || existingPhoto
         || requestedCirclePulsePhotos.current.has(item.placeId)
       ) continue;
@@ -1097,7 +1131,7 @@ export default function PandaMeScreen() {
     venueNameRef.current = initialVenue;
     setVenueName(initialVenue);
     setTableValidationError('');
-    setVenueNeighborhood(preset?.neighborhood || liveArea || '');
+    setVenueNeighborhood(preset ? derivePandaMeArea(preset.fullAddress, preset.neighborhood) : '');
     setVenueAddress(preset?.fullAddress || '');
     setTableDate(makeDateInput());
     setPartySize(String(Math.max(2, initialGuests.length + 1)));
@@ -1225,13 +1259,16 @@ export default function PandaMeScreen() {
           lng = geocoded[0].longitude;
         }
       }
+      const resolvedArea = derivePandaMeArea(venueAddress, venueNeighborhood)
+        || venueNeighborhood.trim()
+        || '';
       if (editingTable) {
         const planDetailsChanged =
           (editingTable.occasionTitle || '') !== requestedOccasionTitle
           || editingTable.venueName !== resolvedVenueName
           || asLocalDateInput(editingTable.dateTime) !== asLocalDateInput(date)
           || editingTable.partySize !== requestedPartySize
-          || (editingTable.neighborhood || '') !== (venueNeighborhood || liveArea || 'Nearby')
+          || (editingTable.neighborhood || '') !== resolvedArea
           || (editingTable.venueAddress || '') !== venueAddress.trim()
           || (editingTable.notes || '') !== tableNotes.trim();
         await updatePandaTable(editingTable.id, {
@@ -1241,7 +1278,7 @@ export default function PandaMeScreen() {
             ?? (resolvedVenueName === editingTable.venueName ? editingTable.venuePhoto ?? null : null),
           venuePhotoAttribution: selectedVenue?.photoUris?.[0]?.attribution
             ?? (resolvedVenueName === editingTable.venueName ? editingTable.venuePhotoAttribution ?? null : null),
-          neighborhood: venueNeighborhood || liveArea || 'Nearby',
+          neighborhood: resolvedArea,
           venueAddress,
           venueLat: lat ?? null,
           venueLng: lng ?? null,
@@ -1255,7 +1292,7 @@ export default function PandaMeScreen() {
             await syncPandaPlanReminder(account.uid, {
               ...editingTable,
               venueName: resolvedVenueName,
-              neighborhood: venueNeighborhood || liveArea || 'Nearby',
+              neighborhood: resolvedArea,
               venueAddress,
               venueLat: lat ?? null,
               venueLng: lng ?? null,
@@ -1369,7 +1406,7 @@ export default function PandaMeScreen() {
           venuePlaceId: selectedVenue?.source === 'google_places' ? selectedVenue.id : null,
           venuePhoto: selectedVenue?.photoUris?.[0]?.uri ?? null,
           venuePhotoAttribution: selectedVenue?.photoUris?.[0]?.attribution ?? null,
-          neighborhood: venueNeighborhood || liveArea || 'Nearby',
+          neighborhood: resolvedArea,
           venueAddress,
           venueLat: lat,
           venueLng: lng,
@@ -1837,9 +1874,6 @@ export default function PandaMeScreen() {
                 <Text numberOfLines={1} style={styles.friendBubbleName}>
                   {friend.name.split(' ')[0]}
                 </Text>
-                <Text numberOfLines={1} style={styles.friendBubbleHandle}>
-                  @{friend.handle}
-                </Text>
               </Pressable>
             ))}
             <Pressable onPress={() => setFriendOpen(true)} style={styles.addFriendBubble}>
@@ -1864,14 +1898,17 @@ export default function PandaMeScreen() {
             <View style={styles.pulseCard}>
               {circlePulse.slice(0, 5).map((item) => (
                 (() => {
-                  const photoUri = resolvePandaPhotoUri(
-                    item.photoUri
-                      || item.venue.photoUris?.[0]?.uri
-                      || item.venue.primaryPhotoPath,
-                  ) || circlePulsePhotos[item.placeId]?.uri;
+                  const photoUri = !failedCirclePulsePhotos[item.placeId]
+                    ? (resolvePandaPhotoUri(
+                      item.photoUri
+                        || item.venue.photoUris?.[0]?.uri
+                        || item.venue.primaryPhotoPath,
+                    ) || circlePulsePhotos[item.placeId]?.uri)
+                    : undefined;
                   const cuisine = venueTypeLabel(
                     item.venue.type || item.venue.feature || item.category,
                   );
+                  const pulseArea = derivePandaMeArea(item.venue.fullAddress, item.neighborhood) || item.neighborhood;
                   const savedBy = circlePulseSavedByLabel(item.interactions);
                   return (
                     <Pressable
@@ -1895,11 +1932,12 @@ export default function PandaMeScreen() {
                           contentFit="cover"
                           transition={160}
                           recyclingKey={item.placeId}
+                          onError={() => setFailedCirclePulsePhotos((current) => ({ ...current, [item.placeId]: true }))}
                           style={styles.pulsePhoto}
                         />
                       ) : (
                         <View style={[styles.pulsePhoto, styles.pulsePhotoFallback]}>
-                          <Ionicons name="restaurant-outline" size={23} color={colors.green800} />
+                          <Ionicons name="restaurant-outline" size={22} color={colors.green800} />
                         </View>
                       )}
                       <View style={styles.pulseCopy}>
@@ -1908,9 +1946,9 @@ export default function PandaMeScreen() {
                             <Ionicons name="restaurant-outline" size={11} color={colors.green800} />
                             <Text style={styles.pulseCuisineText} numberOfLines={1}>{cuisine}</Text>
                           </View>
-                          {item.neighborhood ? (
+                          {pulseArea ? (
                             <Text style={styles.pulseLocation} numberOfLines={1}>
-                              {item.neighborhood}
+                              {pulseArea}
                             </Text>
                           ) : null}
                         </View>
@@ -1967,7 +2005,7 @@ export default function PandaMeScreen() {
                 .map((venue) => (
                   <View key={venue.id} style={styles.favouriteEntry}>
                     <SuggestionRow
-                      venue={venue}
+                      venue={sanitizeFavouriteVenueForDisplay(venue)}
                       activitySurface="saved"
                       saved
                       onToggleSaved={() => toggleSaved(venue)}
@@ -2275,18 +2313,32 @@ export default function PandaMeScreen() {
                     setVenueName(venue.name);
                     setSelectedVenue(venue);
                     setVenueAddress(venue.fullAddress);
+                    const derivedArea = derivePandaMeArea(venue.fullAddress, venue.neighborhood);
+                    if (derivedArea) setVenueNeighborhood(derivedArea);
                     if (tableValidationError) setTableValidationError('');
                   }}
                   onToggleSaved={toggleSaved}
                 >
                   <Text style={styles.inputLabel}>AREA</Text>
-                  <TextInput
-                    value={venueNeighborhood}
-                    onChangeText={setVenueNeighborhood}
-                    placeholder="Neighbourhood or city"
-                    placeholderTextColor={colors.mutedForeground}
-                    style={styles.input}
-                  />
+                  <View style={styles.areaInputRow}>
+                    <TextInput
+                      value={venueNeighborhood}
+                      onChangeText={setVenueNeighborhood}
+                      placeholder="Auto-fills from venue, or type any London area"
+                      placeholderTextColor={colors.mutedForeground}
+                      style={[styles.input, styles.areaInput]}
+                    />
+                    {venueNeighborhood ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Clear area"
+                        onPress={() => setVenueNeighborhood('')}
+                        style={styles.clearAreaButton}
+                      >
+                        <Ionicons name="close-circle" size={18} color={colors.mutedForeground} />
+                      </Pressable>
+                    ) : null}
+                  </View>
                 </PandaMeVenueSearch>
                 <Text style={styles.inputLabel}>ADDRESS (OPTIONAL, FOR DIRECTIONS)</Text>
                 <TextInput
@@ -2552,9 +2604,9 @@ function createStyles(c: ReturnType<typeof useColors>) {
     screen: { flex: 1, backgroundColor: c.background },
     pinnedHeader: {
       flexShrink: 0,
-      gap: 13,
+      gap: 8,
       paddingHorizontal: 18,
-      paddingBottom: 12,
+      paddingBottom: 10,
       borderBottomColor: c.border,
       borderBottomWidth: StyleSheet.hairlineWidth,
       backgroundColor: c.background,
@@ -2882,7 +2934,7 @@ function createStyles(c: ReturnType<typeof useColors>) {
       minHeight: 92,
       padding: 8,
     },
-    pulsePhoto: { borderRadius: 12, height: 74, width: 78 },
+    pulsePhoto: { borderRadius: 10, height: 68, width: 68 },
     pulsePhotoFallback: { alignItems: 'center', backgroundColor: c.honeySoft, justifyContent: 'center' },
     pulseCopy: { flex: 1, gap: 5 },
     pulseBadgeRow: { alignItems: 'center', flexDirection: 'row', gap: 6 },
@@ -3116,6 +3168,21 @@ function createStyles(c: ReturnType<typeof useColors>) {
       minHeight: 48,
       paddingHorizontal: 13,
       marginTop: 13,
+    },
+    areaInputRow: {
+      position: 'relative',
+      justifyContent: 'center',
+    },
+    areaInput: {
+      paddingRight: 40,
+    },
+    clearAreaButton: {
+      position: 'absolute',
+      right: 10,
+      top: 13,
+      bottom: 0,
+      justifyContent: 'center',
+      paddingHorizontal: 4,
     },
     sheetPrimary: {
       alignItems: 'center',

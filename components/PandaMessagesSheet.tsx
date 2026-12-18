@@ -1,5 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { GestureHandlerRootView, Swipeable } from 'react-native-gesture-handler';
 import {
@@ -23,6 +24,7 @@ import { ProfileAvatar } from '@/components/ProfileAvatar';
 import { PandaPlanReminderControl } from '@/components/PandaPlanReminderControl';
 import { VenuePhotoCarousel } from '@/components/VenuePhotoCarousel';
 import { PANDA_RUNTIME_API } from '@/constants/services';
+import { derivePandaMeArea } from '@/utils/panda-me-area';
 import type { Venue } from '@/data/venues';
 import { useColors } from '@/hooks/useColors';
 import type { VenuePhotoItem } from '@/components/VenuePhoto';
@@ -696,65 +698,22 @@ export function PandaMessagesSheet({
                             />
                           ) : null}
                           {message.type === 'table_invite' ? (
-                            <View style={styles.sharedPlanCard}>
-                              {attachedPlan?.venuePhoto ? (
-                                <Image
-                                  source={{ uri: attachedPlan.venuePhoto }}
-                                  cachePolicy="memory"
-                                  contentFit="cover"
-                                  transition={140}
-                                  style={styles.sharedPlanPhoto}
-                                  accessibilityLabel={`${attachedPlan.venueName} venue photo`}
-                                />
-                              ) : (
-                                <View style={[styles.sharedPlanPhoto, styles.sharedPlanPhotoFallback]}>
-                                  <Ionicons name="restaurant-outline" size={22} color={colors.green800} />
-                                </View>
-                              )}
-                              <View style={styles.sharedPlanCopy}>
-                                <Text style={styles.sharedPlanEyebrow}>SHARED PLAN</Text>
-                                <Text style={styles.sharedPlanName} numberOfLines={2}>
-                                  {attachedPlan?.venueName || 'A table invitation'}
-                                </Text>
-                                <Text style={styles.sharedPlanMeta} numberOfLines={2}>
-                                  {attachedPlan
-                                    ? [attachedPlan.neighborhood, tableDate(attachedPlan.dateTime)]
-                                      .filter(Boolean).join(' · ')
-                                    : 'Open your Panda Me plans to view the invitation'}
-                                </Text>
-                                {attachedPlan?.venueAddress ? (
-                                  <Text style={styles.sharedPlanAddress} numberOfLines={2}>
-                                    {attachedPlan.venueAddress}
-                                  </Text>
-                                ) : null}
-                                {attachedPlan?.venuePhotoAttribution ? (
-                                  <Text style={styles.sharedAttribution} numberOfLines={1}>
-                                    Photo: {attachedPlan.venuePhotoAttribution}
-                                  </Text>
-                                ) : null}
-                                <Pressable
-                                  accessibilityRole="button"
-                                  accessibilityLabel={canJoinPlan ? 'Join shared plan' : 'Open shared plan'}
-                                  disabled={selectionMode}
-                                  onPress={() => {
-                                    if (canJoinPlan && message.bookingId) {
-                                      onRespondToInvite(message.bookingId, 'going');
-                                    } else {
-                                      openPlanFromMessage(message.bookingId);
-                                    }
-                                  }}
-                                  style={styles.sharedPlanAction}
-                                  testID={`message-plan-${message.id}`}
-                                >
-                                  <Text style={styles.sharedPlanActionText}>
-                                    {canJoinPlan
-                                      ? 'Join plan'
-                                      : 'View plan'}
-                                  </Text>
-                                  <Ionicons name="arrow-forward" size={14} color={colors.ivory} />
-                                </Pressable>
-                              </View>
-                            </View>
+                            <SharedPlanMessageCard
+                              plan={attachedPlan}
+                              canJoinPlan={canJoinPlan}
+                              selectionMode={selectionMode}
+                              isVisible={visibleMessageIds.has(message.id)}
+                              colors={colors}
+                              styles={styles}
+                              testID={`message-plan-${message.id}`}
+                              onAction={() => {
+                                if (canJoinPlan && message.bookingId) {
+                                  onRespondToInvite(message.bookingId, 'going');
+                                } else {
+                                  openPlanFromMessage(message.bookingId);
+                                }
+                              }}
+                            />
                           ) : null}
                           {Object.keys(reactionSummary).length ? (
                             <View style={styles.reactionChips}>
@@ -1443,6 +1402,172 @@ function PlanPhotoGallery({
   );
 }
 
+const sharedPlanPhotoCache = new Map<string, SharedVenuePhoto | null>();
+
+function SharedPlanMessageCard({
+  plan,
+  canJoinPlan,
+  selectionMode,
+  isVisible,
+  colors,
+  styles,
+  testID,
+  onAction,
+}: {
+  plan?: PandaTable;
+  canJoinPlan: boolean;
+  selectionMode: boolean;
+  isVisible: boolean;
+  colors: ReturnType<typeof useColors>;
+  styles: ReturnType<typeof createStyles>;
+  testID: string;
+  onAction: () => void;
+}) {
+  const initialUri = resolveSharedVenuePhotoUri(plan?.venuePhoto);
+  const cacheKey = plan?.venuePlaceId || (plan?.venueName ? `name:${plan.venueName.toLowerCase()}` : '');
+  const [hydratedPhoto, setHydratedPhoto] = useState<SharedVenuePhoto | null>(() => (
+    cacheKey && sharedPlanPhotoCache.has(cacheKey) ? sharedPlanPhotoCache.get(cacheKey) ?? null : null
+  ));
+  const [imageFailed, setImageFailed] = useState(false);
+
+  useEffect(() => {
+    setImageFailed(false);
+    if (!plan || initialUri || !cacheKey) return undefined;
+    if (sharedPlanPhotoCache.has(cacheKey)) {
+      setHydratedPhoto(sharedPlanPhotoCache.get(cacheKey) ?? null);
+      return undefined;
+    }
+    if (!isVisible) return undefined;
+    const controller = new AbortController();
+    const apiBase = PANDA_RUNTIME_API.replace(/\/+$/, '');
+    const fetchPhotoById = async (targetId: string): Promise<SharedVenuePhoto | null> => {
+      const response = await fetch(
+        `${apiBase}/api/partner/venues/${encodeURIComponent(targetId)}/photos?limit=1`,
+        { signal: controller.signal },
+      );
+      if (!response.ok) return null;
+      const payload = await response.json() as {
+        photos?: Array<{ path?: unknown; attribution?: unknown }>;
+      };
+      const candidate = payload.photos?.find((item) => resolveSharedVenuePhotoUri(item.path));
+      const uri = resolveSharedVenuePhotoUri(candidate?.path);
+      if (!candidate || !uri) return null;
+      const attribution = Array.isArray(candidate.attribution)
+        ? candidate.attribution
+          .map((item) => item && typeof item === 'object' && 'displayName' in item
+            && typeof item.displayName === 'string'
+            ? item.displayName.trim()
+            : '')
+          .filter(Boolean)
+          .join(', ')
+        : typeof candidate.attribution === 'string'
+          ? candidate.attribution.trim()
+          : '';
+      return { uri, attribution: attribution || plan.venueName };
+    };
+
+    void (async () => {
+      try {
+        let found: SharedVenuePhoto | null = null;
+        if (plan.venuePlaceId) {
+          found = await fetchPhotoById(plan.venuePlaceId);
+        }
+        if (!found && plan.venueName.trim().length >= 3) {
+          const query = [plan.venueName.trim(), plan.venueAddress?.trim()].filter(Boolean).join(' ');
+          const searchRes = await fetch(
+            `${apiBase}/api/partner/venues/search?q=${encodeURIComponent(query)}`,
+            { signal: controller.signal },
+          );
+          if (searchRes.ok) {
+            const searchPayload = await searchRes.json() as {
+              venues?: Array<{ id?: unknown; placeId?: unknown }>;
+              results?: Array<{ id?: unknown; placeId?: unknown }>;
+            };
+            const list = searchPayload.venues || searchPayload.results || [];
+            const matchedId = list
+              .map((item) => (typeof item.placeId === 'string' ? item.placeId : typeof item.id === 'string' ? item.id : ''))
+              .find(Boolean);
+            if (matchedId) {
+              found = await fetchPhotoById(matchedId);
+            }
+          }
+        }
+        sharedPlanPhotoCache.set(cacheKey, found);
+        setHydratedPhoto(found);
+      } catch {
+        // Ignore abort/network errors and keep fallback icon.
+      }
+    })();
+
+    return () => controller.abort();
+  }, [cacheKey, initialUri, isVisible, plan]);
+
+  const photoUri = !imageFailed ? (initialUri || hydratedPhoto?.uri || null) : null;
+  const attribution = plan?.venuePhotoAttribution || hydratedPhoto?.attribution || null;
+  const areaLabel = plan ? derivePandaMeArea(plan.venueAddress, plan.neighborhood) : '';
+
+  return (
+    <View style={styles.sharedPlanCard}>
+      {photoUri ? (
+        <View style={styles.sharedPlanPhotoWrap}>
+          <Image
+            source={{ uri: photoUri }}
+            cachePolicy="memory"
+            contentFit="cover"
+            transition={140}
+            onError={() => setImageFailed(true)}
+            style={styles.sharedPlanPhoto}
+            accessibilityLabel={`${plan?.venueName || 'Shared plan'} venue photo`}
+          />
+          <LinearGradient
+            pointerEvents="none"
+            colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.28)']}
+            style={styles.sharedPlanPhotoScrim}
+          />
+        </View>
+      ) : (
+        <View style={[styles.sharedPlanPhoto, styles.sharedPlanPhotoFallback]}>
+          <Ionicons name="restaurant-outline" size={22} color={colors.green800} />
+        </View>
+      )}
+      <View style={styles.sharedPlanCopy}>
+        <Text style={styles.sharedPlanEyebrow}>SHARED PLAN</Text>
+        <Text style={styles.sharedPlanName} numberOfLines={2}>
+          {plan?.venueName || 'A table invitation'}
+        </Text>
+        <Text style={styles.sharedPlanMeta} numberOfLines={2}>
+          {plan
+            ? [areaLabel, tableDate(plan.dateTime)].filter(Boolean).join(' · ')
+            : 'Open your Panda Me plans to view the invitation'}
+        </Text>
+        {plan?.venueAddress ? (
+          <Text style={styles.sharedPlanAddress} numberOfLines={2}>
+            {plan.venueAddress}
+          </Text>
+        ) : null}
+        {attribution && photoUri ? (
+          <Text style={styles.sharedAttribution} numberOfLines={1}>
+            Photo: {attribution}
+          </Text>
+        ) : null}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={canJoinPlan ? 'Join shared plan' : 'Open shared plan'}
+          disabled={selectionMode}
+          onPress={onAction}
+          style={styles.sharedPlanAction}
+          testID={testID}
+        >
+          <Text style={styles.sharedPlanActionText}>
+            {canJoinPlan ? 'Join plan' : 'View plan'}
+          </Text>
+          <Ionicons name="arrow-forward" size={14} color={colors.ivory} />
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
 function SharedVenueMessageCard({
   venue,
   colors,
@@ -1879,7 +2004,9 @@ function createStyles(c: ReturnType<typeof useColors>) {
       marginTop: 9,
       overflow: 'hidden',
     },
-    sharedPlanPhoto: { height: 100, width: '100%' },
+    sharedPlanPhotoWrap: { height: 150, width: '100%', position: 'relative', overflow: 'hidden' },
+    sharedPlanPhoto: { height: 150, width: '100%' },
+    sharedPlanPhotoScrim: { bottom: 0, height: 52, left: 0, position: 'absolute', right: 0 },
     sharedPlanPhotoFallback: { alignItems: 'center', backgroundColor: c.mint100, justifyContent: 'center' },
     sharedPlanCopy: { padding: 10 },
     sharedPlanEyebrow: { color: c.goldDeep, fontFamily: 'Inter_700Bold', fontSize: 8, letterSpacing: 1.1 },
