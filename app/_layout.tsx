@@ -142,6 +142,7 @@ function RootLayoutNav() {
       <Stack.Screen name="venue/[id]/directions" options={{ headerShown: false }} />
       <Stack.Screen name="venue/[id]/menu" options={{ headerShown: false }} />
       <Stack.Screen name="venue/[id]/reservation" options={{ headerShown: false }} />
+      <Stack.Screen name="venue/[id]/shop" options={{ headerShown: false }} />
       <Stack.Screen name="ai" options={{ headerShown: false }} />
       <Stack.Screen name="opentable-test" options={{ headerShown: false }} />
       <Stack.Screen name="bookings" options={{ headerShown: false }} />
