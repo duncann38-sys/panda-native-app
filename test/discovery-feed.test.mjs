@@ -26,8 +26,8 @@ test('invalid and non-Google records are excluded from live discovery pages', ()
 test('saved All results never leak into a category without a live page', () => {
   const venues = [{ id: 'saved-1' }, { id: 'saved-2' }];
   assert.deepEqual(selectLivePageVenues('All', undefined, venues), venues);
-  assert.deepEqual(selectLivePageVenues('Turkish', undefined, venues), []);
-  assert.deepEqual(selectLivePageVenues('Turkish', new Set(['saved-2']), venues), [venues[1]]);
+  assert.deepEqual(selectLivePageVenues('Retail', undefined, venues), []);
+  assert.deepEqual(selectLivePageVenues('Retail', new Set(['saved-2']), venues), [venues[1]]);
 
   const screen = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
   const eligibility = screen.slice(
