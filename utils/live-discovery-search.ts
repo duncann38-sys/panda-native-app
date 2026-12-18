@@ -10,12 +10,9 @@ export const LIVE_DISCOVERY_SEARCH_QUERIES: Record<DiscoveryCategory | 'All', st
   British: 'modern british restaurants',
   Japanese: 'japanese sushi',
   Mexican: 'mexican restaurants',
-  Turkish: 'turkish restaurants',
   Pubs: 'pubs public houses traditional pubs Irish pubs gastropubs beer gardens sports pubs taprooms breweries pub food',
-  American: 'american diner',
   Meat: 'steakhouses barbecue restaurants',
   Bar: 'bars cocktail bars',
-  Lebanese: 'lebanese middle eastern',
   Thai: 'thai restaurants',
   Chicken: 'fried chicken',
   Pizza: 'pizza',
@@ -28,15 +25,15 @@ export const LIVE_DISCOVERY_SEARCH_QUERIES: Record<DiscoveryCategory | 'All', st
   Dinner: 'dinner restaurants',
   Drinks: 'cocktail bars wine bars',
   Sports: 'sports bars showing football cricket darts and bowling',
-  'Live Music': 'live music venues concert halls karaoke music bars',
   Nightlife: 'nightlife bars clubs dance halls karaoke',
-  Shops: 'shops off licences supermarkets grocery stores',
-  'Places of Interest': 'tourist attractions museums landmarks and art galleries',
+  Shops: 'shops off licences off licenses supermarkets small supermarkets mini supermarkets mini markets corner shops grocery stores convenience stores liquor stores wine shops',
+  Retail: 'fashion shops clothing stores apparel boutiques shoe shops footwear stores Zara H&M Uniqlo Primark Mango COS designer fashion',
+  'Places of Interest': 'places of interest tourist attractions museums landmarks historical sites monuments castles art galleries gardens parks zoos aquariums viewpoints observation decks places of worship theatres',
 };
 
-export const LIVE_DISCOVERY_EXPANSION_RINGS_KM = [1.6, 3.2, 4.8] as const;
+export const LIVE_DISCOVERY_EXPANSION_RINGS_KM = [1.6, 3.2, 4.8, 6.4, 8] as const;
 export const LIVE_DISCOVERY_RING_CENTER_COUNT = 6;
-export const LIVE_DISCOVERY_CATEGORY_LIMIT = 100;
+export const LIVE_DISCOVERY_CATEGORY_LIMIT = 300;
 export const LIVE_DISCOVERY_BATCH_SIZE = LIVE_DISCOVERY_CATEGORY_LIMIT;
 // Two provider pages at most, then six centre searches for each WAP ring.
 export const LIVE_DISCOVERY_MAX_PAGES_PER_BATCH =
