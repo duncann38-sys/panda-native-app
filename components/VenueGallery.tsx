@@ -446,34 +446,6 @@ export function VenueGallery({
                   {heroCaption}
                 </Text>
               </View>
-              {photos.length > 1 ? (
-                <View style={styles.pagination}>
-                  {photos.map((_, index) => (
-                    <Pressable
-                      key={index}
-                      testID={`venue-hero-photo-dot-${index}`}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Show photo ${index + 1} of ${photos.length}`}
-                      accessibilityState={{ selected: index === activeIndex }}
-                      onPress={event => {
-                        event.stopPropagation();
-                        goToPhoto(index);
-                      }}
-                      style={styles.heroDotTarget}
-                    >
-                      <View
-                        style={[
-                          styles.dot,
-                          {
-                            backgroundColor: index === activeIndex ? '#FFF' : 'rgba(255,255,255,0.4)',
-                            width: index === activeIndex ? 18 : 6,
-                          },
-                        ]}
-                      />
-                    </Pressable>
-                  ))}
-                </View>
-              ) : null}
             </View>
           </>
         )}
@@ -525,23 +497,6 @@ const styles = StyleSheet.create({
   heroCaption: {
     fontSize: 18,
     lineHeight: 22,
-  },
-  pagination: {
-    alignSelf: 'flex-end',
-    flexDirection: 'row',
-    gap: 2,
-    marginBottom: 4,
-    marginLeft: 12,
-  },
-  heroDotTarget: {
-    alignItems: 'center',
-    height: 24,
-    justifyContent: 'center',
-    minWidth: 14,
-  },
-  dot: {
-    borderRadius: 4,
-    height: 6,
   },
   viewerPagination: {
     alignItems: 'center',
