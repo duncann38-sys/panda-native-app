@@ -100,7 +100,15 @@ export function NonHospitalityCard({
       >
         <View style={shopStyles.top}>
           <View style={[shopStyles.thumb, { width: thumb, height: thumb, backgroundColor: 'transparent' }]}>
-            <VenuePhoto venue={venue} venueId={venue.id} venueName={venue.name} height={thumb} />
+            <VenuePhoto
+              venue={venue}
+              venueId={venue.id}
+              venueName={venue.name}
+              height={thumb}
+              maxDimension={400}
+              photoVisibilitySurface={activitySurface === 'discovery' ? 'discovery' : undefined}
+              showPagination={false}
+            />
           </View>
           <View style={shopStyles.info}>
             <View style={shopStyles.eyebrowRow}>
@@ -217,7 +225,15 @@ export function NonHospitalityCard({
       ]}
     >
       <View style={[attractionStyles.hero, { height: photoHeight, backgroundColor: 'transparent' }]}>
-        <VenuePhoto venue={venue} venueId={venue.id} venueName={venue.name} height={photoHeight} />
+        <VenuePhoto
+          venue={venue}
+          venueId={venue.id}
+          venueName={venue.name}
+          height={photoHeight}
+          maxDimension={400}
+          photoVisibilitySurface={activitySurface === 'discovery' ? 'discovery' : undefined}
+          showPagination={false}
+        />
         <LinearGradient
           pointerEvents="none"
           colors={['transparent', colors.photoOverlay]}
