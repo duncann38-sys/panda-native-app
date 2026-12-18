@@ -66,19 +66,19 @@ test('active discovery category loads target three hundred unique places', () =>
   assert.equal(shouldContinueLiveDiscoveryBatch(5, 1, undefined), false);
 
   const screen = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
-  assert.match(screen, /while \(shouldContinueLiveDiscoveryBatch\([\s\S]{0,100}LIVE_DISCOVERY_CATEGORY_LIMIT/);
+  assert.match(screen, /while \(shouldContinueLiveDiscoveryBatch\([\s\S]{0,120}LIVE_DISCOVERY_INITIAL_BATCH_TARGET/);
+  assert.match(screen, /while \(pagesLoaded < 1 && shouldContinueLiveDiscoveryBatch\([\s\S]{0,120}LIVE_DISCOVERY_CATEGORY_LIMIT/);
   assert.match(screen, /fetchLiveSearchBatch/);
+  assert.match(screen, /RING_CONCURRENCY = 2/);
   assert.match(screen, /tagSearchResultForCategory\(venue, category\)/);
   assert.match(screen, /setLiveVenues\(mergeIndexedVenuePages\(baseVenues, firstPageVenues\)\)/);
-  assert.match(screen, /DISCOVERY_BACKGROUND_REQUESTS_PER_WINDOW = 24/);
-  assert.match(screen, /DISCOVERY_BACKGROUND_PAUSE_MS = 750/);
   assert.match(screen, /NEARBY_CACHE_MAX_VENUES = 120/);
-  assert.match(screen, /preloadedCategoryVenues\.current\.set\(selectedCategory, eligible\)/);
-  assert.match(screen, /loadExpandedCategory\(candidate, true, request, true\)/);
+  assert.match(screen, /windowSize=\{5\}/);
+  assert.match(screen, /removeClippedSubviews=\{Platform\.OS === 'android'\}/);
   assert.doesNotMatch(screen, /warming categories/);
 
   const appConfig = readFileSync(new URL('../app.json', import.meta.url), 'utf8');
-  assert.match(appConfig, /"versionCode":\s*156/);
+  assert.match(appConfig, /"versionCode":\s*157/);
 });
 
 test('category tags use both Google types and live query context without over-tagging All', () => {
