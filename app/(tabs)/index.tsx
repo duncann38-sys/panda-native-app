@@ -244,7 +244,9 @@ type ReserveDiscoveryRequest = (signal?: AbortSignal, background?: boolean) => P
 type CategoryLoadResult = 'complete' | 'partial' | 'failed' | 'busy';
 const DISCOVERY_REQUEST_WINDOW_MS = 60_000;
 const DISCOVERY_REQUESTS_PER_WINDOW = 120;
-const DISCOVERY_BACKGROUND_REQUESTS_PER_WINDOW = 90;
+const DISCOVERY_BACKGROUND_REQUESTS_PER_WINDOW = 24;
+const DISCOVERY_BACKGROUND_PAUSE_MS = 750;
+const NEARBY_CACHE_MAX_VENUES = 120;
 const CACHE_REUSE_DISTANCE_METERS = 2_000;
 const DISCOVERY_CACHE_TTL_MS = 30 * 60 * 1000;
 const NEARBY_CACHE_KEY = 'panda-live-nearby-v1';
@@ -277,9 +279,13 @@ async function readNearbyCache(): Promise<NearbyCacheEntry | null> {
 
 async function writeNearbyCache(value: NearbyCacheEntry) {
   try {
+    const compactVenues = [...value.venues]
+      .sort((first, second) => Number(first.distanceMeters) - Number(second.distanceMeters))
+      .slice(0, NEARBY_CACHE_MAX_VENUES)
+      .map(withoutCachedGooglePhotoReferences);
     await AsyncStorage.setItem(NEARBY_CACHE_KEY, JSON.stringify({
       ...value,
-      venues: value.venues.map(withoutCachedGooglePhotoReferences),
+      venues: compactVenues,
     }));
   } catch {
     // An unavailable device cache must never prevent live results.
@@ -622,18 +628,13 @@ export default function DiscoverScreen() {
   const [liveDiscoveryFailure, setLiveDiscoveryFailure] = useState<LiveDiscoveryFailureCode | null>(null);
   const [cachedNearbyAt, setCachedNearbyAt] = useState<number | null>(null);
   const [categoryLoading, setCategoryLoading] = useState<DiscoveryCategory | null>(null);
-  const [preloadProgress, setPreloadProgress] = useState<{
-    running: boolean;
-    completed: number;
-    total: number;
-    failed: boolean;
-  }>({ running: false, completed: 0, total: DISCOVERY_CATEGORY_COUNT, failed: false });
   const [feedPageFailure, setFeedPageFailure] = useState<LiveDiscoveryFailureCode | null>(null);
   const [feedPageLoading, setFeedPageLoading] = useState<TopCategory | null>(null);
   const loadedCategories = useRef(new Set<TopCategory>());
   const feedCursors = useRef(new Map<TopCategory, LiveSearchCursor>());
   const feedExhausted = useRef(new Set<TopCategory>());
   const feedVenueIds = useRef(new Map<TopCategory, Set<string>>());
+  const preloadedCategoryVenues = useRef(new Map<DiscoveryCategory, Venue[]>());
   const liveLoadInFlight = useRef(false);
   const freshResultsLoaded = useRef(false);
   const displayedOrigin = useRef<{ latitude: number; longitude: number } | null>(null);
@@ -693,6 +694,8 @@ export default function DiscoverScreen() {
     coordinates,
     new Set(Object.keys(partners.tiers)),
   ), [liveVenues, coordinates?.latitude, coordinates?.longitude, partners.tiers]);
+  const bangingFallbackRef = useRef(bangingFallbackCandidates);
+  bangingFallbackRef.current = bangingFallbackCandidates;
 
   useEffect(() => {
     if (locationStatus === 'permission-denied' || locationStatus === 'unavailable') return;
@@ -739,6 +742,7 @@ export default function DiscoverScreen() {
     automaticPages.current.clear();
     feedCursors.current.clear();
     feedExhausted.current.clear();
+    preloadedCategoryVenues.current.clear();
     const previousAllPageIds = feedVenueIds.current.get('All');
     feedVenueIds.current.clear();
     if (previousAllPageIds) feedVenueIds.current.set('All', previousAllPageIds);
@@ -824,7 +828,13 @@ export default function DiscoverScreen() {
       let cursor = advanceLiveSearchCursor({ ringIndex: -1 }, firstSearchPage.nextPageToken);
       feedVenueIds.current.set('All', new Set(allVenueIds));
       if (firstPageVenues.length) {
+        setLiveArea(area);
         setLiveVenues(mergeIndexedVenuePages(baseVenues, firstPageVenues));
+        displayedOrigin.current = origin;
+        freshResultsLoaded.current = true;
+        setCachedNearbyAt(null);
+        setLiveDiscoveryState('ready');
+        published = true;
       }
       let fallbackFailure: DiscoveryPageFailure | undefined;
       let pagesLoaded = 1;
@@ -841,21 +851,6 @@ export default function DiscoverScreen() {
           cursor,
           reserveDiscoveryRequest,
           requestController.signal,
-          page => {
-            if (page.failure
-              || discoveryGeneration.current !== generation
-              || !initialDiscovery.current.isCurrent(requestController)) return;
-            firstPageVenues = mergeLimitedSearchResults(
-              firstPageVenues,
-              eligibleSearchPageVenues(page.venues, origin, area, 'All'),
-              allVenueIds,
-              LIVE_DISCOVERY_CATEGORY_LIMIT,
-            );
-            feedVenueIds.current.set('All', new Set(allVenueIds));
-            if (firstPageVenues.length) {
-              setLiveVenues(mergeIndexedVenuePages(baseVenues, firstPageVenues));
-            }
-          },
         );
         if (discoveryGeneration.current !== generation || !initialDiscovery.current.isCurrent(requestController)) return;
         const successfulPages = pageBatch.filter(page => !page.failure);
@@ -990,7 +985,11 @@ export default function DiscoverScreen() {
     if (!background && activeCategoryRef.current === selectedCategory) setFeedPageFailure(null);
 
     const locationPayload = { lat: coordinates.latitude, lng: coordinates.longitude };
-    let eligible = liveVenuesRef.current.filter((venue) => categoryIds.has(venue.id));
+    const preloadedForCategory = preloadedCategoryVenues.current.get(selectedCategory) ?? [];
+    let eligible = mergeIndexedVenuePages(
+      liveVenuesRef.current.filter((venue) => categoryIds.has(venue.id)),
+      preloadedForCategory,
+    );
     let pagesLoaded = 0;
     const saveCursor = () => {
       feedVenueIds.current.set(selectedCategory, new Set(categoryIds));
@@ -1003,6 +1002,12 @@ export default function DiscoverScreen() {
     };
     const publishEligible = () => {
       if (!eligible.length) return;
+      if (background) {
+        // Keep background-warmed results off React state until the user selects the category.
+        preloadedCategoryVenues.current.set(selectedCategory, eligible);
+        return;
+      }
+      preloadedCategoryVenues.current.delete(selectedCategory);
       setLiveVenues(mergeIndexedVenuePages(liveVenuesRef.current, eligible));
     };
     try {
@@ -1049,17 +1054,7 @@ export default function DiscoverScreen() {
           cursor,
           reserveDiscoveryRequest,
           requestController.signal,
-          nextPage => {
-            if (nextPage.failure || !isCurrent()) return;
-            eligible = mergeLimitedSearchResults(
-              eligible,
-              eligibleSearchPageVenues(nextPage.venues, coordinates, liveArea || 'your location', selectedCategory),
-              categoryIds,
-              LIVE_DISCOVERY_CATEGORY_LIMIT,
-            );
-            saveCursor();
-            publishEligible();
-          },
+          undefined,
           background,
         );
         if (!isCurrent()) {
@@ -1104,14 +1099,7 @@ export default function DiscoverScreen() {
 
       saveCursor();
       if (firstPageOnly) {
-        const merged = mergeIndexedVenuePages(liveVenuesRef.current, eligible);
-        setLiveVenues(merged);
-        void writeNearbyCache({
-          savedAt: Date.now(),
-          area: liveArea || 'your location',
-          origin: { latitude: coordinates.latitude, longitude: coordinates.longitude },
-          venues: merged,
-        });
+        publishEligible();
         const complete = categoryIds.size >= LIVE_DISCOVERY_CATEGORY_LIMIT || !hasMoreLiveSearch(cursor);
         if (complete) loadedCategories.current.add(selectedCategory);
         return complete ? 'complete' : 'partial';
@@ -1124,14 +1112,7 @@ export default function DiscoverScreen() {
         return 'failed';
       }
       loadedCategories.current.add(selectedCategory);
-      const merged = mergeIndexedVenuePages(liveVenuesRef.current, eligible);
-      setLiveVenues(merged);
-      void writeNearbyCache({
-        savedAt: Date.now(),
-        area: liveArea || 'your location',
-        origin: { latitude: coordinates.latitude, longitude: coordinates.longitude },
-        venues: merged,
-      });
+      publishEligible();
       return categoryIds.size >= LIVE_DISCOVERY_CATEGORY_LIMIT || !hasMoreLiveSearch(cursor)
         ? 'complete'
         : 'partial';
@@ -1189,26 +1170,6 @@ export default function DiscoverScreen() {
           nextCursor,
           reserveDiscoveryRequest,
           requestController.signal,
-          page => {
-            if (page.failure
-              || discoveryGeneration.current !== generation
-              || !foregroundDiscovery.current.isCurrent(requestController)) return;
-            eligible = mergeLimitedSearchResults(
-              eligible,
-              eligibleSearchPageVenues(
-                page.venues,
-                coordinates,
-                liveArea || 'your location',
-                selectedCategory,
-              ),
-              categoryIds,
-              LIVE_DISCOVERY_CATEGORY_LIMIT,
-            );
-            feedVenueIds.current.set(selectedCategory, new Set(categoryIds));
-            if (eligible.length) {
-              setLiveVenues(mergeIndexedVenuePages(liveVenuesRef.current, eligible));
-            }
-          },
         );
         if (discoveryGeneration.current !== generation || !foregroundDiscovery.current.isCurrent(requestController)) return;
         const successfulPages = pageBatch.filter(page => !page.failure);
@@ -1264,7 +1225,7 @@ export default function DiscoverScreen() {
       }
       const merged = mergeIndexedVenuePages(liveVenuesRef.current, eligible);
       setLiveVenues(merged);
-      if (eligible.length) {
+      if (selectedCategory === 'All' && eligible.length) {
         void writeNearbyCache({
           savedAt: Date.now(),
           area: liveArea || 'your location',
@@ -1286,22 +1247,28 @@ export default function DiscoverScreen() {
       foregroundDiscovery.current.cancel();
       if (nextCategory !== 'All') initialDiscovery.current.cancel();
     }
-    if (nextCategory !== 'All' && !feedVenueIds.current.has(nextCategory)) {
-      const cachedIds = liveVenuesRef.current
-        .filter(venue => venue.source !== 'openstreetmap'
-          && !venue.id.startsWith('osm:')
-          && venue.discoveryCategories?.includes(nextCategory))
-        .sort((a, b) => Number(a.distanceMeters) - Number(b.distanceMeters))
-        .slice(0, LIVE_DISCOVERY_CATEGORY_LIMIT)
-        .map(venue => venue.id);
-      if (cachedIds.length) feedVenueIds.current.set(nextCategory, new Set(cachedIds));
+    if (nextCategory !== 'All') {
+      const warmed = preloadedCategoryVenues.current.get(nextCategory);
+      if (warmed?.length) {
+        preloadedCategoryVenues.current.delete(nextCategory);
+        setLiveVenues(mergeIndexedVenuePages(liveVenuesRef.current, warmed));
+      } else if (!feedVenueIds.current.has(nextCategory)) {
+        const cachedIds = liveVenuesRef.current
+          .filter(venue => venue.source !== 'openstreetmap'
+            && !venue.id.startsWith('osm:')
+            && venue.discoveryCategories?.includes(nextCategory))
+          .sort((a, b) => Number(a.distanceMeters) - Number(b.distanceMeters))
+          .slice(0, LIVE_DISCOVERY_CATEGORY_LIMIT)
+          .map(venue => venue.id);
+        if (cachedIds.length) feedVenueIds.current.set(nextCategory, new Set(cachedIds));
+      }
     }
     setCategory(nextCategory);
     if (nextCategory !== 'All') {
       setFeedPageFailure(null);
       void loadExpandedCategory(nextCategory);
     }
-  }, [category, loadExpandedCategory]);
+  }, [category, loadExpandedCategory, setLiveVenues]);
 
   useEffect(() => {
     if (category === 'All' && liveDiscoveryState === 'ready' && !loadedCategories.current.has('All')) {
@@ -1309,7 +1276,7 @@ export default function DiscoverScreen() {
     } else if (category !== 'All' && liveDiscoveryState === 'ready') {
       void loadExpandedCategory(category);
     }
-  }, [category, categoryLoading, feedPageLoading, liveDiscoveryState, loadExpandedCategory, loadLiveVenues, preloadProgress]);
+  }, [category, liveDiscoveryState, loadExpandedCategory, loadLiveVenues]);
 
   useEffect(() => {
     if (
@@ -1323,72 +1290,20 @@ export default function DiscoverScreen() {
     let active = true;
     const categoryKeys = (Object.keys(LIVE_DISCOVERY_SEARCH_QUERIES) as TopCategory[])
       .filter((candidate): candidate is DiscoveryCategory => candidate !== 'All');
-    const countCompletedCategories = () => categoryKeys.filter((candidate) => (
-      (feedVenueIds.current.get(candidate)?.size ?? 0) >= LIVE_DISCOVERY_CATEGORY_LIMIT
-      || feedExhausted.current.has(candidate)
-    )).length;
 
-    setPreloadProgress({
-      running: true,
-      completed: countCompletedCategories(),
-      total: categoryKeys.length,
-      failed: false,
-    });
     void (async () => {
-      let failed = false;
-      const categoryIsComplete = (candidate: DiscoveryCategory) => (
-        (feedVenueIds.current.get(candidate)?.size ?? 0) >= LIVE_DISCOVERY_CATEGORY_LIMIT
-        || feedExhausted.current.has(candidate)
-      );
-      const publishProgress = () => setPreloadProgress({
-        running: true,
-        completed: countCompletedCategories(),
-        total: categoryKeys.length,
-        failed: false,
-      });
-
-      // Warm a first page for every thin category before spending requests
-      // expanding any one category toward the full 300-result target.
+      // Gently warm only the first page of each thin category into an off-UI ref
+      // so tapping any category feels instant without freezing the app or re-rendering.
       for (const candidate of categoryKeys) {
         if (!active || request.signal.aborted) break;
-        if (categoryIsComplete(candidate) || (feedVenueIds.current.get(candidate)?.size ?? 0) >= 20) continue;
+        if (
+          feedExhausted.current.has(candidate)
+          || (feedVenueIds.current.get(candidate)?.size ?? 0) >= 20
+        ) continue;
         const result = await loadExpandedCategory(candidate, true, request, true);
-        if (result === 'failed') {
-          failed = true;
-          break;
-        }
-        if (active && !request.signal.aborted) publishProgress();
-      }
-
-      if (!failed) {
-        for (const candidate of categoryKeys) {
-          if (!active || request.signal.aborted) break;
-          if (categoryIsComplete(candidate)) continue;
-
-          let result: CategoryLoadResult = 'partial';
-          while (active && !request.signal.aborted) {
-            result = await loadExpandedCategory(candidate, true, request);
-            if (result === 'busy') {
-              await new Promise((resolve) => setTimeout(resolve, 200));
-              continue;
-            }
-            if (result === 'partial' && feedCursors.current.has(candidate)) continue;
-            break;
-          }
-          if (result === 'failed') {
-            failed = true;
-            break;
-          }
-          if (active && !request.signal.aborted) publishProgress();
-        }
-      }
-      if (active) {
-        setPreloadProgress({
-          running: false,
-          completed: countCompletedCategories(),
-          total: categoryKeys.length,
-          failed,
-        });
+        if (result === 'failed') break;
+        if (!active || request.signal.aborted) break;
+        await new Promise((resolve) => setTimeout(resolve, DISCOVERY_BACKGROUND_PAUSE_MS));
       }
       backgroundDiscovery.current.finish(request);
     })();
@@ -1397,7 +1312,6 @@ export default function DiscoverScreen() {
       active = false;
       request.abort();
       backgroundDiscovery.current.finish(request);
-      setPreloadProgress((previous) => ({ ...previous, running: false }));
     };
   }, [category, coordinates?.latitude, coordinates?.longitude, liveDiscoveryState, loadExpandedCategory]);
 
@@ -1482,9 +1396,9 @@ export default function DiscoverScreen() {
     const originKey = `${coordinates.latitude.toFixed(4)}:${coordinates.longitude.toFixed(4)}`;
     if (bangingOrigin.current !== originKey) {
       bangingOrigin.current = originKey;
-      setBangingSupplement(bangingFallbackCandidates);
+      setBangingSupplement(bangingFallbackRef.current);
       setBangingPremiumJourneys({});
-      setBangingStatus(bangingFallbackCandidates.length
+      setBangingStatus(bangingFallbackRef.current.length
         ? 'Showing nearby picks while the full selection refreshes'
         : 'Finding luxury venues…');
     }
@@ -1513,7 +1427,7 @@ export default function DiscoverScreen() {
         }];
       }).filter(venue => !partners.tiers[venue.id] && isOrganicBangingVenue(venue)
         && Number.isFinite(venue.distanceMeters));
-      const combined = mergeBangingOrganicResults(additional, bangingFallbackCandidates, 40);
+      const combined = mergeBangingOrganicResults(additional, bangingFallbackRef.current, 40);
       setBangingSupplement(combined);
       setBangingStatus(combined.length >= 40 || body.complete
         ? ''
@@ -1523,9 +1437,9 @@ export default function DiscoverScreen() {
     }).catch((error: unknown) => {
       if (!active) return;
       console.warn('[Panda Banging] Wider lookup unavailable:', error);
-      setBangingSupplement(bangingFallbackCandidates);
-      setBangingStatus(bangingFallbackCandidates.length
-        ? `Showing ${bangingFallbackCandidates.length} nearby picks while refreshing`
+      setBangingSupplement(bangingFallbackRef.current);
+      setBangingStatus(bangingFallbackRef.current.length
+        ? `Showing ${bangingFallbackRef.current.length} nearby picks while refreshing`
         : 'Banging selection is refreshing · try again shortly');
       retryTimer = setTimeout(() => setBangingRefreshTick(tick => tick + 1), 65_000);
     });
@@ -1533,7 +1447,7 @@ export default function DiscoverScreen() {
       active = false;
       if (retryTimer) clearTimeout(retryTimer);
     };
-  }, [coordinates?.latitude, coordinates?.longitude, partners.venues, partners.tiers, rotationWindow, bangingRefreshTick, bangingFallbackCandidates]);
+  }, [coordinates?.latitude, coordinates?.longitude, partners.venues, partners.tiers, rotationWindow, bangingRefreshTick]);
 
   const orderedCategories = useMemo(() => {
     return orderDiscoveryCategories(categories, categoryDayPart);
@@ -1597,11 +1511,7 @@ export default function DiscoverScreen() {
         : liveDiscoveryState === 'permission-denied'
           ? 'Location is off · no venue catalogue substituted'
           : 'Live places could not load · no venue catalogue substituted';
-  const discoveryStatusText = category === 'All' && preloadProgress.running
-    ? `${liveStatusText} · warming categories ${preloadProgress.completed}/${preloadProgress.total}`
-    : category === 'All' && preloadProgress.failed
-      ? `${liveStatusText} · ${preloadProgress.completed}/${preloadProgress.total} ready; remaining paused`
-      : liveStatusText;
+  const discoveryStatusText = liveStatusText;
 
   const bangingRotationIdentity = `${coordinates?.latitude.toFixed(4) ?? 'unlocated'}:${coordinates?.longitude.toFixed(4) ?? 'unlocated'}:${bangingOpenCycle}`;
   const bangingVenues = useMemo(() => rotateBanging([
