@@ -6,6 +6,7 @@ import {
   hasMoreLiveSearch,
   liveDiscoveryRingLocations,
   liveDiscoverySearchQuery,
+  liveDiscoverySupplementalQueries,
   liveSearchRequest,
   LIVE_DISCOVERY_SEARCH_QUERIES,
   LIVE_DISCOVERY_EXPANSION_RINGS_KM,
@@ -19,13 +20,17 @@ import { classifyGooglePlace } from '../data/venue-categories.ts';
 test('category searches use their WAP-style names and specific discovery queries', () => {
   assert.equal(
     liveDiscoverySearchQuery('Pubs'),
-    'pubs public houses traditional pubs Irish pubs gastropubs beer gardens sports pubs taprooms breweries pub food',
+    'pubs inns pubs with rooms public houses traditional pubs gastropubs beer gardens taprooms breweries',
   );
   assert.equal(liveDiscoverySearchQuery('Brunch'), 'brunch');
   assert.equal(liveDiscoverySearchQuery('Burgers'), 'burger restaurants');
-  assert.match(liveDiscoverySearchQuery('Retail'), /fashion shops clothing stores.*Zara/);
-  assert.match(liveDiscoverySearchQuery('Shops'), /off licences.*supermarkets.*corner shops/);
-  assert.match(liveDiscoverySearchQuery('Places of Interest'), /museums landmarks.*parks/);
+  assert.equal(liveDiscoverySearchQuery('Retail'), 'fashion retail clothes shoes shopping');
+  assert.equal(liveDiscoverySearchQuery('Shops'), 'small supermarket mini market grocery store convenience store off licence');
+  assert.deepEqual(liveDiscoverySupplementalQueries('Shops'), ['bakery']);
+  assert.equal(
+    liveDiscoverySearchQuery('Places of Interest'),
+    'tourist attractions museums art galleries landmarks historical sites monuments parks',
+  );
   assert.equal(liveDiscoverySearchQuery('Unknown category'), 'restaurants bars cafes');
   assert.equal(Object.keys(LIVE_DISCOVERY_SEARCH_QUERIES).length, 28);
   for (const removed of ['American', 'Turkish', 'Lebanese', 'Live Music']) {
@@ -33,8 +38,8 @@ test('category searches use their WAP-style names and specific discovery queries
   }
 });
 
-test('live search follows WAP pages with six ring-centre searches', () => {
-  assert.deepEqual(LIVE_DISCOVERY_EXPANSION_RINGS_KM, [1.6, 3.2, 4.8, 6.4, 8]);
+test('live search follows WAP pages with six wider ring-centre searches', () => {
+  assert.deepEqual(LIVE_DISCOVERY_EXPANSION_RINGS_KM, [1.6, 3.5, 6.5, 11, 18]);
   assert.equal(LIVE_DISCOVERY_RING_CENTER_COUNT, 6);
   assert.deepEqual(liveSearchRequest({ ringIndex: -1 }), {});
   assert.deepEqual(advanceLiveSearchCursor({ ringIndex: -1 }), { ringIndex: 0 });
@@ -78,7 +83,7 @@ test('active discovery category loads target three hundred unique places', () =>
   assert.doesNotMatch(screen, /warming categories/);
 
   const appConfig = readFileSync(new URL('../app.json', import.meta.url), 'utf8');
-  assert.match(appConfig, /"versionCode":\s*157/);
+  assert.match(appConfig, /"versionCode":\s*158/);
 });
 
 test('category tags use both Google types and live query context without over-tagging All', () => {
@@ -112,17 +117,26 @@ test('category tags use both Google types and live query context without over-ta
   assert.equal(allRestaurant.includes('Coffee'), false);
 });
 
-test('retail contains fashion shops while Shops contains grocery and off-licence results', () => {
+test('retail contains commercial fashion and shoe stores while Shops contains supermarkets, bakeries, groceries and off-licences', () => {
   const classify = (primaryType, types, name) => classifyGooglePlace({
     name, type: primaryType, primaryType, types,
   }).categories;
-  assert.deepEqual(classify('clothing_store', ['clothing_store'], 'Zara'), ['Retail']);
+  assert.deepEqual(classify('clothing_store', ['clothing_store'], 'Ralph Lauren Battersea'), ['Retail']);
+  assert.deepEqual(classify('shoe_store', ['shoe_store'], 'OFFICE Battersea Power Station'), ['Retail']);
+  assert.deepEqual(classify('sportswear_store', ['sportswear_store'], 'Adidas'), ['Retail']);
+  assert.deepEqual(classify('department_store', ['department_store'], 'Peter Jones & Partners'), ['Retail']);
   assert.deepEqual(classify('store', ['store'], 'Zara'), ['Retail']);
   assert.ok(classify('supermarket', ['supermarket'], 'Little Supermarket').includes('Shops'));
+  assert.ok(classify('bakery', ['bakery'], 'Mahali Bakery').includes('Shops'));
   assert.ok(classify('store', ['store'], 'Off Licence').includes('Shops'));
   assert.ok(classify('grocery_store', ['grocery_store'], 'Corner Shop').includes('Shops'));
-  assert.ok(classify('department_store', ['department_store'], 'Department Store').includes('Shops'));
   assert.equal(classify('restaurant', ['restaurant'], 'Market Kitchen').includes('Shops'), false);
+  // Pubs with B&B / rooms (inns) stay under Pubs
+  assert.ok(classify('inn', ['inn', 'lodging'], 'The Windmill on the Common').includes('Pubs'));
+  assert.ok(classify('bed_and_breakfast', ['bed_and_breakfast', 'pub'], 'The Crown Pub & Rooms').includes('Pubs'));
+  // Sightseeing / amusement_center must not leak into Sports
+  assert.equal(classify('amusement_center', ['amusement_center'], 'London Dungeon').includes('Sports'), false);
+  assert.equal(classify('tourist_attraction', ['tourist_attraction'], 'Battersea Power Station').includes('Sports'), false);
 });
 
 test('explicit cuisine labels prevent unrelated restaurants matching a broad category query', () => {

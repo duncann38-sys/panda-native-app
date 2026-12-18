@@ -57,6 +57,7 @@ import {
   hasMoreLiveSearch,
   liveDiscoveryRingLocations,
   liveDiscoverySearchQuery,
+  liveDiscoverySupplementalQueries,
   liveSearchRequest,
   LIVE_DISCOVERY_CATEGORY_LIMIT,
   LIVE_DISCOVERY_EXPANSION_RINGS_KM,
@@ -93,7 +94,7 @@ const categories: Array<{
   { label: 'British', emoji: '🫖', terms: ['british', 'english'] },
   { label: 'Japanese', emoji: '🍣', terms: ['japanese', 'sushi'] },
   { label: 'Mexican', emoji: '🌮', terms: ['mexican'] },
-  { label: 'Pubs', emoji: '🍺', terms: ['pub', 'gastropub'] },
+  { label: 'Pubs', emoji: '🍺', terms: ['pub', 'gastropub', 'inn', 'tavern'] },
   { label: 'Meat', emoji: '🥩', terms: ['meat', 'steak', 'steakhouse', 'grill', 'bbq', 'barbecue', 'roast', 'churrasco'] },
   { label: 'Bar', emoji: '🍹', terms: ['bar', 'cocktail', 'pub', 'wine', 'drinks', 'nightlife'] },
   { label: 'Thai', emoji: '🍜', terms: ['thai'] },
@@ -108,8 +109,8 @@ const categories: Array<{
   { label: 'Drinks', emoji: '🍸', terms: ['drink', 'bar', 'cocktail', 'wine'] },
   { label: 'Sports', emoji: '⚽', terms: ['sport', 'football'] },
   { label: 'Nightlife', emoji: '🌙', terms: ['nightlife', 'club', 'late night'] },
-  { label: 'Shops', emoji: '🛒', terms: ['shop', 'store', 'supermarket', 'grocery', 'off licence', 'off-licence', 'liquor', 'convenience', 'corner shop', 'mini market'] },
-  { label: 'Retail', emoji: '🛍️', terms: ['retail', 'fashion', 'clothing', 'apparel', 'boutique', 'shoe', 'footwear', 'zara', 'uniqlo', 'primark', 'mango'] },
+  { label: 'Shops', emoji: '🛒', terms: ['shop', 'store', 'supermarket', 'grocery', 'groceries', 'bakery', 'bakeries', 'off licence', 'off-licence', 'liquor', 'convenience', 'corner shop', 'mini market'] },
+  { label: 'Retail', emoji: '🛍️', terms: ['retail', 'fashion', 'clothing', 'clothes', 'apparel', 'boutique', 'shoe', 'shoes', 'footwear', 'sportswear', 'department store', 'shopping'] },
   { label: 'Places of Interest', emoji: '🏛️', terms: [] },
 ];
 
@@ -323,11 +324,13 @@ async function fetchLiveSearchPage(
   reserveRequest: ReserveDiscoveryRequest,
   signal?: AbortSignal,
   background = false,
+  queryOverride?: string,
 ): Promise<DiscoveryPage> {
   if (signal?.aborted) return { venues: [] };
   if (!await reserveRequest(signal, background)) {
     return signal?.aborted ? { venues: [] } : { venues: [], failure: { code: 'CLIENT-RATE-LIMIT' } };
   }
+  const effectiveQuery = queryOverride ?? liveDiscoverySearchQuery(category);
   const startedAt = Date.now();
   try {
     const response = await fetchWithTimeout(
@@ -339,7 +342,7 @@ async function fetchLiveSearchPage(
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           venuesOnly: true,
-          query: liveDiscoverySearchQuery(category),
+          query: effectiveQuery,
           location,
           ...liveSearchRequest(cursor),
         }),
@@ -367,7 +370,7 @@ async function fetchLiveSearchPage(
     const body = payload as { venues: unknown[]; nextPageToken?: unknown };
     return {
       venues: body.venues.flatMap((venue) => {
-        const normalized = normalizeLiveVenueResult(venue, liveDiscoverySearchQuery(category));
+        const normalized = normalizeLiveVenueResult(venue, effectiveQuery);
         return normalized ? [normalized] : [];
       }),
       nextPageToken: typeof body.nextPageToken === 'string' ? body.nextPageToken : undefined,
@@ -448,11 +451,23 @@ function poundPrice(value: unknown): '' | '£' | '££' | '£££' | '££££' 
   return Number.isFinite(numeric) ? poundPrice(numeric) : '';
 }
 
+function venueAreaLabel(result: LiveVenueResult, fallbackArea: string): string {
+  const raw = (result.address || result.fullAddress || '').trim();
+  if (!raw) return fallbackArea;
+  const parts = raw
+    .split(',')
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0 && !/^(uk|united kingdom)$/i.test(part));
+  if (!parts.length) return fallbackArea;
+  return parts.slice(0, 2).join(', ');
+}
+
 function liveVenueFromResult(
   result: LiveVenueResult,
   origin: { latitude: number; longitude: number },
   area: string,
 ): Venue {
+  const venueArea = venueAreaLabel(result, area);
   const distanceMeters = distanceInMeters(origin, {
     latitude: result.lat,
     longitude: result.lng,
@@ -479,7 +494,7 @@ function liveVenueFromResult(
   return {
     id: result.id,
     name: result.name,
-    neighborhood: area,
+    neighborhood: venueArea,
     category: classification.primary,
     type: result.type,
     distance,
@@ -488,7 +503,7 @@ function liveVenueFromResult(
     ratingCount: Number.isFinite(result.ratingCount) ? result.ratingCount! : 0,
     price: poundPrice(result.price),
     distanceMeters,
-    description: `${result.type} near ${area}.`,
+    description: `${result.type} · ${venueArea}.`,
     hours: result.cachedAt ? 'Saved place · hours may have changed' : todayHours ?? 'Live hours unavailable',
     openingHours: result.openingHours,
     feature: result.type,
@@ -524,6 +539,23 @@ function eligibleSearchPageVenues(
     const venue = liveVenueFromResult(result, origin, area);
     if (category === 'All') {
       return venue.category !== 'Shop' && venue.category !== 'Place of Interest' ? [venue] : [];
+    }
+    if (category === 'Sports' && (venue.category === 'Place of Interest' || venue.category === 'Shop')) {
+      return [];
+    }
+    if (category === 'Retail' && venue.category !== 'Shop') {
+      return [];
+    }
+    if (category === 'Shops') {
+      const isBakery = /\bbaker(?:y|ies)|patisserie\b/i.test(`${result.name} ${result.type} ${(result.types ?? []).join(' ')}`);
+      if (venue.category !== 'Shop' && !isBakery) return [];
+      const shopVenue: Venue = venue.category === 'Shop' ? venue : { ...venue, category: 'Shop' };
+      return [tagSearchResultForCategory(shopVenue, category)];
+    }
+    if (category === 'Places of Interest') {
+      if (venue.category === 'Shop') return [];
+      const poiVenue: Venue = venue.category === 'Place of Interest' ? venue : { ...venue, category: 'Place of Interest' };
+      return [tagSearchResultForCategory(poiVenue, category)];
     }
     // WAP trusts the selected Google query instead of re-filtering its results
     // through a second native-only category classifier.
@@ -1021,30 +1053,46 @@ export default function DiscoverScreen() {
     };
     try {
       if (!cursor) {
-        const page = await fetchLiveSearchPage(
-          selectedCategory,
-          locationPayload,
-          undefined,
-          reserveDiscoveryRequest,
-          requestController.signal,
-          background,
-        );
+        const supplementalQueries = liveDiscoverySupplementalQueries(selectedCategory);
+        const [page, ...supplementalPages] = await Promise.all([
+          fetchLiveSearchPage(
+            selectedCategory,
+            locationPayload,
+            undefined,
+            reserveDiscoveryRequest,
+            requestController.signal,
+            background,
+          ),
+          ...supplementalQueries.map((extraQuery) => fetchLiveSearchPage(
+            selectedCategory,
+            locationPayload,
+            undefined,
+            reserveDiscoveryRequest,
+            requestController.signal,
+            background,
+            extraQuery,
+          )),
+        ]);
         if (!isCurrent()) return 'partial';
-        if (page.failure) {
+        if (page.failure && supplementalPages.every((extraPage) => extraPage.failure)) {
           if (!background && activeCategoryRef.current === selectedCategory) {
             setFeedPageFailure(page.failure.code);
             setLiveDiscoveryFailure(page.failure.code);
           }
           return 'failed';
         }
+        const combinedFirstVenues = [
+          ...(page.failure ? [] : page.venues),
+          ...supplementalPages.flatMap((extraPage) => (extraPage.failure ? [] : extraPage.venues)),
+        ];
         eligible = mergeLimitedSearchResults(
           eligible,
-          eligibleSearchPageVenues(page.venues, coordinates, liveArea || 'your location', selectedCategory),
+          eligibleSearchPageVenues(combinedFirstVenues, coordinates, liveArea || 'your location', selectedCategory),
           categoryIds,
           LIVE_DISCOVERY_CATEGORY_LIMIT,
         );
         cursor = advanceLiveSearchCursor({ ringIndex: -1 }, page.nextPageToken);
-        pagesLoaded = 1;
+        pagesLoaded = 1 + supplementalPages.length;
         saveCursor();
         publishEligible();
       }

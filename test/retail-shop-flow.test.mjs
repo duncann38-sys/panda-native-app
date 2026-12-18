@@ -4,14 +4,15 @@ import { readFileSync } from 'node:fs';
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 
-test('Retail is fashion-focused and everyday food shops remain under Shops', () => {
+test('Retail is commercial fashion/shoes focused and everyday food shops + bakeries remain under Shops', () => {
   const queries = read('../utils/live-discovery-search.ts');
   const categories = read('../data/venue-categories.ts');
   const retailQuery = queries.match(/Retail:\s*'([^']+)'/)?.[1] ?? '';
   const shopsQuery = queries.match(/Shops:\s*'([^']+)'/)?.[1] ?? '';
-  assert.match(retailQuery, /fashion shops.*clothing stores.*Zara/);
-  assert.doesNotMatch(retailQuery, /supermarkets|off licences|grocery stores/);
-  assert.match(shopsQuery, /supermarkets.*corner shops/);
+  assert.match(retailQuery, /fashion.*clothes.*shoes/);
+  assert.doesNotMatch(retailQuery, /supermarkets|off licences|grocery stores|Zara/);
+  assert.match(shopsQuery, /supermarket.*grocery.*off licence/);
+  assert.match(queries, /Shops:\s*\['bakery'\]/);
   assert.match(categories, /FASHION_RETAIL_TYPES/);
   assert.match(categories, /SHOP_TEXT_SIGNAL/);
 });

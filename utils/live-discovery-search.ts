@@ -10,7 +10,7 @@ export const LIVE_DISCOVERY_SEARCH_QUERIES: Record<DiscoveryCategory | 'All', st
   British: 'modern british restaurants',
   Japanese: 'japanese sushi',
   Mexican: 'mexican restaurants',
-  Pubs: 'pubs public houses traditional pubs Irish pubs gastropubs beer gardens sports pubs taprooms breweries pub food',
+  Pubs: 'pubs inns pubs with rooms public houses traditional pubs gastropubs beer gardens taprooms breweries',
   Meat: 'steakhouses barbecue restaurants',
   Bar: 'bars cocktail bars',
   Thai: 'thai restaurants',
@@ -26,12 +26,20 @@ export const LIVE_DISCOVERY_SEARCH_QUERIES: Record<DiscoveryCategory | 'All', st
   Drinks: 'cocktail bars wine bars',
   Sports: 'sports bars showing football cricket darts and bowling',
   Nightlife: 'nightlife bars clubs dance halls karaoke',
-  Shops: 'shops off licences off licenses supermarkets small supermarkets mini supermarkets mini markets corner shops grocery stores convenience stores liquor stores wine shops',
-  Retail: 'fashion shops clothing stores apparel boutiques shoe shops footwear stores Zara H&M Uniqlo Primark Mango COS designer fashion',
-  'Places of Interest': 'places of interest tourist attractions museums landmarks historical sites monuments castles art galleries gardens parks zoos aquariums viewpoints observation decks places of worship theatres',
+  Shops: 'small supermarket mini market grocery store convenience store off licence',
+  Retail: 'fashion retail clothes shoes shopping',
+  'Places of Interest': 'tourist attractions museums art galleries landmarks historical sites monuments parks',
 };
 
-export const LIVE_DISCOVERY_EXPANSION_RINGS_KM = [1.6, 3.2, 4.8, 6.4, 8] as const;
+export const LIVE_DISCOVERY_SUPPLEMENTAL_QUERIES: Partial<Record<DiscoveryCategory | 'All', readonly string[]>> = {
+  Shops: ['bakery'],
+};
+
+export function liveDiscoverySupplementalQueries(category: string): readonly string[] {
+  return LIVE_DISCOVERY_SUPPLEMENTAL_QUERIES[category as DiscoveryCategory | 'All'] ?? [];
+}
+
+export const LIVE_DISCOVERY_EXPANSION_RINGS_KM = [1.6, 3.5, 6.5, 11, 18] as const;
 export const LIVE_DISCOVERY_RING_CENTER_COUNT = 6;
 export const LIVE_DISCOVERY_INITIAL_BATCH_TARGET = 60;
 export const LIVE_DISCOVERY_CATEGORY_LIMIT = 300;
