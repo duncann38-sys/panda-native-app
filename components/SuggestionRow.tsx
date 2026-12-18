@@ -6,6 +6,7 @@ import { VenuePhoto } from '@/components/VenuePhoto';
 import { ReserveButton } from '@/components/ReserveButton';
 import { NonHospitalityCard } from '@/components/NonHospitalityCard';
 import { isNonHospitalityVenue } from '@/utils/non-hospitality-actions';
+import { venueDealBadge } from '@/utils/venue-deals';
 import type { Venue } from '@/data/venues';
 import { recordVenueActivity } from '@/utils/record-venue-activity';
 import { useColors } from '@/hooks/useColors';
@@ -43,6 +44,7 @@ export function SuggestionRow({
   ].filter(Boolean).join(' · ');
   const rating = Number(venue.rating);
   const hasRating = Number.isFinite(rating) && rating > 0 && rating <= 5;
+  const dealBadge = venueDealBadge(venue);
   if (isNonHospitalityVenue(venue)) return <NonHospitalityCard venue={venue} saved={saved} onPress={onPress} onToggleSaved={onToggleSaved} activitySurface={activitySurface} />;
 
   return (
@@ -84,6 +86,17 @@ export function SuggestionRow({
           )}
           <Text numberOfLines={2} style={[styles.name, { color: cardColors.ink, fontFamily: fonts.display }]}>{venue.name}</Text>
           {cardMeta ? <Text numberOfLines={1} style={[styles.meta, { color: cardColors.muted, fontFamily: fonts.medium }]}>{cardMeta}</Text> : null}
+          {dealBadge ? (
+            <View
+              testID={`suggestion-deal-${venue.id}`}
+              style={[styles.dealPill, { backgroundColor: cardColors.goldSoft, borderColor: cardColors.gold }]}
+            >
+              <Ionicons name="pricetag-outline" size={10} color={cardColors.goldInk} />
+              <Text numberOfLines={1} style={[styles.dealPillText, { color: cardColors.goldInk, fontFamily: fonts.bold }]}>
+                {dealBadge}
+              </Text>
+            </View>
+          ) : null}
           <ReserveButton venue={venue} activitySurface={activitySurface} compact style={styles.reserve} />
           {onPlan || onShare ? (
             <View style={styles.cardActions}>
@@ -164,6 +177,19 @@ const styles = StyleSheet.create({
   promotedLabel: { alignSelf: 'flex-start', borderRadius: 999, borderWidth: 1, marginBottom: 4, paddingHorizontal: 6, paddingVertical: 2 },
   promotedLabelText: { fontSize: 7, letterSpacing: 0.65 },
   meta: { fontSize: 10, marginTop: 5 },
+  dealPill: {
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    borderRadius: 999,
+    borderWidth: 1,
+    flexDirection: 'row',
+    gap: 4,
+    marginTop: 5,
+    maxWidth: '100%',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+  },
+  dealPillText: { fontSize: 9, letterSpacing: 0.2 },
   reserve: { alignSelf: 'flex-start', marginTop: 7 },
   cardActions: { flexDirection: 'row', gap: 7, marginTop: 6 },
   cardAction: { alignItems: 'center', borderRadius: 9, flexDirection: 'row', gap: 4, justifyContent: 'center', minHeight: 28, minWidth: 64, paddingHorizontal: 9 },

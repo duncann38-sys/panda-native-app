@@ -22,6 +22,7 @@ export const LIVE_DISCOVERY_SEARCH_QUERIES: Record<DiscoveryCategory | 'All', st
   Brunch: 'brunch',
   Lunch: 'lunch',
   Bottomless: 'bottomless brunch',
+  'Happy Hour & Deals': 'happy hour cocktail bars 2 for 1 drinks deals',
   Dinner: 'dinner restaurants',
   Drinks: 'cocktail bars wine bars',
   Sports: 'sports bars showing football cricket darts and bowling',
@@ -32,6 +33,10 @@ export const LIVE_DISCOVERY_SEARCH_QUERIES: Record<DiscoveryCategory | 'All', st
 };
 
 export const LIVE_DISCOVERY_SUPPLEMENTAL_QUERIES: Partial<Record<DiscoveryCategory | 'All', readonly string[]>> = {
+  'Happy Hour & Deals': [
+    'happy hour bars pubs drinks offers',
+    'bottomless brunch set menu deals restaurant',
+  ],
   Shops: [
     'supermarket Tesco Express Sainsbury Local Co-op Waitrose M&S Food',
     'Costcutter SPAR One Stop Best-one Budgens Londis Nisa Bargain Booze',

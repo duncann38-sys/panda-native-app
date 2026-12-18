@@ -49,5 +49,9 @@ export function venueDealBadge(
     return 'Bottomless Brunch';
   }
 
+  if (venue.discoveryCategories?.includes('Happy Hour & Deals')) {
+    return 'Happy Hour & Deals · Check times';
+  }
+
   return null;
 }

@@ -105,6 +105,7 @@ const categories: Array<{
   { label: 'Breakfast', emoji: '🍳', terms: ['breakfast'] },
   { label: 'Lunch', emoji: '🥗', terms: ['lunch'] },
   { label: 'Bottomless', emoji: '🍾', terms: ['bottomless'] },
+  { label: 'Happy Hour & Deals', emoji: '🥂', terms: ['happy hour', 'deals', '2 for 1', 'two for one', 'offers', 'cocktail deals', 'drinks deals', 'bottomless', 'set menu'] },
   { label: 'Dinner', emoji: '🍽️', terms: ['dinner', 'restaurant'] },
   { label: 'Drinks', emoji: '🍸', terms: ['drink', 'bar', 'cocktail', 'wine'] },
   { label: 'Sports', emoji: '⚽', terms: ['sport', 'football'] },

@@ -28,6 +28,7 @@ import { PANDA_RUNTIME_API } from '@/constants/services';
 import { NonHospitalityActions } from '@/components/NonHospitalityActions';
 import { RetailFullCard, isRetailFullVenue } from '@/components/RetailFullCard';
 import { isNonHospitalityVenue } from '@/utils/non-hospitality-actions';
+import { venueDealBadge } from '@/utils/venue-deals';
 import { useLiveVenues } from '@/context/live-venues';
 import { getVenue, type Venue } from '@/data/venues';
 import { useColors } from '@/hooks/useColors';
@@ -598,6 +599,27 @@ export default function VenueDetailScreen() {
               </View>
             ) : null}
           </View>
+
+          {venueDealBadge(venue) ? (
+            <View
+              testID={`venue-detail-deal-${venue.id}`}
+              style={[
+                styles.dealBadgeBanner,
+                {
+                  backgroundColor: colors.honeySoft,
+                  borderColor: colors.honey,
+                },
+              ]}
+            >
+              <Feather name="tag" size={12} color={colors.honeyInk} />
+              <Text
+                numberOfLines={1}
+                style={[styles.dealBadgeText, { color: colors.honeyInk, fontFamily: fonts.bold }]}
+              >
+                {venueDealBadge(venue)}
+              </Text>
+            </View>
+          ) : null}
 
           <View style={styles.chips}>
             {hasDisplayedRating ? (
@@ -2080,6 +2102,19 @@ const styles = StyleSheet.create({
     marginTop: 3,
   },
   editorialPriceText: { fontSize: 12, letterSpacing: 0.5 },
+  dealBadgeBanner: {
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    borderRadius: 999,
+    borderWidth: 1,
+    flexDirection: 'row',
+    gap: 6,
+    marginTop: 8,
+    maxWidth: '100%',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  dealBadgeText: { fontSize: 11, letterSpacing: 0.2 },
   editorialPremium: { marginTop: 0, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 8 },
   paidPremiumRule: { position: 'absolute', top: 0, left: 30, right: 30, borderBottomLeftRadius: 3, borderBottomRightRadius: 3, height: 3, opacity: 0.9 },
   paidPremiumLabel: { borderWidth: 1, shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.22, shadowRadius: 6, elevation: 3 },

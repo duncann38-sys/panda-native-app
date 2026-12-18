@@ -32,6 +32,7 @@ const DISCOVERY_CATEGORIES = new Set<DiscoveryCategory>([
   'Brunch',
   'Lunch',
   'Bottomless',
+  'Happy Hour & Deals',
   'Pubs',
   'Dinner',
   'Drinks',

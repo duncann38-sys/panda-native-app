@@ -18,6 +18,7 @@ export type DiscoveryCategory =
   | 'Brunch'
   | 'Lunch'
   | 'Bottomless'
+  | 'Happy Hour & Deals'
   | 'Pubs'
   | 'Dinner'
   | 'Drinks'
@@ -324,6 +325,15 @@ export function classifyGooglePlace(input: GooglePlaceCategoryInput): {
     && (/\bbottomless\b/.test(normalized) || /\bbottomless\b/.test(sourceText))
   ) {
     categories.add('Bottomless');
+  }
+  if (
+    (hasFoodServiceType || isBar || isPub || isNightlife)
+    && (
+      /\b(?:happy\s*hour|2[\s-]*for[\s-]*1|two[\s-]*for[\s-]*one|cocktail\s*deals?|drinks?\s*deals?|bottomless|set\s*menu|simmons|be at one|dirty martini|tequila mockingbird|tonight josephine|blame gloria|barrio|slug\s*(?:&|and)\s*lettuce|all bar one|las iguanas|turtle bay|revoluci[oó]n de cuba|revolution|the cocktail club|london cocktail club|bar salsa|adventure bar|pitcher\s*(?:&|and)\s*piano)\b/.test(normalized)
+      || /\b(?:happy\s*hour|2[\s-]*for[\s-]*1|drinks?\s*deals?|drinks?\s*offers?|cocktail\s*deals?|set\s*menu\s*deals?)\b/.test(sourceText)
+    )
+  ) {
+    categories.add('Happy Hour & Deals');
   }
   if (isRestaurant || isCoffee || isPub) categories.add('Lunch');
   if (isRestaurant || isPub || isBar) categories.add('Dinner');

@@ -37,7 +37,7 @@ test('category searches use their WAP-style names and specific discovery queries
     'tourist attractions museums art galleries landmarks historical sites monuments parks',
   );
   assert.equal(liveDiscoverySearchQuery('Unknown category'), 'restaurants bars cafes');
-  assert.equal(Object.keys(LIVE_DISCOVERY_SEARCH_QUERIES).length, 28);
+  assert.equal(Object.keys(LIVE_DISCOVERY_SEARCH_QUERIES).length, 29);
   for (const removed of ['American', 'Turkish', 'Lebanese', 'Live Music']) {
     assert.equal(Object.hasOwn(LIVE_DISCOVERY_SEARCH_QUERIES, removed), false);
   }
@@ -88,7 +88,7 @@ test('active discovery category loads target three hundred unique places', () =>
   assert.doesNotMatch(screen, /warming categories/);
 
   const appConfig = readFileSync(new URL('../app.json', import.meta.url), 'utf8');
-  assert.match(appConfig, /"versionCode":\s*160/);
+  assert.match(appConfig, /"versionCode":\s*161/);
 });
 
 test('category tags use both Google types and live query context without over-tagging All', () => {
@@ -160,4 +160,27 @@ test('native discovery uses its guarded category classification instead of stale
   const screen = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
   assert.match(screen, /discoveryCategories: classification\.categories/);
   assert.doesNotMatch(screen, /stringArray\(result\.categories\).*DiscoveryCategory/);
+});
+
+test('Happy Hour & Deals has a Discover drawer category, live search queries, and badges on Discover and detail cards', () => {
+  assert.equal(liveDiscoverySearchQuery('Happy Hour & Deals'), 'happy hour cocktail bars 2 for 1 drinks deals');
+  const happyBar = classifyGooglePlace({
+    name: 'Be At One Battersea',
+    type: 'Cocktail Bar',
+    primaryType: 'bar',
+    types: ['bar'],
+    sourceQueries: ['happy hour cocktail bars 2 for 1 drinks deals'],
+  });
+  assert.ok(happyBar.categories.includes('Happy Hour & Deals'));
+
+  const indexScreen = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
+  assert.match(indexScreen, /label:\s*'Happy Hour & Deals'/);
+
+  const suggestionRow = readFileSync(new URL('../components/SuggestionRow.tsx', import.meta.url), 'utf8');
+  assert.match(suggestionRow, /venueDealBadge\(venue\)/);
+  assert.match(suggestionRow, /suggestion-deal-/);
+
+  const detailScreen = readFileSync(new URL('../app/venue/[id].tsx', import.meta.url), 'utf8');
+  assert.match(detailScreen, /venueDealBadge\(venue\)/);
+  assert.match(detailScreen, /venue-detail-deal-/);
 });
