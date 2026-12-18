@@ -11,8 +11,10 @@ test('Retail is commercial fashion/shoes focused and everyday food shops + baker
   const shopsQuery = queries.match(/Shops:\s*'([^']+)'/)?.[1] ?? '';
   assert.match(retailQuery, /fashion.*clothes.*shoes/);
   assert.doesNotMatch(retailQuery, /supermarkets|off licences|grocery stores|Zara/);
-  assert.match(shopsQuery, /supermarket.*grocery.*off licence/);
-  assert.match(queries, /Shops:\s*\['bakery'\]/);
+  assert.match(shopsQuery, /off licence.*liquor store.*convenience store/);
+  assert.match(queries, /Costcutter SPAR One Stop Best-one Budgens/);
+  assert.match(queries, /petrol station shop/);
+  assert.match(queries, /'bakery'/);
   assert.match(categories, /FASHION_RETAIL_TYPES/);
   assert.match(categories, /SHOP_TEXT_SIGNAL/);
 });

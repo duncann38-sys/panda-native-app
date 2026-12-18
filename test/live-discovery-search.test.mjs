@@ -25,8 +25,13 @@ test('category searches use their WAP-style names and specific discovery queries
   assert.equal(liveDiscoverySearchQuery('Brunch'), 'brunch');
   assert.equal(liveDiscoverySearchQuery('Burgers'), 'burger restaurants');
   assert.equal(liveDiscoverySearchQuery('Retail'), 'fashion retail clothes shoes shopping');
-  assert.equal(liveDiscoverySearchQuery('Shops'), 'small supermarket mini market grocery store convenience store off licence');
-  assert.deepEqual(liveDiscoverySupplementalQueries('Shops'), ['bakery']);
+  assert.equal(liveDiscoverySearchQuery('Shops'), 'off licence liquor store wine shop convenience store');
+  assert.deepEqual(liveDiscoverySupplementalQueries('Shops'), [
+    'supermarket Tesco Express Sainsbury Local Co-op Waitrose M&S Food',
+    'Costcutter SPAR One Stop Best-one Budgens Londis Nisa Bargain Booze',
+    'petrol station shop gas station convenience store',
+    'bakery',
+  ]);
   assert.equal(
     liveDiscoverySearchQuery('Places of Interest'),
     'tourist attractions museums art galleries landmarks historical sites monuments parks',
@@ -83,7 +88,7 @@ test('active discovery category loads target three hundred unique places', () =>
   assert.doesNotMatch(screen, /warming categories/);
 
   const appConfig = readFileSync(new URL('../app.json', import.meta.url), 'utf8');
-  assert.match(appConfig, /"versionCode":\s*159/);
+  assert.match(appConfig, /"versionCode":\s*160/);
 });
 
 test('category tags use both Google types and live query context without over-tagging All', () => {

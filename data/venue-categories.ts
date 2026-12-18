@@ -49,6 +49,7 @@ const SHOP_TYPES = new Set([
   'dessert_shop',
   'fashion_store',
   'food_store',
+  'gas_station',
   'grocery',
   'grocery_store',
   'ice_cream_shop',
@@ -63,6 +64,8 @@ const SHOP_TYPES = new Set([
   'off-license',
   'off_licence',
   'off_license',
+  'petrol_station',
+  'service_station',
   'shopping_mall',
   'store',
   'supermarket',
@@ -77,7 +80,7 @@ const FASHION_RETAIL_TYPES = new Set([
 const FASHION_RETAIL_TEXT_SIGNAL =
   /\b(?:fashion|clothing|clothes|apparel|menswear|womenswear|footwear|shoes?|sneakers?|trainers?|sportswear|boutiques?|department stores?|shopping malls?|zara|h\s*&\s*m|uniqlo|primark|mango|cos|massimo dutti|selfridges|john lewis|river island|new look|marks\s*&\s*spencer|ralph lauren|hugo boss|adidas|nike|levi'?s)\b/i;
 const SHOP_TEXT_SIGNAL =
-  /\b(?:off[-\s]?licen[cs]e|liquor stores?|food\s*(?:&|and)\s*wine|newsagents?|corner shops?|mini[-\s]?(?:supermarkets?|markets?)|(?:small|little) supermarkets?|supermarkets?|grocer(?:y|ies)(?:\s+stores?)?|convenience stores?|baker(?:y|ies)|patisseries?)\b/i;
+  /\b(?:off[-\s]?licen[cs]e|liquor stores?|wine shops?|food\s*(?:&|and)\s*wine|newsagents?|corner shops?|mini[-\s]?(?:supermarkets?|markets?)|(?:small|little) supermarkets?|supermarkets?|grocer(?:y|ies)(?:\s+stores?)?|convenience stores?|baker(?:y|ies)|patisseries?|costcutter|spar|one stop|best[-\s]?one|budgens|bargain booze|family shopper|threshers|londis|nisa|tesco express|sainsbury'?s|co-op|little waitrose|m&s food|asda express|petrol station|gas station|shell|bp)\b/i;
 
 const INTEREST_TYPES = new Set([
   'church', 'mosque', 'synagogue', 'hindu_temple', 'buddhist_temple', 'place_of_worship',

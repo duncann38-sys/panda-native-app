@@ -26,6 +26,7 @@ import { VenueGallery } from '@/components/VenueGallery';
 import { VenuePhoto, venuePhotosFor, type VenuePhotoItem } from '@/components/VenuePhoto';
 import { PANDA_RUNTIME_API } from '@/constants/services';
 import { NonHospitalityActions } from '@/components/NonHospitalityActions';
+import { RetailFullCard, isRetailFullVenue } from '@/components/RetailFullCard';
 import { isNonHospitalityVenue } from '@/utils/non-hospitality-actions';
 import { useLiveVenues } from '@/context/live-venues';
 import { getVenue, type Venue } from '@/data/venues';
@@ -511,6 +512,17 @@ export default function VenueDetailScreen() {
   // Keep the hero editorial but compact enough that the venue essentials and
   // primary actions can share the first mobile frame.
   const heroHeight = Math.min(400, Math.max(278, height * 0.33));
+
+  if (isRetailFullVenue(venue)) {
+    return (
+      <RetailFullCard
+        venue={venue}
+        photos={photos}
+        onClose={closeVenue}
+        onDirections={openWalkingDirections}
+      />
+    );
+  }
 
   return (
     <View style={[styles.screen, { backgroundColor: venueSurface, paddingBottom: screenBottomInset }]}>

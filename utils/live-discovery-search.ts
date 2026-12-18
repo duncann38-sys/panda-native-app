@@ -26,13 +26,18 @@ export const LIVE_DISCOVERY_SEARCH_QUERIES: Record<DiscoveryCategory | 'All', st
   Drinks: 'cocktail bars wine bars',
   Sports: 'sports bars showing football cricket darts and bowling',
   Nightlife: 'nightlife bars clubs dance halls karaoke',
-  Shops: 'small supermarket mini market grocery store convenience store off licence',
+  Shops: 'off licence liquor store wine shop convenience store',
   Retail: 'fashion retail clothes shoes shopping',
   'Places of Interest': 'tourist attractions museums art galleries landmarks historical sites monuments parks',
 };
 
 export const LIVE_DISCOVERY_SUPPLEMENTAL_QUERIES: Partial<Record<DiscoveryCategory | 'All', readonly string[]>> = {
-  Shops: ['bakery'],
+  Shops: [
+    'supermarket Tesco Express Sainsbury Local Co-op Waitrose M&S Food',
+    'Costcutter SPAR One Stop Best-one Budgens Londis Nisa Bargain Booze',
+    'petrol station shop gas station convenience store',
+    'bakery',
+  ],
 };
 
 export function liveDiscoverySupplementalQueries(category: string): readonly string[] {
