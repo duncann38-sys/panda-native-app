@@ -97,6 +97,14 @@ export async function openNonHospitalityAction(venue: Venue, action: NonHospital
     finally { clearTimeout(timer); }
   }
   if (!url) throw new Error('No official website has been verified for this place yet. Directions will take you to its Google listing.');
-  // Website/ticket handoffs are not restaurant bookings or confirmed ticket purchases.
-  await Linking.openURL(url);
+  // Open inside Panda's in-app page viewer rather than kicking the user out to an external browser.
+  router.push({
+    pathname: '/venue/[id]/website',
+    params: {
+      id: venue.id,
+      pageUrl: url,
+      title: current.label,
+      venueData: JSON.stringify(venue),
+    },
+  });
 }

@@ -55,6 +55,7 @@ export type Venue = {
   photoUris?: Array<{ uri: string; attribution: string }>;
   detailsDeferred?: boolean;
   discoveryCategories?: DiscoveryCategory[];
+  dealLabel?: string;
   openingSourceName?: string;
   openingSourceUrl?: string;
   openingDate?: string;
