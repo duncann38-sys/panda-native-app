@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { hasUsableSearchPageIdentity, selectLivePageVenues } from '../utils/discovery-feed.ts';
+import {
+  hasUsableSearchPageIdentity,
+  mergeLimitedSearchResults,
+  selectLivePageVenues,
+  tagSearchResultForCategory,
+} from '../utils/discovery-feed.ts';
 import { readFileSync } from 'node:fs';
 
 test('valid Google results remain eligible when Google returns no photo metadata', () => {
@@ -31,4 +36,26 @@ test('saved All results never leak into a category without a live page', () => {
   );
   assert.match(eligibility, /hasUsableSearchPageIdentity\(result\)/);
   assert.doesNotMatch(eligibility, /photoName|photoCount/);
+});
+
+test('selected Google category matches retain classifier tags and category result IDs', () => {
+  const tagged = tagSearchResultForCategory(
+    { id: 'pub-1', discoveryCategories: ['British'] },
+    'Pubs',
+  );
+  assert.deepEqual(tagged.discoveryCategories, ['British', 'Pubs']);
+
+  const ids = new Set();
+  const merged = mergeLimitedSearchResults(
+    [],
+    [
+      { id: 'nearest', distanceMeters: 100 },
+      { id: 'middle', distanceMeters: 200 },
+      { id: 'far', distanceMeters: 300 },
+    ],
+    ids,
+    2,
+  );
+  assert.deepEqual(merged.map(venue => venue.id), ['nearest', 'middle']);
+  assert.deepEqual([...ids], ['nearest', 'middle']);
 });

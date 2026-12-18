@@ -10,11 +10,22 @@ const built = await build({
   write: false,
 });
 const {
+  isVenueDiscoveryRoute,
   isVenuePhotoVisible,
   mergeVisibleVenuePhotoIds,
   publishVisibleVenuePhotos,
   subscribeVenuePhotoVisibility,
 } = await import(`data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString('base64')}`);
+
+test('photo visibility recognizes the Expo Router Discovery route aliases', () => {
+  assert.equal(isVenueDiscoveryRoute('/'), true);
+  assert.equal(isVenueDiscoveryRoute('/index'), true);
+  assert.equal(isVenueDiscoveryRoute('/(tabs)'), true);
+  assert.equal(isVenueDiscoveryRoute('/(tabs)/index'), true);
+  assert.equal(isVenueDiscoveryRoute('/panda/(tabs)/index'), true);
+  assert.equal(isVenueDiscoveryRoute('/profile'), false);
+  assert.equal(isVenueDiscoveryRoute('/discover'), false);
+});
 
 test('photos begin loading as soon as either viewability threshold sees a card', () => {
   const regular = [

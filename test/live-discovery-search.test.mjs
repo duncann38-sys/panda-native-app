@@ -4,10 +4,12 @@ import { readFileSync } from 'node:fs';
 import {
   advanceLiveSearchCursor,
   hasMoreLiveSearch,
+  liveDiscoveryRingLocations,
   liveDiscoverySearchQuery,
   liveSearchRequest,
   LIVE_DISCOVERY_SEARCH_QUERIES,
   LIVE_DISCOVERY_EXPANSION_RINGS_KM,
+  LIVE_DISCOVERY_RING_CENTER_COUNT,
   LIVE_DISCOVERY_BATCH_SIZE,
   LIVE_DISCOVERY_MAX_PAGES_PER_BATCH,
   shouldContinueLiveDiscoveryBatch,
@@ -15,7 +17,10 @@ import {
 import { classifyGooglePlace } from '../data/venue-categories.ts';
 
 test('category searches use their WAP-style names and specific discovery queries', () => {
-  assert.equal(liveDiscoverySearchQuery('Pubs'), 'pubs gastropubs beer gardens pub food');
+  assert.equal(
+    liveDiscoverySearchQuery('Pubs'),
+    'pubs public houses traditional pubs Irish pubs gastropubs beer gardens sports pubs taprooms breweries pub food',
+  );
   assert.equal(liveDiscoverySearchQuery('Brunch'), 'brunch');
   assert.equal(liveDiscoverySearchQuery('Burgers'), 'burger restaurants');
   assert.equal(liveDiscoverySearchQuery('Lebanese'), 'lebanese middle eastern');
@@ -24,39 +29,43 @@ test('category searches use their WAP-style names and specific discovery queries
   assert.equal(Object.keys(LIVE_DISCOVERY_SEARCH_QUERIES).length, 31);
 });
 
-test('live search rings expand after provider pages and stop at twenty kilometres', () => {
-  assert.deepEqual(LIVE_DISCOVERY_EXPANSION_RINGS_KM, [1.2, 2.4, 3.6, 4, 6, 8, 10, 12, 16, 20]);
+test('live search follows WAP pages with six ring-centre searches', () => {
+  assert.deepEqual(LIVE_DISCOVERY_EXPANSION_RINGS_KM, [1.6, 3.2, 4.8]);
+  assert.equal(LIVE_DISCOVERY_RING_CENTER_COUNT, 6);
   assert.deepEqual(liveSearchRequest({ ringIndex: -1 }), {});
-  assert.deepEqual(advanceLiveSearchCursor({ ringIndex: -1 }), { ringIndex: -1 });
-  assert.deepEqual(liveSearchRequest({ ringIndex: 0 }), { expansionRingKm: 1.2 });
-  const nextPage = advanceLiveSearchCursor({ ringIndex: 0 }, 'next-page-token');
-  assert.deepEqual(nextPage, { pageToken: 'next-page-token', ringIndex: 0 });
+  assert.deepEqual(advanceLiveSearchCursor({ ringIndex: -1 }), { ringIndex: 0 });
+  const nextPage = advanceLiveSearchCursor({ ringIndex: -1 }, 'next-page-token');
+  assert.deepEqual(nextPage, { pageToken: 'next-page-token', ringIndex: -1 });
   assert.deepEqual(liveSearchRequest(nextPage), { pageToken: 'next-page-token' });
-  const exhaustedProviderPage = advanceLiveSearchCursor(nextPage, undefined);
+  const exhaustedProviderPage = advanceLiveSearchCursor(nextPage, 'third-page-token');
   assert.deepEqual(exhaustedProviderPage, { ringIndex: 0 });
-  assert.deepEqual(liveSearchRequest(exhaustedProviderPage), { expansionRingKm: 1.2 });
+  assert.deepEqual(liveSearchRequest(exhaustedProviderPage), {});
   assert.deepEqual(advanceLiveSearchCursor(exhaustedProviderPage, undefined, true), { ringIndex: 1 });
-  assert.equal(liveSearchRequest({ ringIndex: 9 }).expansionRingKm, 20);
-  assert.equal(advanceLiveSearchCursor({ ringIndex: 9 }, undefined, true), undefined);
-  assert.equal(hasMoreLiveSearch({ ringIndex: -1 }), true);
+  assert.deepEqual(advanceLiveSearchCursor({ ringIndex: 1 }, undefined, true), { ringIndex: 2 });
+  assert.equal(advanceLiveSearchCursor({ ringIndex: 2 }, undefined, true), undefined);
+  assert.deepEqual(liveDiscoveryRingLocations({ lat: 51.5, lng: -0.1 }, 0).length, 6);
+  assert.deepEqual(liveDiscoveryRingLocations({ lat: 51.5, lng: -0.1 }, 99), []);
+  assert.equal(hasMoreLiveSearch({ ringIndex: -1 }), false);
   assert.equal(hasMoreLiveSearch(undefined), false);
 });
 
-test('sparse discovery batches fill to twenty places with a four-page request cap', () => {
-  assert.equal(LIVE_DISCOVERY_BATCH_SIZE, 20);
-  assert.equal(LIVE_DISCOVERY_MAX_PAGES_PER_BATCH, 4);
+test('active discovery category loads target one hundred unique places', () => {
+  assert.equal(LIVE_DISCOVERY_BATCH_SIZE, 100);
+  assert.equal(LIVE_DISCOVERY_MAX_PAGES_PER_BATCH, 20);
   assert.equal(shouldContinueLiveDiscoveryBatch(5, 1, { ringIndex: 0 }), true);
-  assert.equal(shouldContinueLiveDiscoveryBatch(19, 3, { ringIndex: 0 }), true);
-  assert.equal(shouldContinueLiveDiscoveryBatch(20, 1, { ringIndex: 0 }), false);
-  assert.equal(shouldContinueLiveDiscoveryBatch(5, 4, { ringIndex: 0 }), false);
+  assert.equal(shouldContinueLiveDiscoveryBatch(99, 19, { ringIndex: 2 }), true);
+  assert.equal(shouldContinueLiveDiscoveryBatch(100, 1, { ringIndex: 0 }), false);
+  assert.equal(shouldContinueLiveDiscoveryBatch(5, 20, { ringIndex: 0 }), false);
   assert.equal(shouldContinueLiveDiscoveryBatch(5, 1, undefined), false);
 
   const screen = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
-  assert.match(screen, /while \(shouldContinueLiveDiscoveryBatch\(firstPageVenues\.length, pagesLoaded, cursor\)\)/);
+  assert.match(screen, /while \(shouldContinueLiveDiscoveryBatch\([\s\S]{0,100}LIVE_DISCOVERY_CATEGORY_LIMIT/);
+  assert.match(screen, /fetchLiveSearchBatch/);
+  assert.match(screen, /tagSearchResultForCategory\(venue, category\)/);
   assert.match(screen, /setLiveVenues\(mergeIndexedVenuePages\(baseVenues, firstPageVenues\)\)/);
 
   const appConfig = readFileSync(new URL('../app.json', import.meta.url), 'utf8');
-  assert.match(appConfig, /"versionCode":\s*153/);
+  assert.match(appConfig, /"versionCode":\s*154/);
 });
 
 test('category tags use both Google types and live query context without over-tagging All', () => {
@@ -64,6 +73,9 @@ test('category tags use both Google types and live query context without over-ta
     name, type: primaryType, primaryType, types, sourceQueries,
   }).categories;
   assert.ok(classify('beer_garden', ['beer_garden']).includes('Pubs'));
+  assert.ok(classify('brewery_taproom', ['brewery_taproom']).includes('Pubs'));
+  assert.ok(classify('pub', ['pub'], [], 'The Old Crown').includes('Pubs'));
+  assert.ok(classify('bar', ['bar'], ['traditional Irish pubs']).includes('Pubs'));
   assert.ok(classify('sports_complex', ['sports_complex']).includes('Sports'));
   assert.ok(classify('concert_hall', ['concert_hall']).includes('Live Music'));
   assert.ok(classify('restaurant', ['restaurant'], ['American diner']).includes('American'));

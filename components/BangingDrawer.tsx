@@ -1,7 +1,7 @@
 import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { bangingDrawerLayout } from '@/utils/banging-drawer-layout';
 import {
   Animated,
@@ -49,11 +49,10 @@ export function BangingDrawer({
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const androidBottomInset = Platform.OS === 'android' ? Math.max(insets.bottom, 24) : 0;
-  const { width, fontScale } = useWindowDimensions();
-  const measurementKey = `${width}:${fontScale}`;
-  const [measurements, setMeasurements] = useState({ key: measurementKey, header: 64 });
-  const measuredHeader = measurements.key === measurementKey ? measurements.header : 64;
-  const geometry = bangingDrawerLayout(measuredHeader, VENUE_PREVIEW_CARD_HEIGHT, 48);
+  const { width } = useWindowDimensions();
+  // Keep this height fixed. Measuring the expanded header during the opening
+  // spring used to change closedOffset and reset the animated value mid-motion.
+  const geometry = bangingDrawerLayout(72, VENUE_PREVIEW_CARD_HEIGHT, 48);
   const closedOffset = geometry.closedOffset;
   const [open, setOpen] = useState(false);
   const bangingImpressions = useVenueImpressions('banging', open);
@@ -61,24 +60,6 @@ export function BangingDrawer({
   const translateY = useRef(new Animated.Value(closedOffset)).current;
   const settledOffset = useRef(closedOffset);
   const gestureStartOffset = useRef(closedOffset);
-  const openRef = useRef(open);
-  openRef.current = open;
-  useLayoutEffect(() => {
-    const target = openRef.current ? 0 : closedOffset;
-    translateY.setValue(target);
-    settledOffset.current = target;
-    gestureStartOffset.current = target;
-  }, [closedOffset, translateY]);
-  const measureHeader = (height: number) => {
-    const next = Math.ceil(height);
-    if (!Number.isFinite(next) || next <= 0) return;
-    setMeasurements(previous => {
-      const current = previous.key === measurementKey ? previous : { key: measurementKey, header: 64 };
-      return current.header === next && previous.key === measurementKey
-        ? previous
-        : { ...current, header: next };
-    });
-  };
   // Selection and paid-card spacing are owned by discovery, as in the working APK 90 feed.
   const bangingVenues = useMemo(() => normalizeBangingVenueList(venues), [venues]);
   const prefetchedAdjacentVenueUris = useRef(new Set<string>());
@@ -113,9 +94,10 @@ export function BangingDrawer({
       setOpen(nextOpen);
       onOpenChange?.(nextOpen);
       Animated.spring(translateY, {
-        damping: 22,
-        mass: 0.8,
-        stiffness: 230,
+        damping: 26,
+        mass: 0.9,
+        overshootClamping: true,
+        stiffness: 200,
         toValue: nextOffset,
         useNativeDriver: true,
       }).start();
@@ -174,7 +156,6 @@ export function BangingDrawer({
       ]}
     >
       <Pressable
-        onLayout={event => { if (open) measureHeader(event.nativeEvent.layout.height); }}
         accessibilityLabel={open ? 'Collapse Banging venues' : 'Expand Banging venues'}
         accessibilityHint="Swipe up to open or down to close"
         accessibilityRole="button"
@@ -277,17 +258,17 @@ const styles = StyleSheet.create({
   closed: {
   },
   closedHandle: {
-    paddingBottom: 5,
-    paddingTop: 5,
+    paddingBottom: 0,
+    paddingTop: 0,
   },
   openHandle: {
-    paddingBottom: 7,
-    paddingTop: 7,
+    paddingBottom: 0,
+    paddingTop: 0,
   },
   handle: {
+    height: 72,
+    justifyContent: 'center',
     paddingHorizontal: 19,
-    paddingTop: 9,
-    paddingBottom: 10,
   },
   grip: {
     alignSelf: 'center',

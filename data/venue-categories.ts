@@ -87,6 +87,9 @@ const FOOD_SERVICE_TYPES = new Set([
   'bar_and_grill',
   'beer_garden',
   'breakfast_restaurant',
+  'brewery',
+  'brewery_taproom',
+  'brewpub',
   'brunch_restaurant',
   'cafe',
   'coffee_shop',
@@ -98,8 +101,11 @@ const FOOD_SERVICE_TYPES = new Set([
   'meal_delivery',
   'meal_takeaway',
   'night_club',
+  'microbrewery',
   'pub',
   'restaurant',
+  'sports_bar',
+  'taproom',
   'wine_bar',
 ]);
 
@@ -141,6 +147,10 @@ const OTHER_SPECIFIC_CUISINE_TYPES =
   /\b(?:portuguese|greek|korean|vietnamese|persian|iranian|moroccan|afghan|pakistani|ethiopian|caribbean|brazilian|peruvian|argentinian|indonesian|malaysian|filipino|nigerian|jamaican|sri lankan|nepalese|polish|german|russian|belgian|dutch)\b/;
 
 const SPORTS_TYPES = new Set(['sports_complex', 'bowling_alley', 'amusement_center', 'sports_bar']);
+const PUB_TYPES = new Set([
+  'beer_garden', 'brewery', 'brewery_taproom', 'brewpub', 'gastropub',
+  'microbrewery', 'pub', 'sports_bar', 'taproom',
+]);
 const LIVE_MUSIC_TYPES = new Set([
   'live_music_venue', 'concert_hall', 'karaoke', 'performing_arts_theater', 'amphitheatre',
 ]);
@@ -245,9 +255,11 @@ export function classifyGooglePlace(input: GooglePlaceCategoryInput): {
   const isCoffee = placeTypes.has('cafe') || placeTypes.has('coffee_shop')
     || /\b(?:cafe|coffee)\b/.test(input.type.toLowerCase())
     || (isGenericRestaurantResult && /\bcoffee\b/.test(sourceText));
-  const isPub = placeTypes.has('pub') || placeTypes.has('beer_garden')
-    || /\b(?:pub|gastropub|beer garden)\b/.test(input.type.toLowerCase())
-    || (isBarOrRestaurantResult && /\b(?:pubs?|gastropubs?|beer gardens?)\b/.test(sourceText));
+  const pubSignal = /\b(?:pubs?|public houses?|gastropubs?|beer gardens?|alehouses?|taprooms?|brewpubs?|brewery pubs?|sports pubs?|irish pubs?|traditional pubs?)\b/;
+  const isPub = hasAny(placeTypes, PUB_TYPES)
+    || /\b(?:pub|gastropub|beer garden|taproom|brewery|alehouse)\b/.test(input.type.toLowerCase())
+    || (hasFoodServiceType && pubSignal.test(normalized))
+    || (isBarOrRestaurantResult && pubSignal.test(sourceText));
   const isBar = placeTypes.has('bar') || placeTypes.has('wine_bar') || placeTypes.has('bar_and_grill')
     || /\b(?:bar|cocktail)\b/.test(input.type.toLowerCase())
     || (isBarOrRestaurantResult && /\b(?:cocktail|wine bars?)\b/.test(sourceText));

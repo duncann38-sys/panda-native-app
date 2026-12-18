@@ -64,7 +64,7 @@ export function DiscoverVenueCard({
             venueId={venue.id}
             venueName={venue.name}
             height={86}
-            maxDimension={400}
+            maxDimension={320}
             photoVisibilitySurface={activitySurface === 'discovery' ? 'discovery' : undefined}
             prefetchAdjacentPhotos={activitySurface === 'discovery'}
             showPagination={activitySurface !== 'discovery'}

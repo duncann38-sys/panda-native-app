@@ -21,6 +21,46 @@ export function hasUsableSearchPageIdentity(result: SearchPageIdentity): boolean
   );
 }
 
+export function tagSearchResultForCategory<T extends { discoveryCategories?: C[] }, C extends string>(
+  venue: T,
+  category: C,
+): T {
+  return {
+    ...venue,
+    discoveryCategories: [...new Set([...(venue.discoveryCategories ?? []), category])],
+  };
+}
+
+export function mergeLimitedSearchResults<T extends { id: string; distanceMeters?: number }>(
+  existing: T[],
+  incoming: T[],
+  includedIds: Set<string>,
+  limit: number,
+): T[] {
+  const merged = new Map(existing.map((venue) => [venue.id, venue]));
+  const ordered = [...incoming].sort(
+    (a, b) => (a.distanceMeters ?? Number.POSITIVE_INFINITY)
+      - (b.distanceMeters ?? Number.POSITIVE_INFINITY),
+  );
+
+  for (const venue of ordered) {
+    const current = merged.get(venue.id);
+    if (current || includedIds.has(venue.id)) {
+      includedIds.add(venue.id);
+      merged.set(venue.id, current ? { ...current, ...venue } : venue);
+      continue;
+    }
+    if (includedIds.size >= limit) continue;
+    includedIds.add(venue.id);
+    merged.set(venue.id, venue);
+  }
+
+  return [...merged.values()].sort(
+    (a, b) => (a.distanceMeters ?? Number.POSITIVE_INFINITY)
+      - (b.distanceMeters ?? Number.POSITIVE_INFINITY),
+  );
+}
+
 export function selectLivePageVenues<T extends { id: string }>(
   category: string,
   pageIds: Set<string> | undefined,

@@ -13,7 +13,8 @@ test('Banging keeps compact cards while Discovery uses its original vertical res
   assert.match(layout, /VENUE_PREVIEW_CARD_HEIGHT\s*=\s*250/);
   assert.match(layout, /VENUE_PREVIEW_PHOTO_HEIGHT\s*=\s*100/);
   assert.match(layout, /VENUE_PREVIEW_CARD_MAX_WIDTH\s*=\s*194/);
-  assert.match(banging, /bangingDrawerLayout\(measuredHeader,\s*VENUE_PREVIEW_CARD_HEIGHT,\s*48\)/);
+  assert.match(banging, /bangingDrawerLayout\(72,\s*VENUE_PREVIEW_CARD_HEIGHT,\s*48\)/);
+  assert.doesNotMatch(banging, /measureHeader|useLayoutEffect/);
   assert.match(banging, /keyExtractor=\{\(venue\)\s*=>\s*venue\.id\}/);
   assert.match(discovery, /data=\{filteredVenues\}/);
   assert.match(discovery, /keyExtractor=\{\(item\) => item\.id\}/);
@@ -31,9 +32,9 @@ test('compact previews reserve one-line names and stable status content', () => 
   assert.match(card, /const compactPreview = compact && editorial/);
   assert.match(card, /numberOfLines=\{1\}\s+ellipsizeMode="tail"/);
   assert.match(card, /venue\.walkingTime \|\| venue\.distance/);
-  assert.match(card, /compactPreview \? 0 : undefined/);
+  assert.match(card, /height=\{compactPreview \? VENUE_PREVIEW_PHOTO_HEIGHT/);
   assert.match(card, /compactPreview \? 'clean' : 'initial'/);
-  assert.match(photos, /transition = 0/);
+  assert.match(photos, /transition = 160/);
   assert.match(photos, /placeholderMode === 'clean'/);
 });
 

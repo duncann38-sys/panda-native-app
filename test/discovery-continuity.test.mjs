@@ -25,13 +25,15 @@ test('short lists continue automatically without waiting for another scroll even
   for (const change of [{ busy: true }, { hasCursor: false }, { exhausted: true }, { count: 8 }, { attempts: 3 }, { retryAt: 101 }])
     assert.equal(shouldFillDiscovery({ ...short, ...change }), false);
 });
-test('Banging uses measured drawer geometry and a bounded horizontal venue list', () => {
+test('Banging keeps stable drawer geometry and a bounded horizontal venue list', () => {
   const drawer = readFileSync(new URL('../components/BangingDrawer.tsx', import.meta.url), 'utf8');
-  const geometry = bangingDrawerLayout(64, 300, 48);
-  assert.equal(geometry.height, 368);
-  assert.equal(geometry.closedOffset, 320);
-  assert.match(drawer, /bangingDrawerLayout\(measuredHeader, VENUE_PREVIEW_CARD_HEIGHT, 48\)/);
+  const geometry = bangingDrawerLayout(72, 300, 48);
+  assert.equal(geometry.height, 376);
+  assert.equal(geometry.closedOffset, 328);
+  assert.match(drawer, /bangingDrawerLayout\(72, VENUE_PREVIEW_CARD_HEIGHT, 48\)/);
+  assert.doesNotMatch(drawer, /measureHeader|useLayoutEffect|onLayout=\{event => \{ if \(open\)/);
   assert.match(drawer, /const closedOffset = geometry\.closedOffset/);
+  assert.match(drawer, /overshootClamping:\s*true/);
   assert.match(drawer, /viewabilityConfigCallbackPairs=\{bangingViewabilityPairs\}/);
   assert.match(drawer, /initialNumToRender=\{4\}/);
   assert.match(drawer, /maxToRenderPerBatch=\{5\}/);
@@ -73,5 +75,6 @@ test('Banging, Discovery and Planner share the memory-ready photo carousel', () 
   assert.match(carousel, /Image\.prefetch\(uri, 'memory'\)/);
   assert.match(card, /prefetchAdjacentPhotos=\{Boolean\(activitySurface\)\}/);
   assert.match(discoveryCard, /prefetchAdjacentPhotos=\{activitySurface === 'discovery'\}/);
-  assert.match(planner, /prefetchAdjacentPhotos/);
+  assert.match(planner, /maxDimension=\{320\}/);
+  assert.doesNotMatch(planner, /prefetchAdjacentPhotos/);
 });
