@@ -343,6 +343,11 @@ export default function PandaMeScreen() {
   const [selectedMessageIds, setSelectedMessageIds] = useState<string[]>([]);
   const handledMessageNotification = useRef('');
   const [messages, setMessages] = useState<PandaMessage[]>([]);
+  const [messageStatus, setMessageStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [messageRetry, setMessageRetry] = useState(0);
+  const activeId = activeThread?.id;
+  const inInbox = threads.some(thread => thread.id === activeId);
+  const shouldLoadMessages = inInbox || Boolean(activeThread?.bookingId || activeThread?.lastMessage);
   const [messageInput, setMessageInput] = useState('');
   const [sendingMessage, setSendingMessage] = useState(false);
   const [venueName, setVenueName] = useState('');
@@ -732,33 +737,37 @@ export default function PandaMeScreen() {
   }, [account?.uid]);
 
   useEffect(() => {
-    if (!activeThread) {
-      setMessages([]);
+    setMessages([]);
+    setMessageStatus('loading');
+    if (!activeId || !account?.uid || !messagesOpen) return;
+    if (!shouldLoadMessages) {
+      setMessageStatus('ready');
       return;
     }
-    let off = () => {};
+    let live = true;
+    let off: () => void = () => {};
+    // A new DM has no parent until its first send. Reconnect when it enters the inbox.
+    const fail = (error: Error) => {
+      if (!live) return;
+      setMessageStatus('error');
+      reportPandaMeError(error, 'conversation messages');
+    };
     try {
-      off = subscribePandaMessages(
-        activeThread.id,
-        setMessages,
-        reportPandaMeSourceError('group chat messages'),
-      );
-      if (account) {
-        markPandaThreadRead(activeThread.id, account.uid).catch((error) => {
-          reportPandaMeError(
-            error instanceof Error ? error : new Error('Could not mark this conversation as read.'),
-            'group chat read status',
-          );
+      off = subscribePandaMessages(activeId, items => {
+        if (!live) return;
+        setMessages(items);
+        setMessageStatus('ready');
+      }, fail);
+      if (inInbox) {
+        markPandaThreadRead(activeId, account.uid).catch(error => {
+          if (live) reportPandaMeError(error, 'group chat read status');
         });
       }
     } catch (error) {
-      reportPandaMeError(
-        error instanceof Error ? error : new Error('This conversation is unavailable right now.'),
-        'group chat messages',
-      );
+      fail(error instanceof Error ? error : new Error('Conversation unavailable.'));
     }
-    return () => off();
-  }, [activeThread?.id, account?.uid]);
+    return () => { live = false; off(); };
+  }, [activeId, account?.uid, messagesOpen, inInbox, shouldLoadMessages, messageRetry]);
 
   useEffect(() => {
     const threadId = Array.isArray(messageThreadId) ? messageThreadId[0] : messageThreadId;
@@ -2528,6 +2537,8 @@ export default function PandaMeScreen() {
         threads={threads}
         hiddenThreads={hiddenThreads}
         messages={messages}
+        messageStatus={messageStatus}
+        onRetryMessages={() => setMessageRetry(n => n + 1)}
         tables={tables}
         shareableVenues={favouriteVenues}
         guestStatuses={guestStatuses}

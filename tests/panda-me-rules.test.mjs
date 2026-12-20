@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { arrayUnion, collection, collectionGroup, deleteDoc, doc, getDoc, getDocs, limit, orderBy, query, runTransaction, serverTimestamp, setDoc, updateDoc, where, writeBatch, Timestamp } from 'firebase/firestore';
+import { arrayUnion, collection, collectionGroup, deleteDoc, doc, getDoc, getDocs, limit, limitToLast, orderBy, query, runTransaction, serverTimestamp, setDoc, updateDoc, where, writeBatch, Timestamp } from 'firebase/firestore';
 
 test('Panda Me rules protect profile data and allow only accepted-friend features', async () => {
   const env = await initializeTestEnvironment({
@@ -363,6 +363,26 @@ test('Panda Me rules protect profile data and allow only accepted-friend feature
       const received = await assertSucceeds(getDoc(doc(alice, 'threads', threadId, 'messages', 'shared-place')));
       assert.deepEqual(received.data().venue, place);
       await assertFails(getDoc(doc(mallory, 'threads', threadId, 'messages', 'shared-place')));
+    }
+    // Older cleared messages must not occupy the first 100 slots and hide a new share.
+    await env.withSecurityRulesDisabled(async context => {
+      const db = context.firestore();
+      const oldMessages = writeBatch(db);
+      for (let i = 0; i < 101; i++) {
+        oldMessages.set(doc(db, 'threads', 'alice__bob', 'messages', 'cleared-' + i), {
+          senderUid: 'alice', type: 'text', text: 'Cleared history',
+          deletedForUids: ['alice', 'bob'], createdAt: Timestamp.fromMillis(1000 + i),
+        });
+      }
+      await oldMessages.commit();
+    });
+    for (const [reader, uid] of [[alice, 'alice'], [bob, 'bob']]) {
+      const messagesRef = collection(reader, 'threads', 'alice__bob', 'messages');
+      const oldest = await assertSucceeds(getDocs(query(messagesRef, orderBy('createdAt', 'asc'), limit(100))));
+      assert.equal(oldest.docs.some(message => message.id === 'shared-place'), false);
+      const latest = await assertSucceeds(getDocs(query(messagesRef, orderBy('createdAt', 'asc'), limitToLast(100))));
+      const visible = latest.docs.filter(message => !message.data().deletedForUids?.includes(uid));
+      assert.ok(visible.some(message => message.id === 'shared-place' && message.data().venue?.placeId === place.placeId));
     }
 
     await assertFails(updateDoc(doc(mallory, 'bookings', 'plan-1'), {
