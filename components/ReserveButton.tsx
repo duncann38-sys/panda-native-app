@@ -30,7 +30,7 @@ export type ReserveButtonProps = {
 export function ReserveButton({ venue, activitySurface, compact = false, tone = 'solid', style, onBeforeNavigate }: ReserveButtonProps) {
   const colors = useColors();
   const router = useRouter();
-  if (['Shop', 'Place of Interest'].includes(venuePresentationCategory(venue))) return null;
+  if (['Shop', 'Place of Interest', 'Stay'].includes(venuePresentationCategory(venue))) return null;
   const surface = isReserveSurface(activitySurface) ? activitySurface : undefined;
   const bg = tone === 'soft' ? colors.mint100 : colors.green800;
   const fg = tone === 'soft' ? colors.green900 : colors.primaryForeground;

@@ -1,10 +1,10 @@
 const PRIORITIES = {
-  morning: ['Breakfast', 'Coffee', 'Brunch'],
-  brunch: ['Brunch', 'Coffee', 'Bottomless', 'Lunch'],
-  lunch: ['Lunch', 'Brunch', 'Bottomless', 'Coffee'],
-  afternoon: ['Dinner', 'Drinks', 'Bar', 'Pubs'],
-  evening: ['Dinner', 'Bar', 'Pubs', 'Drinks', 'Live Music'],
-  late: ['Nightlife', 'Bar', 'Pubs', 'Live Music'],
+  morning: ['Breakfast', 'Coffee', 'Stays', 'Brunch'],
+  brunch: ['Brunch', 'Coffee', 'Stays', 'Bottomless', 'Lunch'],
+  lunch: ['Lunch', 'Stays', 'Brunch', 'Bottomless', 'Coffee'],
+  afternoon: ['Dinner', 'Stays', 'Drinks', 'Bar', 'Pubs'],
+  evening: ['Dinner', 'Stays', 'Bar', 'Pubs', 'Drinks', 'Live Music'],
+  late: ['Nightlife', 'Stays', 'Bar', 'Pubs', 'Live Music'],
 };
 export function discoveryDayPart(date = new Date()): keyof typeof PRIORITIES {
   const hour = date.getHours();

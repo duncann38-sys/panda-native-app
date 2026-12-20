@@ -31,16 +31,27 @@ test('venue share content creates a safe map search when no map URL exists', () 
   assert.doesNotMatch(content.message, /Panda rating:/);
 });
 
-test('all restaurant card surfaces expose the shared native action', () => {
-  const cardFiles = [
-    '../components/SuggestionRow.tsx',
-    '../components/VenueCard.tsx',
-    '../components/DiscoverVenueCard.tsx',
-    '../components/PandaPlannerSheet.tsx',
-  ];
+test('sharing stays on full venue cards and compact Discovery/Panda Me actions', () => {
+  const discovery = readFileSync(new URL('../components/SuggestionRow.tsx', import.meta.url), 'utf8');
+  assert.match(discovery, /reserveShareRow/);
+  assert.match(discovery, /activitySurface === 'discovery' && onShare/);
+  assert.match(discovery, /styles\.compactShareButton/);
+  assert.doesNotMatch(discovery, /label="Share"/);
 
-  for (const file of cardFiles) {
+  const fullVenue = readFileSync(new URL('../app/venue/[id].tsx', import.meta.url), 'utf8');
+  assert.match(fullVenue, /venue-detail-share/);
+
+  const pandaMeCard = readFileSync(new URL('../components/DiscoverVenueCard.tsx', import.meta.url), 'utf8');
+  assert.match(pandaMeCard, /<VenueShareButton\b/);
+  assert.match(pandaMeCard, /onShare=\{onShare\}/);
+
+  const pandaMe = readFileSync(new URL('../app/(tabs)/panda-me.tsx', import.meta.url), 'utf8');
+  assert.match(pandaMe, /shareVenueData/);
+  assert.match(pandaMe, /YOUR PEOPLE/);
+  assert.match(pandaMe, /Share outside Panda/);
+
+  for (const file of ['../components/VenueCard.tsx', '../components/PandaPlannerSheet.tsx']) {
     const source = readFileSync(new URL(file, import.meta.url), 'utf8');
-    assert.match(source, /<VenueShareButton\b/, `${file} should render the share action`);
+    assert.doesNotMatch(source, /<VenueShareButton\b/, `${file} should not grow another surface`);
   }
 });

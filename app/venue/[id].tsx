@@ -23,6 +23,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PandaIcon, type PandaIconName } from '@/components/PandaIcon';
 import { VenueWeatherCard } from '@/components/VenueWeatherCard';
 import { VenueGallery } from '@/components/VenueGallery';
+import { VenueShareButton } from '@/components/VenueShareButton';
 import { VenuePhoto, venuePhotosFor, type VenuePhotoItem } from '@/components/VenuePhoto';
 import { PANDA_RUNTIME_API } from '@/constants/services';
 import { NonHospitalityActions } from '@/components/NonHospitalityActions';
@@ -832,15 +833,27 @@ export default function VenueDetailScreen() {
 
       {/* Keep the venue close control above the inline hero, but hide it in gallery mode. */}
       {!galleryOpen ? (
-        <BoutiqueCloseButton
-          accessibilityLabel={plannerOpen ? 'Back to the same Panda Planner' : 'Close venue details'}
-          onPress={closeVenue}
-          colors={colors}
-          testID="venue-close"
-          showBack={plannerOpen}
-          round
-          containerStyle={[styles.floatingClose, { top: Math.max(16, insets.top + 8) }]}
-        />
+        <>
+          <VenueShareButton
+            venue={venue}
+            onShare={() => router.push({ pathname: '/panda-me', params: { shareVenueData: JSON.stringify(venue) } })}
+            backgroundColor={colors.ivory}
+            borderColor={colors.goldLine}
+            iconColor={colors.green900}
+            iconSize={18}
+            testID="venue-detail-share"
+            style={[styles.floatingDetailShare, { top: Math.max(16, insets.top + 8) }]}
+          />
+          <BoutiqueCloseButton
+            accessibilityLabel={plannerOpen ? 'Back to the same Panda Planner' : 'Close venue details'}
+            onPress={closeVenue}
+            colors={colors}
+            testID="venue-close"
+            showBack={plannerOpen}
+            round
+            containerStyle={[styles.floatingClose, { top: Math.max(16, insets.top + 8) }]}
+          />
+        </>
       ) : null}
     </View>
   );
@@ -2008,6 +2021,7 @@ const styles = StyleSheet.create({
   detailsContent: {
     paddingHorizontal: 21,
   },
+  floatingDetailShare: { position: 'absolute', right: 67, zIndex: 10 },
   floatingClose: {
     position: 'absolute',
     right: 16,

@@ -13,6 +13,7 @@ export function DiscoverVenueCard({
   saved,
   onPress,
   onToggleSaved,
+  onShare,
   warning,
   activitySurface = 'discovery',
 }: {
@@ -20,6 +21,7 @@ export function DiscoverVenueCard({
   saved: boolean;
   onPress: () => void;
   onToggleSaved: () => void;
+  onShare?: () => void;
   warning?: string | null;
   activitySurface?: 'discovery' | 'saved';
 }) {
@@ -120,6 +122,7 @@ export function DiscoverVenueCard({
         </Pressable>
         <VenueShareButton
           venue={venue}
+          onShare={onShare}
           backgroundColor={cardColors.surface}
           borderColor={cardColors.rule}
           iconColor={cardColors.muted}

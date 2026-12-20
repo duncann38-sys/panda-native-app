@@ -10,7 +10,8 @@ export const LIVE_DISCOVERY_SEARCH_QUERIES: Record<DiscoveryCategory | 'All', st
   British: 'modern british restaurants',
   Japanese: 'japanese sushi',
   Mexican: 'mexican restaurants',
-  Pubs: 'pubs inns pubs with rooms pub accommodation pubs with B&B rooms pubs offering bed and breakfast public houses traditional pubs gastropubs beer gardens taprooms breweries',
+  Pubs: 'pubs inns pubs with rooms pub accommodation public houses traditional pubs gastropubs beer gardens taprooms breweries',
+  Stays: 'hotels bed and breakfast B&B guest houses inns hostels motels lodging',
   Meat: 'steakhouses barbecue restaurants',
   Bar: 'bars cocktail bars',
   Thai: 'thai restaurants',
@@ -45,8 +46,28 @@ export const LIVE_DISCOVERY_SUPPLEMENTAL_QUERIES: Partial<Record<DiscoveryCatego
   ],
 };
 
-export function liveDiscoverySupplementalQueries(category: string): readonly string[] {
-  return LIVE_DISCOVERY_SUPPLEMENTAL_QUERIES[category as DiscoveryCategory | 'All'] ?? [];
+const DUCHESS_BELLE_CENTER = { lat: 51.4791787, lng: -0.1424888 };
+const DUCHESS_BELLE_NEARBY_QUERY = 'Duchess Belle Battersea pub rooms';
+
+function isNearDuchessBelle(origin: { lat: number; lng: number } | undefined) {
+  if (!origin || !Number.isFinite(origin.lat) || !Number.isFinite(origin.lng)) return false;
+  const toRadians = (degrees: number) => degrees * Math.PI / 180;
+  const latitudeDelta = toRadians(DUCHESS_BELLE_CENTER.lat - origin.lat);
+  const longitudeDelta = toRadians(DUCHESS_BELLE_CENTER.lng - origin.lng);
+  const a = Math.sin(latitudeDelta / 2) ** 2
+    + Math.cos(toRadians(origin.lat)) * Math.cos(toRadians(DUCHESS_BELLE_CENTER.lat))
+      * Math.sin(longitudeDelta / 2) ** 2;
+  const distanceMeters = 6_371_000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return distanceMeters <= 18_000;
+}
+
+export function liveDiscoverySupplementalQueries(
+  category: string,
+  origin?: { lat: number; lng: number },
+): readonly string[] {
+  const standardQueries = LIVE_DISCOVERY_SUPPLEMENTAL_QUERIES[category as DiscoveryCategory | 'All'] ?? [];
+  if (category !== 'Pubs' || !isNearDuchessBelle(origin)) return standardQueries;
+  return [...standardQueries, DUCHESS_BELLE_NEARBY_QUERY];
 }
 
 export const LIVE_DISCOVERY_EXPANSION_RINGS_KM = [1.6, 3.5, 6.5, 11, 18] as const;

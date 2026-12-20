@@ -1,6 +1,6 @@
 import type { DiscoveryCategory } from '@/data/venue-categories';
 
-export type VenueCategory = 'Restaurant' | 'Bar' | 'Coffee' | 'Pub' | 'Shop' | 'Place of Interest';
+export type VenueCategory = 'Restaurant' | 'Bar' | 'Coffee' | 'Pub' | 'Stay' | 'Shop' | 'Place of Interest';
 
 export type Venue = {
   id: string;

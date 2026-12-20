@@ -37,6 +37,8 @@ import { FilterDropdown } from '@/components/FilterDropdown';
 import { PandaPlannerSheet, venueFromSearchResult } from '@/components/PandaPlannerSheet';
 import { PandaWordmark } from '@/components/PandaWordmark';
 import { SuggestionRow } from '@/components/SuggestionRow';
+import { StaySuggestionRow } from '@/components/StaySuggestionRow';
+import { airbnbSearchUrl } from '@/utils/stay-booking';
 import { getPandaTimeEmoji, getPandaTimeLabel, getPandaTimeMode } from '@/constants/panda-time';
 import { PANDA_DISCOVERY_API } from '@/constants/services';
 import { useLiveVenues } from '@/context/live-venues';
@@ -83,6 +85,7 @@ const DISCOVERY_CATEGORY_COUNT = Object.keys(LIVE_DISCOVERY_SEARCH_QUERIES).leng
 const categories: Array<{
   label: TopCategory;
   emoji: string;
+  icon?: 'bed-outline';
   terms: string[];
 }> = [
   { label: 'All', emoji: '✨', terms: [] },
@@ -94,7 +97,8 @@ const categories: Array<{
   { label: 'British', emoji: '🫖', terms: ['british', 'english'] },
   { label: 'Japanese', emoji: '🍣', terms: ['japanese', 'sushi'] },
   { label: 'Mexican', emoji: '🌮', terms: ['mexican'] },
-  { label: 'Pubs', emoji: '🍺', terms: ['pub', 'gastropub', 'inn', 'tavern', 'pub with rooms', 'pub accommodation', 'bed and breakfast', 'b&b'] },
+  { label: 'Pubs', emoji: '🍺', terms: ['pub', 'gastropub', 'inn', 'tavern', 'pub with rooms', 'pub accommodation'] },
+  { label: 'Stays', emoji: '', icon: 'bed-outline', terms: ['hotel', 'hotels', 'bed and breakfast', 'b&b', 'guest house', 'hostel', 'airbnb', 'accommodation'] },
   { label: 'Meat', emoji: '🥩', terms: ['meat', 'steak', 'steakhouse', 'grill', 'bbq', 'barbecue', 'roast', 'churrasco'] },
   { label: 'Bar', emoji: '🍹', terms: ['bar', 'cocktail', 'pub', 'wine', 'drinks', 'nightlife'] },
   { label: 'Thai', emoji: '🍜', terms: ['thai'] },
@@ -484,6 +488,7 @@ function liveVenueFromResult(
     || result.mapsUri
     || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(result.name)}&query_place_id=${encodeURIComponent(result.id)}`;
   const classification = classifyGooglePlace({
+    id: result.id,
     name: result.name,
     type: result.type,
     primaryType: result.primaryType,
@@ -541,6 +546,8 @@ function eligibleSearchPageVenues(
     if (category === 'All') {
       return venue.category !== 'Shop' && venue.category !== 'Place of Interest' ? [venue] : [];
     }
+    if (category === 'Pubs' && !venue.discoveryCategories?.includes('Pubs')) return [];
+    if (category === 'Stays' && !venue.discoveryCategories?.includes('Stays')) return [];
     if (category === 'Sports' && (venue.category === 'Place of Interest' || venue.category === 'Shop')) {
       return [];
     }
@@ -1057,7 +1064,7 @@ export default function DiscoverScreen() {
     };
     try {
       if (!cursor) {
-        const supplementalQueries = liveDiscoverySupplementalQueries(selectedCategory);
+        const supplementalQueries = liveDiscoverySupplementalQueries(selectedCategory, locationPayload);
         const [page, ...supplementalPages] = await Promise.all([
           fetchLiveSearchPage(
             selectedCategory,
@@ -1491,6 +1498,7 @@ export default function DiscoverScreen() {
         || Number(venue.distanceMeters) > MAX_LOCAL_PARTNER_DISTANCE_METERS) return false;
       if (category === 'All') return !['Shop', 'Place of Interest'].includes(venue.category);
       const classification = classifyGooglePlace({
+        id: venue.id,
         name: venue.name,
         type: venue.type,
         primaryType: venue.type,
@@ -1686,7 +1694,11 @@ export default function DiscoverScreen() {
                     },
                   ]}
                 >
-                  <Text style={styles.categoryEmoji}>{item.emoji}</Text>
+                  {item.icon ? (
+                    <Ionicons name={item.icon} size={22} color={active ? colors.honeyInk : colors.green700} />
+                  ) : (
+                    <Text style={styles.categoryEmoji}>{item.emoji}</Text>
+                  )}
                 </View>
                 <Text
                   numberOfLines={1}
@@ -1803,26 +1815,67 @@ export default function DiscoverScreen() {
                   }}
                 />
               </View>
+            {category === 'Stays' ? (
+              <Pressable
+                testID="airbnb-stays-search"
+                accessibilityRole="button"
+                accessibilityLabel={`Browse Airbnb stays near ${liveArea}`}
+                onPress={() => {
+                  const airbnbArea = liveArea && !/^(nearby|your location)$/i.test(liveArea)
+                    ? liveArea
+                    : coordinates
+                      ? String(coordinates.latitude) + ', ' + String(coordinates.longitude)
+                      : 'London';
+                  void Linking.openURL(airbnbSearchUrl(airbnbArea))
+                    .catch(() => Alert.alert('Could not open Airbnb', 'Please try again in a moment.'));
+                }}
+                style={({ pressed }) => [styles.airbnbPromo, pressed && styles.pressed]}
+              >
+                <View style={styles.airbnbIcon}><Ionicons name="bed-outline" size={20} color="#FFFFFF" /></View>
+                <View style={styles.airbnbCopy}>
+                  <Text style={styles.airbnbEyebrow}>STAYS ON AIRBNB</Text>
+                  <Text style={styles.airbnbTitle}>Homes and rooms nearby</Text>
+                  <Text style={styles.airbnbBody}>Search Airbnb around {liveArea}</Text>
+                </View>
+                <Ionicons name="open-outline" size={17} color="#FFFFFF" />
+              </Pressable>
+            ) : null}
             </View>
           </View>
         }
         renderItem={({ item }) => (
           <View style={styles.listItem}>
-            <SuggestionRow
-              venue={item}
-              saved={isSaved(item.id)}
-              onToggleSaved={() => toggleSaved(item)}
-              onPress={() => {
-                router.push({
-                  pathname: '/venue/[id]',
-                  params: {
-                    id: item.id,
-                    venueData: JSON.stringify(withVenueActivityContext(item, 'discovery')),
-                    plannerLocation: liveArea,
-                  },
-                });
-              }}
-            />
+            {category === 'Stays' ? (
+              <StaySuggestionRow
+                venue={item}
+                saved={isSaved(item.id)}
+                onToggleSaved={() => toggleSaved(item)}
+                onPress={() => router.push({
+                  pathname: '/stay/[id]',
+                  params: { id: item.id, venueData: JSON.stringify(item) },
+                })}
+              />
+            ) : (
+              <SuggestionRow
+                venue={item}
+                saved={isSaved(item.id)}
+                onToggleSaved={() => toggleSaved(item)}
+                onShare={() => router.push({
+                  pathname: '/panda-me',
+                  params: { shareVenueData: JSON.stringify(item) },
+                })}
+                onPress={() => {
+                  router.push({
+                    pathname: '/venue/[id]',
+                    params: {
+                      id: item.id,
+                      venueData: JSON.stringify(withVenueActivityContext(item, 'discovery')),
+                      plannerLocation: liveArea,
+                    },
+                  });
+                }}
+              />
+            )}
           </View>
         )}
         ListEmptyComponent={
@@ -2018,6 +2071,12 @@ const styles = StyleSheet.create({
   suggestionsHeader: {
     zIndex: 10,
   },
+  airbnbPromo: { alignItems: 'center', backgroundColor: '#163E32', borderColor: '#D9BC71', borderRadius: 17, borderWidth: 1, flexDirection: 'row', gap: 11, marginTop: 12, paddingHorizontal: 12, paddingVertical: 11 },
+  airbnbIcon: { alignItems: 'center', backgroundColor: '#E16F6C', borderRadius: 12, height: 38, justifyContent: 'center', width: 38 },
+  airbnbCopy: { flex: 1, gap: 2 },
+  airbnbEyebrow: { color: '#F2DFA8', fontFamily: 'Inter_700Bold', fontSize: 9, letterSpacing: 1.1 },
+  airbnbTitle: { color: '#FFFFFF', fontFamily: 'Inter_700Bold', fontSize: 13 },
+  airbnbBody: { color: '#DCE8E1', fontFamily: 'Inter_500Medium', fontSize: 11 },
   headerRow: {
     alignItems: 'center',
     flexDirection: 'row',

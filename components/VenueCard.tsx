@@ -6,7 +6,6 @@ import type { Venue } from '@/data/venues';
 import { recordVenueActivity } from '@/utils/record-venue-activity';
 import { VenuePhoto } from '@/components/VenuePhoto';
 import { ReserveButton } from '@/components/ReserveButton';
-import { VenueShareButton } from '@/components/VenueShareButton';
 import { NonHospitalityCard } from '@/components/NonHospitalityCard';
 import { isNonHospitalityVenue } from '@/utils/non-hospitality-actions';
 import { bangingCardCuisineLabel, bangingCardTravelLabel } from '@/utils/banging-card-metadata';
@@ -138,14 +137,6 @@ export function VenueCard({
               color={saved ? colors.destructive : colors.honey}
             />
           </Pressable>
-          <VenueShareButton
-            venue={venue}
-            backgroundColor={colors.green950}
-            borderColor={colors.goldLine}
-            iconColor={colors.honey}
-            testID={`venue-share-${venue.id}`}
-            style={styles.shareButton}
-          />
         </View>
         {premiumCard && !compactPreview ? (
           <Pressable
@@ -391,11 +382,6 @@ const styles = StyleSheet.create({
     right: 10,
     top: 9,
     zIndex: 12,
-  },
-  shareButton: {
-    borderRadius: 17,
-    height: 34,
-    width: 34,
   },
   heartButton: {
     alignItems: 'center',
