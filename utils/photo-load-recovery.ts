@@ -1,4 +1,5 @@
 export const PHOTO_LOAD_TIMEOUT_MS = 9_000;
+export const PHOTO_VISIBILITY_START_FALLBACK_MS = 700;
 
 export type PhotoLoadTimeoutAction = 'fallback' | 'fail';
 
