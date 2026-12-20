@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { arrayUnion, collection, collectionGroup, deleteDoc, doc, getDoc, getDocs, limit, orderBy, query, runTransaction, serverTimestamp, setDoc, updateDoc, where, writeBatch, Timestamp } from 'firebase/firestore';
+import { arrayUnion, collection, collectionGroup, deleteDoc, doc, getDoc, getDocs, limit, limitToLast, orderBy, query, runTransaction, serverTimestamp, setDoc, updateDoc, where, writeBatch, Timestamp } from 'firebase/firestore';
 
 test('Panda Me rules protect profile data and allow only accepted-friend features', async () => {
   const env = await initializeTestEnvironment({
@@ -309,6 +309,82 @@ test('Panda Me rules protect profile data and allow only accepted-friend feature
     }));
     await assertSucceeds(getDoc(doc(charlie, 'threads', 'table-chat')));
     await assertSucceeds(getDoc(doc(charlie, 'threads', 'table-chat', 'messages', 'invite-charlie')));
+    // A guest can reply to the linked plan and mark it read, without re-linking it.
+    const guestThread = doc(bob, 'threads', 'table-chat');
+    const reply = writeBatch(bob);
+    reply.set(guestThread, {
+      participantUids: ['alice', 'bob', 'charlie'], bookingId: 'plan-1',
+      participantProfiles: (await getDoc(guestThread)).data().participantProfiles,
+      lastMessage: {type: 'text', text: 'Hello'}, unreadBy: ['alice', 'charlie'], updatedAt: serverTimestamp(),
+    }, {merge: true});
+    reply.set(doc(bob, 'threads', 'table-chat', 'messages', 'reply'), {
+      senderUid: 'bob', type: 'text', text: 'Hello', createdAt: serverTimestamp(),
+    });
+    await assertSucceeds(reply.commit());
+    assert.equal((await getDoc(doc(alice, 'threads', 'table-chat', 'messages', 'reply'))).data().text, 'Hello');
+    await assertSucceeds(updateDoc(doc(charlie, 'threads', 'table-chat'), {unreadBy: ['alice']}));
+    await assertFails(updateDoc(guestThread, {bookingId: 'plan-2'}));
+    await assertFails(updateDoc(guestThread, {participantUids: ['alice','bob']}));
+    await assertFails(updateDoc(doc(mallory, 'threads', 'table-chat'), {unreadBy: []}));
+    const guestPlans = await assertSucceeds(getDocs(query(collectionGroup(bob, 'guests'), where('uid', '==', 'bob'), limit(50))));
+    assert.ok(guestPlans.docs.some(d => d.ref.parent.parent.id === 'plan-1'));
+    await assertSucceeds(getDoc(doc(bob, 'bookings', 'plan-1')));
+    // Direct chats use a separate, sorted pair ID. Verify both directions after a fresh read.
+    for (const [from, to, sender, recipient] of [[alice,bob,'alice','bob'], [bob,alice,'bob','alice']]) {
+      const pair = [sender, recipient].sort();
+      const id = pair.join('__');
+      const dm = writeBatch(from);
+      dm.set(doc(from, 'threads', id), {participantUids: pair, participantProfiles: [sender,recipient].map(uid=>({uid})), lastMessage:{type:'text',text:'Hello'}, unreadBy:[recipient],updatedAt:serverTimestamp()}, {merge:true});
+      dm.set(doc(from, 'threads', id, 'messages', sender), {senderUid:sender,type:'text',text:'Hello',createdAt:serverTimestamp()});
+      await assertSucceeds(dm.commit());
+      const inbox = await assertSucceeds(getDocs(query(collection(to, 'threads', id, 'messages'),orderBy('createdAt','desc'),limit(50))));
+      assert.ok(inbox.docs.some(d => d.data().senderUid === sender));
+    }
+    // Share a saved place through both chat paths and verify what the recipient reads.
+    const place = {placeId: 'place-1', name: 'Café Å', category: 'Restaurant', neighborhood: 'Stockholm',
+      fullAddress: 'Example 1, Stockholm', rating: '4.7', price: '££', openNow: true,
+      latitude: 59.3, longitude: 18.0, source: 'google_places', website: 'https://example.com'};
+    for (const threadId of ['alice__bob', 'table-chat']) {
+      const ref = doc(bob, 'threads', threadId);
+      const current = (await getDoc(ref)).data();
+      const share = writeBatch(bob);
+      const text = 'Thought you might like ' + place.name + '.';
+      share.set(ref, {
+        participantUids: current.participantUids, participantProfiles: current.participantProfiles,
+        ...(current.bookingId ? {bookingId: current.bookingId} : {}),
+        ...(current.title ? {title: current.title} : {}),
+        lastMessage: {type: 'venue', text, venueName: place.name},
+        unreadBy: current.participantUids.filter(id => id !== 'bob'), updatedAt: serverTimestamp(),
+      }, {merge: true});
+      share.set(doc(bob, 'threads', threadId, 'messages', 'shared-place'), {
+        senderUid: 'bob', type: 'venue', text, venue: place, createdAt: serverTimestamp(),
+      });
+      await assertSucceeds(share.commit());
+      const received = await assertSucceeds(getDoc(doc(alice, 'threads', threadId, 'messages', 'shared-place')));
+      assert.deepEqual(received.data().venue, place);
+      await assertFails(getDoc(doc(mallory, 'threads', threadId, 'messages', 'shared-place')));
+    }
+    // Older cleared messages must not occupy the first 100 slots and hide a new share.
+    await env.withSecurityRulesDisabled(async context => {
+      const db = context.firestore();
+      const oldMessages = writeBatch(db);
+      for (let i = 0; i < 101; i++) {
+        oldMessages.set(doc(db, 'threads', 'alice__bob', 'messages', 'cleared-' + i), {
+          senderUid: 'alice', type: 'text', text: 'Cleared history',
+          deletedForUids: ['alice', 'bob'], createdAt: Timestamp.fromMillis(1000 + i),
+        });
+      }
+      await oldMessages.commit();
+    });
+    for (const [reader, uid] of [[alice, 'alice'], [bob, 'bob']]) {
+      const messagesRef = collection(reader, 'threads', 'alice__bob', 'messages');
+      const oldest = await assertSucceeds(getDocs(query(messagesRef, orderBy('createdAt', 'asc'), limit(100))));
+      assert.equal(oldest.docs.some(message => message.id === 'shared-place'), false);
+      const latest = await assertSucceeds(getDocs(query(messagesRef, orderBy('createdAt', 'asc'), limitToLast(100))));
+      const visible = latest.docs.filter(message => !message.data().deletedForUids?.includes(uid));
+      assert.ok(visible.some(message => message.id === 'shared-place' && message.data().venue?.placeId === place.placeId));
+    }
+
     await assertFails(updateDoc(doc(mallory, 'bookings', 'plan-1'), {
       guestUids: ['alice', 'bob', 'charlie', 'mallory'],
       updatedAt: serverTimestamp(),

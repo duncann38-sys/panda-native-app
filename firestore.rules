@@ -197,7 +197,12 @@ service cloud.firestore {
           (
             request.resource.data.participantUids == resource.data.participantUids
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastMessage', 'unreadBy', 'updatedAt', 'participantProfiles', 'bookingId'])
-            && (!('bookingId' in request.resource.data) || planThreadMatches(threadId))
+            && (
+              // Replies and read receipts keep the existing membership and booking link.
+              (!('bookingId' in resource.data) && !('bookingId' in request.resource.data))
+              || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastMessage', 'unreadBy', 'updatedAt'])
+              || planThreadMatches(threadId)
+            )
           )
           || (
             request.resource.data.diff(resource.data).affectedKeys().hasOnly(['participantUids', 'participantProfiles', 'lastMessage', 'unreadBy', 'updatedAt', 'bookingId'])

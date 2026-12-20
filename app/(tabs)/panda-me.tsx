@@ -343,6 +343,11 @@ export default function PandaMeScreen() {
   const [selectedMessageIds, setSelectedMessageIds] = useState<string[]>([]);
   const handledMessageNotification = useRef('');
   const [messages, setMessages] = useState<PandaMessage[]>([]);
+  const [messageStatus, setMessageStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [messageRetry, setMessageRetry] = useState(0);
+  const activeId = activeThread?.id;
+  const inInbox = threads.some(thread => thread.id === activeId);
+  const shouldLoadMessages = inInbox || Boolean(activeThread?.bookingId || activeThread?.lastMessage);
   const [messageInput, setMessageInput] = useState('');
   const [sendingMessage, setSendingMessage] = useState(false);
   const [venueName, setVenueName] = useState('');
@@ -732,33 +737,37 @@ export default function PandaMeScreen() {
   }, [account?.uid]);
 
   useEffect(() => {
-    if (!activeThread) {
-      setMessages([]);
+    setMessages([]);
+    setMessageStatus('loading');
+    if (!activeId || !account?.uid || !messagesOpen) return;
+    if (!shouldLoadMessages) {
+      setMessageStatus('ready');
       return;
     }
-    let off = () => {};
+    let live = true;
+    let off: () => void = () => {};
+    // A new DM has no parent until its first send. Reconnect when it enters the inbox.
+    const fail = (error: Error) => {
+      if (!live) return;
+      setMessageStatus('error');
+      reportPandaMeError(error, 'conversation messages');
+    };
     try {
-      off = subscribePandaMessages(
-        activeThread.id,
-        setMessages,
-        reportPandaMeSourceError('group chat messages'),
-      );
-      if (account) {
-        markPandaThreadRead(activeThread.id, account.uid).catch((error) => {
-          reportPandaMeError(
-            error instanceof Error ? error : new Error('Could not mark this conversation as read.'),
-            'group chat read status',
-          );
+      off = subscribePandaMessages(activeId, items => {
+        if (!live) return;
+        setMessages(items);
+        setMessageStatus('ready');
+      }, fail);
+      if (inInbox) {
+        markPandaThreadRead(activeId, account.uid).catch(error => {
+          if (live) reportPandaMeError(error, 'group chat read status');
         });
       }
     } catch (error) {
-      reportPandaMeError(
-        error instanceof Error ? error : new Error('This conversation is unavailable right now.'),
-        'group chat messages',
-      );
+      fail(error instanceof Error ? error : new Error('Conversation unavailable.'));
     }
-    return () => off();
-  }, [activeThread?.id, account?.uid]);
+    return () => { live = false; off(); };
+  }, [activeId, account?.uid, messagesOpen, inInbox, shouldLoadMessages, messageRetry]);
 
   useEffect(() => {
     const threadId = Array.isArray(messageThreadId) ? messageThreadId[0] : messageThreadId;
@@ -2242,6 +2251,7 @@ export default function PandaMeScreen() {
           <KeyboardAvoidingView
             behavior="padding"
             keyboardVerticalOffset={0}
+            enabled={Platform.OS === 'ios'}
             style={[styles.sheetWrap, { height: tableSheetHeight, maxHeight: tableSheetHeight }]}
           >
             <View
@@ -2251,15 +2261,17 @@ export default function PandaMeScreen() {
                 styles.tableSheet,
                 {
                   height: '100%',
+                  borderColor: colors.goldLine,
+                  borderTopWidth: 1,
                   paddingBottom: Math.max(insets.bottom, 12),
                   paddingHorizontal: sheetHorizontalPadding,
                 },
               ]}
             >
-              <View style={styles.sheetHandle} />
+              <View style={[styles.sheetHandle, { backgroundColor: colors.gold }]} />
               <View style={styles.sheetTitleRow}>
                 <View style={styles.tableHeaderCopy}>
-                  <Text style={styles.sheetEyebrow}>MAKE A PLAN</Text>
+                  <Text style={[styles.sheetEyebrow, { color: colors.goldDeep }]}>MAKE A PLAN</Text>
                   <Text style={styles.sheetTitle}>
                     {editingTable ? 'Edit your plan' : 'Plan a table'}
                   </Text>
@@ -2275,12 +2287,12 @@ export default function PandaMeScreen() {
               <KeyboardAwareScrollViewCompat
                 style={styles.formScroll}
                 contentContainerStyle={styles.formScrollContent}
-                bottomOffset={16}
+                bottomOffset={28}
                 keyboardShouldPersistTaps="handled"
                 keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
                 showsVerticalScrollIndicator
               >
-                <Text style={styles.inputLabel}>OCCASION TITLE (OPTIONAL)</Text>
+                <Text style={[styles.inputLabel, { color: colors.goldDeep }]}>OCCASION TITLE (OPTIONAL)</Text>
                 <TextInput
                   value={occasionTitle}
                   onChangeText={setOccasionTitle}
@@ -2291,7 +2303,7 @@ export default function PandaMeScreen() {
                   accessibilityLabel="Optional occasion title"
                   returnKeyType="next"
                 />
-                <Text style={styles.inputLabel}>VENUE</Text>
+                <Text style={[styles.inputLabel, { color: colors.goldDeep }]}>VENUE</Text>
                 <PandaMeVenueSearch
                   value={venueName}
                   area={venueNeighborhood}
@@ -2319,7 +2331,7 @@ export default function PandaMeScreen() {
                   }}
                   onToggleSaved={toggleSaved}
                 >
-                  <Text style={styles.inputLabel}>AREA</Text>
+                  <Text style={[styles.inputLabel, { color: colors.goldDeep }]}>AREA</Text>
                   <View style={styles.areaInputRow}>
                     <TextInput
                       value={venueNeighborhood}
@@ -2340,7 +2352,7 @@ export default function PandaMeScreen() {
                     ) : null}
                   </View>
                 </PandaMeVenueSearch>
-                <Text style={styles.inputLabel}>ADDRESS (OPTIONAL, FOR DIRECTIONS)</Text>
+                <Text style={[styles.inputLabel, { color: colors.goldDeep }]}>ADDRESS (OPTIONAL, FOR DIRECTIONS)</Text>
                 <TextInput
                   value={venueAddress}
                   onChangeText={setVenueAddress}
@@ -2348,7 +2360,7 @@ export default function PandaMeScreen() {
                   placeholderTextColor={colors.mutedForeground}
                   style={styles.input}
                 />
-                <Text style={styles.inputLabel}>DATE AND TIME</Text>
+                <Text style={[styles.inputLabel, { color: colors.goldDeep }]}>DATE AND TIME</Text>
                 <View style={styles.dateTimeRow}>
                   <Pressable
                     accessibilityRole="button"
@@ -2401,7 +2413,7 @@ export default function PandaMeScreen() {
                     }}
                   />
                 ) : null}
-                <Text style={styles.inputLabel}>PARTY SIZE</Text>
+                <Text style={[styles.inputLabel, { color: colors.goldDeep }]}>PARTY SIZE</Text>
                 <View style={styles.partySizeRail}>
                   {['2', '3', '4', '6', '8', '10', '12'].map((size) => (
                     <Pressable
@@ -2409,13 +2421,13 @@ export default function PandaMeScreen() {
                       accessibilityRole="button"
                       accessibilityState={{ selected: partySize === size }}
                       onPress={() => setPartySize(size)}
-                      style={[styles.partySizeChoice, partySize === size && styles.partySizeChoiceSelected]}
+                      style={[styles.partySizeChoice, partySize === size && styles.partySizeChoiceSelected, partySize === size && { backgroundColor: colors.honey, borderColor: colors.goldLine }]}
                     >
-                      <Text style={[styles.partySizeText, partySize === size && styles.partySizeTextSelected]}>{size}</Text>
+                      <Text style={[styles.partySizeText, partySize === size && styles.partySizeTextSelected, partySize === size && { color: colors.green950 }]}>{size}</Text>
                     </Pressable>
                   ))}
                 </View>
-                <Text style={styles.inputLabel}>INVITE FRIENDS</Text>
+                <Text style={[styles.inputLabel, { color: colors.goldDeep }]}>INVITE FRIENDS</Text>
                 <Text style={styles.planMeta}>
                   Choose up to {Math.min(9, Math.max(1, Math.floor(Number(partySize) || 4) - 1))}{' '}
                   friends. Existing guests stay on the plan; new guests receive an invitation.
@@ -2471,11 +2483,12 @@ export default function PandaMeScreen() {
                   ) : null}
                 </View>
                 <TextInput
+                  testID="plan-group-note-input"
                   value={tableNotes}
                   onChangeText={setTableNotes}
                   placeholder="A note for the group (optional)"
                   placeholderTextColor={colors.mutedForeground}
-                  style={[styles.input, styles.notesInput]}
+                  style={[styles.input, styles.notesInput, { backgroundColor: colors.honeySoft, borderColor: colors.goldLine }]}
                   multiline
                 />
               </KeyboardAwareScrollViewCompat>
@@ -2528,6 +2541,8 @@ export default function PandaMeScreen() {
         threads={threads}
         hiddenThreads={hiddenThreads}
         messages={messages}
+        messageStatus={messageStatus}
+        onRetryMessages={() => setMessageRetry(n => n + 1)}
         tables={tables}
         shareableVenues={favouriteVenues}
         guestStatuses={guestStatuses}

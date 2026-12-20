@@ -55,6 +55,8 @@ type PandaMessagesSheetProps = {
   threads: PandaThread[];
   hiddenThreads: Record<string, number>;
   messages: PandaMessage[];
+  messageStatus: 'loading' | 'ready' | 'error';
+  onRetryMessages: () => void;
   tables: PandaTable[];
   shareableVenues: Venue[];
   guestStatuses: Record<string, string>;
@@ -139,6 +141,8 @@ export function PandaMessagesSheet({
   threads,
   hiddenThreads,
   messages,
+  messageStatus,
+  onRetryMessages,
   tables,
   shareableVenues,
   guestStatuses,
@@ -575,6 +579,8 @@ export function PandaMessagesSheet({
                   </View>
                 ) : null}
                 <FlatList
+                  key={activeThread.id}
+                  removeClippedSubviews={false}
                   data={[...visibleMessages].reverse()}
                   inverted
                   keyExtractor={(message) => message.id}
@@ -755,8 +761,23 @@ export function PandaMessagesSheet({
                   }}
                   ListEmptyComponent={
                     <View style={styles.emptyState}>
-                      <Text style={styles.emptyTitle}>Start the conversation</Text>
-                      <Text style={styles.emptyBody}>Send a message to your Panda circle.</Text>
+                      {messageStatus === 'error' ? (
+                        <>
+                          <Text style={styles.emptyTitle}>Couldn’t load messages</Text>
+                          <Pressable accessibilityRole="button" testID="retry-conversation" onPress={onRetryMessages} hitSlop={12}>
+                            <Text style={styles.backLinkText}>Try again</Text>
+                          </Pressable>
+                        </>
+                      ) : messageStatus === 'loading' ? (
+                        <Text style={styles.emptyBody}>Loading messages…</Text>
+                      ) : activeThread.lastMessage ? (
+                        <Text style={styles.emptyBody}>No visible messages in this conversation.</Text>
+                      ) : (
+                        <>
+                          <Text style={styles.emptyTitle}>Start the conversation</Text>
+                          <Text style={styles.emptyBody}>Send a message to your Panda circle.</Text>
+                        </>
+                      )}
                     </View>
                   }
                 />
