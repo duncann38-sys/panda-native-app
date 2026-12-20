@@ -46,6 +46,12 @@ test('sharing stays on full venue cards and compact Discovery/Panda Me actions',
   assert.match(pandaMeCard, /onShare=\{onShare\}/);
 
   const pandaMe = readFileSync(new URL('../app/(tabs)/panda-me.tsx', import.meta.url), 'utf8');
+  const sharePayload = pandaMe.match(/function toSharedPandaVenue[\s\S]*?\n}\n/)?.[0] || '';
+  assert.match(sharePayload, /photoUri:/);
+  assert.match(sharePayload, /photoAttribution:/);
+  assert.match(pandaMe, /await sharedPandaVenueForMessage\(venue\)/);
+  const messageSheet = readFileSync(new URL('../components/PandaMessagesSheet.tsx', import.meta.url), 'utf8');
+  assert.match(messageSheet, /const legacyPhotoUri = resolveSharedVenuePhotoUri\(venue\.photoUri\)/);
   assert.match(pandaMe, /shareVenueData/);
   assert.match(pandaMe, /YOUR PEOPLE/);
   assert.match(pandaMe, /Share outside Panda/);
