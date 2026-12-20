@@ -340,6 +340,30 @@ test('Panda Me rules protect profile data and allow only accepted-friend feature
       const inbox = await assertSucceeds(getDocs(query(collection(to, 'threads', id, 'messages'),orderBy('createdAt','desc'),limit(50))));
       assert.ok(inbox.docs.some(d => d.data().senderUid === sender));
     }
+    // Share a saved place through both chat paths and verify what the recipient reads.
+    const place = {placeId: 'place-1', name: 'Café Å', category: 'Restaurant', neighborhood: 'Stockholm',
+      fullAddress: 'Example 1, Stockholm', rating: '4.7', price: '££', openNow: true,
+      latitude: 59.3, longitude: 18.0, source: 'google_places', website: 'https://example.com'};
+    for (const threadId of ['alice__bob', 'table-chat']) {
+      const ref = doc(bob, 'threads', threadId);
+      const current = (await getDoc(ref)).data();
+      const share = writeBatch(bob);
+      const text = 'Thought you might like ' + place.name + '.';
+      share.set(ref, {
+        participantUids: current.participantUids, participantProfiles: current.participantProfiles,
+        ...(current.bookingId ? {bookingId: current.bookingId} : {}),
+        ...(current.title ? {title: current.title} : {}),
+        lastMessage: {type: 'venue', text, venueName: place.name},
+        unreadBy: current.participantUids.filter(id => id !== 'bob'), updatedAt: serverTimestamp(),
+      }, {merge: true});
+      share.set(doc(bob, 'threads', threadId, 'messages', 'shared-place'), {
+        senderUid: 'bob', type: 'venue', text, venue: place, createdAt: serverTimestamp(),
+      });
+      await assertSucceeds(share.commit());
+      const received = await assertSucceeds(getDoc(doc(alice, 'threads', threadId, 'messages', 'shared-place')));
+      assert.deepEqual(received.data().venue, place);
+      await assertFails(getDoc(doc(mallory, 'threads', threadId, 'messages', 'shared-place')));
+    }
 
     await assertFails(updateDoc(doc(mallory, 'bookings', 'plan-1'), {
       guestUids: ['alice', 'bob', 'charlie', 'mallory'],
