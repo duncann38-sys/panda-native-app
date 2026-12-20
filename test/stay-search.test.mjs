@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { fetchLiveStayOffers, mapStayOffersToVenues } from '../utils/stay-search.ts';
+import { fetchLiveStayOffers, mapStayOffersToVenues, stayCurrencyForCountry } from '../utils/stay-search.ts';
 
 const request = {
   checkin: '2026-12-21', checkout: '2026-12-23', adults: 2,
@@ -16,6 +16,12 @@ const offer = {
   nights: 2, checkin: '2026-12-21', checkout: '2026-12-23', adults: 2,
   refundable: true, bookingUrl: 'https://www.expedia.co.uk/Hotel.h12345',
 };
+
+test('stay search uses the selected country currency with a GBP fallback', () => {
+  assert.equal(stayCurrencyForCountry('US'), 'USD');
+  assert.equal(stayCurrencyForCountry('gb'), 'GBP');
+  assert.equal(stayCurrencyForCountry('XX'), 'GBP');
+});
 
 test('live Expedia offers map to Panda Stays with safe photos and complete price data', () => {
   const [venue] = mapStayOffersToVenues([offer]);
