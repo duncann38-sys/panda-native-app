@@ -26,7 +26,7 @@ export const LIVE_DISCOVERY_SEARCH_QUERIES: Record<DiscoveryCategory | 'All', st
   'Happy Hour & Deals': 'happy hour cocktail bars 2 for 1 drinks deals',
   Dinner: 'dinner restaurants',
   Drinks: 'cocktail bars wine bars',
-  Sports: 'sports bars showing football cricket darts and bowling',
+  Sports: 'sports bars sports pubs pubs showing live sports football rugby cricket darts and bowling',
   Nightlife: 'nightlife bars clubs dance halls karaoke',
   Shops: 'off licence liquor store wine shop convenience store',
   Retail: 'fashion retail clothes shoes shopping',

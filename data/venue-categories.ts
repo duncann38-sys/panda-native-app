@@ -178,10 +178,10 @@ const CUISINE_QUERY_SIGNALS: Partial<Record<DiscoveryCategory, RegExp>> = {
 const OTHER_SPECIFIC_CUISINE_TYPES =
   /\b(?:portuguese|greek|korean|vietnamese|persian|iranian|moroccan|afghan|pakistani|ethiopian|caribbean|brazilian|peruvian|argentinian|indonesian|malaysian|filipino|nigerian|jamaican|sri lankan|nepalese|polish|german|russian|belgian|dutch)\b/;
 
-const SPORTS_TYPES = new Set(['sports_complex', 'bowling_alley', 'sports_bar']);
+const SPORTS_TYPES = new Set(['sports_complex', 'sports_pub', 'football_pub', 'rugby_pub', 'bowling_alley', 'sports_bar']);
 const PUB_TYPES = new Set([
   'beer_garden', 'brewery', 'brewery_taproom', 'brewpub', 'gastropub',
-  'inn', 'microbrewery', 'pub', 'sports_bar', 'taproom', 'tavern',
+  'football_pub', 'inn', 'microbrewery', 'pub', 'rugby_pub', 'sports_bar', 'sports_pub', 'taproom', 'tavern',
 ]);
 const PUB_WITH_ROOMS_PLACE_IDS = new Set(['ChIJ7cDCPgIFdkgRc1iy60eGlLU']);
 const STAY_TYPES = new Set([
@@ -321,8 +321,8 @@ export function classifyGooglePlace(input: GooglePlaceCategoryInput): {
   }
   if (
     hasAny(placeTypes, SPORTS_TYPES)
-    || /\b(?:sports bar|football bar)\b/.test(normalized)
-    || (isBarOrRestaurantResult && /\b(?:sports|football|cricket|darts|bowling)\b/.test(sourceText))
+    || /\b(?:sports|football|rugby) (?:bar|pub)\b|\bpubs? showing (?:live )?(?:sports|football|rugby|cricket)\b/.test(normalized)
+    || ((isBarOrRestaurantResult || isPub) && /\b(?:sports|football|cricket|darts|bowling|rugby)\b/.test(sourceText))
   ) {
     categories.add('Sports');
   }

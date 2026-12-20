@@ -23,6 +23,7 @@ test('category searches use their WAP-style names and specific discovery queries
     'pubs inns pubs with rooms pub accommodation public houses traditional pubs gastropubs beer gardens taprooms breweries',
   );
   assert.equal(liveDiscoverySearchQuery('Stays'), 'hotels bed and breakfast B&B guest houses inns hostels motels lodging');
+  assert.equal(liveDiscoverySearchQuery('Sports'), 'sports bars sports pubs pubs showing live sports football rugby cricket darts and bowling');
   assert.ok(readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8').includes("label: 'Stays'"));
   assert.equal(liveDiscoverySearchQuery('Brunch'), 'brunch');
   assert.equal(liveDiscoverySearchQuery('Burgers'), 'burger restaurants');
@@ -122,6 +123,9 @@ test('category tags use both Google types and live query context without over-ta
   assert.ok(classify('pub', ['pub'], [], 'The Old Crown').includes('Pubs'));
   assert.ok(classify('bar', ['bar'], ['traditional Irish pubs']).includes('Pubs'));
   assert.ok(classify('sports_complex', ['sports_complex']).includes('Sports'));
+  assert.ok(classify('pub', ['pub'], ['sports bars sports pubs pubs showing live sports football rugby cricket darts and bowling'], 'The Red Lion').includes('Sports'));
+  assert.ok(classify('pub', ['pub'], [], 'The Old Crown').includes('Pubs'));
+  assert.equal(classify('pub', ['pub'], [], 'The Old Crown').includes('Sports'), false);
   assert.ok(classify('concert_hall', ['concert_hall']).includes('Places of Interest'));
   assert.ok(classify('park', ['park']).includes('Places of Interest'));
   assert.equal(classify('restaurant', ['restaurant'], ['American diner']).includes('American'), false);
