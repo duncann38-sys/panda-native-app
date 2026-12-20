@@ -90,7 +90,7 @@ test('active discovery category loads target three hundred unique places', () =>
   assert.doesNotMatch(screen, /warming categories/);
 
   const appConfig = readFileSync(new URL('../app.json', import.meta.url), 'utf8');
-  assert.match(appConfig, /"versionCode":\s*164/);
+  assert.match(appConfig, /"versionCode":\s*165/);
 });
 
 test('category tags use both Google types and live query context without over-tagging All', () => {
