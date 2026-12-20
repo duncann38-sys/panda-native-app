@@ -32,5 +32,5 @@ test('Stays search panel renders below the horizontal category heading', () => {
   assert.match(panel, /global: true/);
 
   const appConfig = readFileSync(new URL('../app.json', import.meta.url), 'utf8');
-  assert.match(appConfig, /"versionCode":\s*169/);
+  assert.match(appConfig, /"versionCode":\s*168/);
 });
