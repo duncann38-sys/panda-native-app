@@ -11,6 +11,8 @@ import {
   LIVE_DISCOVERY_SEARCH_QUERIES,
   LIVE_DISCOVERY_EXPANSION_RINGS_KM,
   LIVE_DISCOVERY_RING_CENTER_COUNT,
+  LIVE_DISCOVERY_INITIAL_BATCH_TARGET,
+  LIVE_DISCOVERY_CATEGORY_LIMIT,
   LIVE_DISCOVERY_BATCH_SIZE,
   LIVE_DISCOVERY_MAX_PAGES_PER_BATCH,
   shouldContinueLiveDiscoveryBatch,
@@ -70,13 +72,15 @@ test('live search follows WAP pages with six wider ring-centre searches', () => 
   assert.equal(hasMoreLiveSearch(undefined), false);
 });
 
-test('active discovery category loads target three hundred unique places', () => {
-  assert.equal(LIVE_DISCOVERY_BATCH_SIZE, 300);
+test('active discovery category progressively loads up to one hundred unique places', () => {
+  assert.equal(LIVE_DISCOVERY_INITIAL_BATCH_TARGET, 100);
+  assert.equal(LIVE_DISCOVERY_CATEGORY_LIMIT, 100);
+  assert.equal(LIVE_DISCOVERY_BATCH_SIZE, 100);
   assert.equal(LIVE_DISCOVERY_MAX_PAGES_PER_BATCH, 32);
   assert.equal(shouldContinueLiveDiscoveryBatch(5, 1, { ringIndex: 0 }), true);
   assert.equal(shouldContinueLiveDiscoveryBatch(99, 19, { ringIndex: 2 }), true);
-  assert.equal(shouldContinueLiveDiscoveryBatch(299, 1, { ringIndex: 0 }), true);
-  assert.equal(shouldContinueLiveDiscoveryBatch(300, 1, { ringIndex: 0 }), false);
+  assert.equal(shouldContinueLiveDiscoveryBatch(99, 1, { ringIndex: 0 }), true);
+  assert.equal(shouldContinueLiveDiscoveryBatch(100, 1, { ringIndex: 0 }), false);
   assert.equal(shouldContinueLiveDiscoveryBatch(5, 32, { ringIndex: 0 }), false);
   assert.equal(shouldContinueLiveDiscoveryBatch(5, 1, undefined), false);
 
@@ -97,7 +101,7 @@ test('active discovery category loads target three hundred unique places', () =>
   assert.doesNotMatch(screen, /warming categories/);
 
   const appConfig = readFileSync(new URL('../app.json', import.meta.url), 'utf8');
-  assert.match(appConfig, /"versionCode":\s*168/);
+  assert.match(appConfig, /"versionCode":\s*169/);
 });
 
 test('Stays results classify lodging separately and Duchess Belle remains a pub', () => {
