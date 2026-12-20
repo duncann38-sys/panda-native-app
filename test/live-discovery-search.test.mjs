@@ -97,7 +97,7 @@ test('active discovery category loads target three hundred unique places', () =>
   assert.doesNotMatch(screen, /warming categories/);
 
   const appConfig = readFileSync(new URL('../app.json', import.meta.url), 'utf8');
-  assert.match(appConfig, /"versionCode":\s*167/);
+  assert.match(appConfig, /"versionCode":\s*168/);
 });
 
 test('Stays results classify lodging separately and Duchess Belle remains a pub', () => {
