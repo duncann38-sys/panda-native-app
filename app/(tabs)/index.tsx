@@ -1882,46 +1882,46 @@ export default function DiscoverScreen() {
                   }}
                 />
               </View>
-            {category === 'Stays' ? (
-              <StaySearchPanel
-                locationLabel={liveArea}
-                loading={staySearchLoading}
-                message={staySearchMessage}
-                fallbackUrl={staySearchFallbackUrl}
-                onSearch={searchStayAvailability}
-                onOpenFallback={() => {
-                  if (!staySearchFallbackUrl) return;
-                  void WebBrowser.openBrowserAsync(staySearchFallbackUrl)
-                    .catch(() => Alert.alert('Could not open Expedia', 'Please try again in a moment.'));
-                }}
-              />
-            ) : null}
-            {category === 'Stays' ? (
-              <Pressable
-                testID="airbnb-stays-search"
-                accessibilityRole="button"
-                accessibilityLabel={`Browse Airbnb stays near ${liveArea}`}
-                onPress={() => {
-                  const airbnbArea = liveArea && !/^(nearby|your location)$/i.test(liveArea)
-                    ? liveArea
-                    : coordinates
-                      ? String(coordinates.latitude) + ', ' + String(coordinates.longitude)
-                      : 'London';
-                  void WebBrowser.openBrowserAsync(airbnbSearchUrl(airbnbArea))
-                    .catch(() => Alert.alert('Could not open Airbnb', 'Please try again in a moment.'));
-                }}
-                style={({ pressed }) => [styles.airbnbPromo, pressed && styles.pressed]}
-              >
-                <View style={styles.airbnbIcon}><Ionicons name="bed-outline" size={20} color="#FFFFFF" /></View>
-                <View style={styles.airbnbCopy}>
-                  <Text style={styles.airbnbEyebrow}>STAYS ON AIRBNB</Text>
-                  <Text style={styles.airbnbTitle}>Homes and rooms nearby</Text>
-                  <Text style={styles.airbnbBody}>Search Airbnb around {liveArea}</Text>
-                </View>
-                <Ionicons name="open-outline" size={17} color="#FFFFFF" />
-              </Pressable>
-            ) : null}
             </View>
+            {category === 'Stays' ? (
+              <View style={styles.staysSearchContent}>
+                <StaySearchPanel
+                  locationLabel={liveArea}
+                  loading={staySearchLoading}
+                  message={staySearchMessage}
+                  fallbackUrl={staySearchFallbackUrl}
+                  onSearch={searchStayAvailability}
+                  onOpenFallback={() => {
+                    if (!staySearchFallbackUrl) return;
+                    void WebBrowser.openBrowserAsync(staySearchFallbackUrl)
+                      .catch(() => Alert.alert('Could not open Expedia', 'Please try again in a moment.'));
+                  }}
+                />
+                <Pressable
+                  testID="airbnb-stays-search"
+                  accessibilityRole="button"
+                  accessibilityLabel={`Browse Airbnb stays near ${liveArea}`}
+                  onPress={() => {
+                    const airbnbArea = liveArea && !/^(nearby|your location)$/i.test(liveArea)
+                      ? liveArea
+                      : coordinates
+                        ? String(coordinates.latitude) + ', ' + String(coordinates.longitude)
+                        : 'London';
+                    void WebBrowser.openBrowserAsync(airbnbSearchUrl(airbnbArea))
+                      .catch(() => Alert.alert('Could not open Airbnb', 'Please try again in a moment.'));
+                  }}
+                  style={({ pressed }) => [styles.airbnbPromo, pressed && styles.pressed]}
+                >
+                  <View style={styles.airbnbIcon}><Ionicons name="bed-outline" size={20} color="#FFFFFF" /></View>
+                  <View style={styles.airbnbCopy}>
+                    <Text style={styles.airbnbEyebrow}>STAYS ON AIRBNB</Text>
+                    <Text style={styles.airbnbTitle}>Homes and rooms nearby</Text>
+                    <Text style={styles.airbnbBody}>Search Airbnb around {liveArea}</Text>
+                  </View>
+                  <Ionicons name="open-outline" size={17} color="#FFFFFF" />
+                </Pressable>
+              </View>
+            ) : null}
           </View>
         }
         renderItem={({ item }) => (
@@ -2262,6 +2262,11 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: 11,
     marginTop: 5,
+  },
+  staysSearchContent: {
+    alignSelf: 'stretch',
+    minWidth: 0,
+    width: '100%',
   },
   sectionTitleRow: {
     alignItems: 'center',
