@@ -285,7 +285,8 @@ export function classifyGooglePlace(input: GooglePlaceCategoryInput): {
   const isPub = hasAny(placeTypes, PUB_TYPES)
     || /\b(?:pub|gastropub|beer garden|taproom|brewery|alehouse|inn|tavern)\b/.test(input.type.toLowerCase())
     || ((hasFoodServiceType || placeTypes.has('lodging') || placeTypes.has('bed_and_breakfast') || placeTypes.has('hotel')) && pubSignal.test(normalized))
-    || (isBarOrRestaurantResult && pubSignal.test(sourceText));
+    || (isBarOrRestaurantResult && pubSignal.test(sourceText))
+    || (placeTypes.has('bed_and_breakfast') && pubSignal.test(sourceText));
   const isBar = placeTypes.has('bar') || placeTypes.has('wine_bar') || placeTypes.has('bar_and_grill')
     || /\b(?:bar|cocktail)\b/.test(input.type.toLowerCase())
     || (isBarOrRestaurantResult && /\b(?:cocktail|wine bars?)\b/.test(sourceText));

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Image } from 'expo-image';
 import {
+  ActivityIndicator,
   BackHandler,
   NativeScrollEvent,
   NativeSyntheticEvent,
@@ -17,6 +18,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { PandaIcon } from './PandaIcon';
 import { useColors } from '@/hooks/useColors';
+import { PHOTO_LOAD_TIMEOUT_MS, photoLoadTimeoutAction } from '@/utils/photo-load-recovery';
 import { useVenueCardDesign } from '@/hooks/useVenueCardDesign';
 import type { VenuePhotoItem } from './VenuePhoto';
 
@@ -71,22 +73,70 @@ function GalleryPhotoPage({
   onLoad: () => void;
   onFailure: () => void;
 }) {
+  const colors = useColors();
   const [usingFallback, setUsingFallback] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [retryKey, setRetryKey] = useState(0);
   const retryCount = useRef(0);
   const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const loadTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const onFailureRef = useRef(onFailure);
   const uri = usingFallback && photo.fallbackUri ? photo.fallbackUri : photo.uri;
   const previewUri = photo.previewUri || photoUriAtSize(photo.uri, 400);
 
+  useEffect(() => {
+    onFailureRef.current = onFailure;
+  }, [onFailure]);
+
+  useEffect(() => {
+    retryCount.current = 0;
+    if (retryTimer.current) clearTimeout(retryTimer.current);
+    retryTimer.current = null;
+    setUsingFallback(false);
+    setFailed(false);
+    setLoading(true);
+    setRetryKey(0);
+  }, [photo.uri, photo.fallbackUri]);
+
+  useEffect(() => {
+    setLoading(true);
+    if (loadTimeout.current) clearTimeout(loadTimeout.current);
+    loadTimeout.current = setTimeout(() => {
+      loadTimeout.current = null;
+      const canUseFallback = Boolean(photo.fallbackUri && photo.fallbackUri !== photo.uri);
+      if (photoLoadTimeoutAction(canUseFallback, usingFallback) === 'fallback' && photo.fallbackUri) {
+        setUsingFallback(true);
+        return;
+      }
+      setLoading(false);
+      setFailed(true);
+      onFailureRef.current();
+    }, PHOTO_LOAD_TIMEOUT_MS);
+    return () => {
+      if (loadTimeout.current) clearTimeout(loadTimeout.current);
+      loadTimeout.current = null;
+    };
+  }, [uri, retryKey, usingFallback, photo.uri, photo.fallbackUri]);
+
   useEffect(() => () => {
     if (retryTimer.current) clearTimeout(retryTimer.current);
+    if (loadTimeout.current) clearTimeout(loadTimeout.current);
   }, []);
 
+  const clearLoadTimeout = () => {
+    if (loadTimeout.current) clearTimeout(loadTimeout.current);
+    loadTimeout.current = null;
+  };
+
   const retry = () => {
+    clearLoadTimeout();
+    if (retryTimer.current) clearTimeout(retryTimer.current);
+    retryTimer.current = null;
     retryCount.current = 0;
     setUsingFallback(false);
     setFailed(false);
+    setLoading(true);
     setRetryKey(value => value + 1);
   };
 
@@ -104,34 +154,54 @@ function GalleryPhotoPage({
         />
       ) : null}
       <Image
-        key={`${uri}-${retryKey}`}
-        testID={`gallery-photo-${photoIndex}`}
+        key={uri + '-' + retryKey}
+        testID={'gallery-photo-' + photoIndex}
         source={{ uri }}
         cachePolicy="memory"
         priority="high"
         contentFit={contentFit}
         transition={transition}
-        recyclingKey={`${venueName}-${photoIndex}`}
-        accessibilityLabel={`${venueName} photo ${photoIndex + 1} of ${photoCount}`}
-        onLoad={onLoad}
+        recyclingKey={venueName + '-' + photoIndex}
+        accessibilityLabel={venueName + ' photo ' + (photoIndex + 1) + ' of ' + photoCount}
+        onLoadStart={() => setLoading(true)}
+        onLoad={() => {
+          clearLoadTimeout();
+          setLoading(false);
+          onLoad();
+        }}
         onError={event => {
           if (photo.fallbackUri && photo.fallbackUri !== photo.uri && !usingFallback) {
+            clearLoadTimeout();
             setUsingFallback(true);
+            setLoading(true);
             return;
           }
           if (isTransientPhotoError(event) && retryCount.current < 1) {
             retryCount.current += 1;
+            setLoading(true);
             retryTimer.current = setTimeout(() => {
               retryTimer.current = null;
               setRetryKey(value => value + 1);
             }, 300);
             return;
           }
+          clearLoadTimeout();
+          setLoading(false);
           setFailed(true);
           onFailure();
         }}
         style={StyleSheet.absoluteFillObject}
       />
+      {active && loading && !failed ? (
+        <View
+          pointerEvents="none"
+          testID={'gallery-photo-loading-' + photoIndex}
+          style={[StyleSheet.absoluteFillObject, styles.loadingOverlay]}
+        >
+          <ActivityIndicator size="large" color={colors.green700} accessibilityLabel="Loading venue photo" />
+          <Text style={[styles.loadingText, { color: colors.foreground }]}>Loading photo…</Text>
+        </View>
+      ) : null}
       {active && failed ? (
         <View style={styles.failureOverlay}>
           <View style={[styles.failureCard, { backgroundColor: 'transparent', borderColor: '#b99551' }]}>
@@ -152,7 +222,6 @@ function GalleryPhotoPage({
     </View>
   );
 }
-
 export function VenueGallery({
   photos,
   venueName,
@@ -478,6 +547,15 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     position: 'relative',
     width: '100%',
+  },
+  loadingOverlay: {
+    alignItems: 'center',
+    gap: 9,
+    justifyContent: 'center',
+  },
+  loadingText: {
+    fontFamily: 'Inter_600SemiBold',
+    fontSize: 12,
   },
   heroOverlay: {
     ...StyleSheet.absoluteFillObject,

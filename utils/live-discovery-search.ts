@@ -10,7 +10,7 @@ export const LIVE_DISCOVERY_SEARCH_QUERIES: Record<DiscoveryCategory | 'All', st
   British: 'modern british restaurants',
   Japanese: 'japanese sushi',
   Mexican: 'mexican restaurants',
-  Pubs: 'pubs inns pubs with rooms public houses traditional pubs gastropubs beer gardens taprooms breweries',
+  Pubs: 'pubs inns pubs with rooms pub accommodation bed and breakfast B&Bs public houses traditional pubs gastropubs beer gardens taprooms breweries',
   Meat: 'steakhouses barbecue restaurants',
   Bar: 'bars cocktail bars',
   Thai: 'thai restaurants',

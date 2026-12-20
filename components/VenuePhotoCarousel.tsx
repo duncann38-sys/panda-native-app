@@ -1,6 +1,7 @@
 import { Image } from 'expo-image';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   NativeScrollEvent,
   NativeSyntheticEvent,
   Pressable,
@@ -10,6 +11,7 @@ import {
   View,
 } from 'react-native';
 import { useColors } from '@/hooks/useColors';
+import { PHOTO_LOAD_TIMEOUT_MS, photoLoadTimeoutAction } from '@/utils/photo-load-recovery';
 import type { VenuePhotoItem } from './VenuePhoto';
 
 function isTransientPhotoError(event: unknown): boolean {
@@ -20,6 +22,8 @@ function isTransientPhotoError(event: unknown): boolean {
   if (typeof message !== 'string' || !message.trim()) return true;
   return /\b429\b|\b5\d{2}\b|network|timeout|timed out|connection|reset|temporar/i.test(message);
 }
+
+const PHOTO_LOAD_TIMEOUT_MS_LOCAL = PHOTO_LOAD_TIMEOUT_MS;
 
 function PhotoSlide({
   photo,
@@ -44,59 +48,122 @@ function PhotoSlide({
   onLoad: () => void;
   onFailure: () => void;
 }) {
+  const colors = useColors();
   const [usingFallback, setUsingFallback] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [retryKey, setRetryKey] = useState(0);
   const retryCount = useRef(0);
   const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const loadTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const onFailureRef = useRef(onFailure);
   const uri = usingFallback && photo.fallbackUri ? photo.fallbackUri : photo.uri;
+
+  useEffect(() => {
+    onFailureRef.current = onFailure;
+  }, [onFailure]);
+
+  useEffect(() => {
+    retryCount.current = 0;
+    if (retryTimer.current) clearTimeout(retryTimer.current);
+    retryTimer.current = null;
+    setUsingFallback(false);
+    setFailed(false);
+    setLoading(true);
+    setRetryKey(0);
+  }, [photo.uri, photo.fallbackUri]);
+
+  useEffect(() => {
+    setLoading(true);
+    if (loadTimeout.current) clearTimeout(loadTimeout.current);
+    loadTimeout.current = setTimeout(() => {
+      loadTimeout.current = null;
+      const canUseFallback = Boolean(photo.fallbackUri && photo.fallbackUri !== photo.uri);
+      if (photoLoadTimeoutAction(canUseFallback, usingFallback) === 'fallback' && photo.fallbackUri) {
+        setUsingFallback(true);
+        return;
+      }
+      setLoading(false);
+      setFailed(true);
+      onFailureRef.current();
+    }, PHOTO_LOAD_TIMEOUT_MS_LOCAL);
+    return () => {
+      if (loadTimeout.current) clearTimeout(loadTimeout.current);
+      loadTimeout.current = null;
+    };
+  }, [uri, retryKey, usingFallback, photo.uri, photo.fallbackUri]);
 
   useEffect(() => () => {
     if (retryTimer.current) clearTimeout(retryTimer.current);
+    if (loadTimeout.current) clearTimeout(loadTimeout.current);
   }, []);
 
+  const clearLoadTimeout = () => {
+    if (loadTimeout.current) clearTimeout(loadTimeout.current);
+    loadTimeout.current = null;
+  };
+
   const retry = () => {
+    clearLoadTimeout();
+    if (retryTimer.current) clearTimeout(retryTimer.current);
+    retryTimer.current = null;
     retryCount.current = 0;
     setUsingFallback(false);
     setFailed(false);
+    setLoading(true);
     setRetryKey(value => value + 1);
   };
 
   return (
     <View style={[styles.page, { backgroundColor: 'transparent' }]}>
       <Image
-        key={`${uri}-${retryKey}`}
-        testID={`venue-photo-image-${venueId}-${index}`}
+        key={uri + '-' + retryKey}
+        testID={'venue-photo-image-' + venueId + '-' + index}
         source={{ uri }}
         cachePolicy={cachePolicy}
         priority="high"
         contentFit="cover"
         transition={transition}
-        recyclingKey={`${venueName}-${index}`}
-        accessibilityLabel={`${venueName} photo ${index + 1} of ${photoCount}`}
-        onLoad={onLoad}
+        recyclingKey={venueName + '-' + index}
+        accessibilityLabel={venueName + ' photo ' + (index + 1) + ' of ' + photoCount}
+        onLoadStart={() => setLoading(true)}
+        onLoad={() => {
+          clearLoadTimeout();
+          setLoading(false);
+          onLoad();
+        }}
         onError={event => {
           if (photo.fallbackUri && photo.fallbackUri !== photo.uri && !usingFallback) {
+            clearLoadTimeout();
             setUsingFallback(true);
+            setLoading(true);
             return;
           }
           if (isTransientPhotoError(event) && retryCount.current < 1) {
             retryCount.current += 1;
+            setLoading(true);
             retryTimer.current = setTimeout(() => {
               retryTimer.current = null;
               setRetryKey(value => value + 1);
             }, 300);
             return;
           }
+          clearLoadTimeout();
+          setLoading(false);
           setFailed(true);
           onFailure();
         }}
         style={StyleSheet.absoluteFillObject}
       />
+      {active && loading && !failed ? (
+        <View pointerEvents="none" testID={'venue-photo-loading-' + venueId + '-' + index} style={[StyleSheet.absoluteFillObject, styles.loadingOverlay]}>
+          <ActivityIndicator size="small" color={colors.green700} accessibilityLabel="Loading venue photo" />
+        </View>
+      ) : null}
       {active && failed ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`Retry ${venueName} photo`}
+          accessibilityLabel={'Retry ' + venueName + ' photo'}
           onPress={retry}
           style={[StyleSheet.absoluteFillObject, styles.failure, { backgroundColor: 'transparent' }]}
         >
@@ -106,7 +173,6 @@ function PhotoSlide({
     </View>
   );
 }
-
 export function VenuePhotoCarousel({
   venueId,
   venueName,
@@ -324,6 +390,10 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     position: 'relative',
     width: '100%',
+  },
+  loadingOverlay: {
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   failure: {
     alignItems: 'center',

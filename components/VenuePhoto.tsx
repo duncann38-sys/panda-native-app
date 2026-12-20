@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { PANDA_PRODUCTION_API } from '@/constants/services';
 import { getVenue } from '@/data/venues';
 import type { Venue } from '@/data/venues';
@@ -126,7 +126,11 @@ export function VenuePhoto({
   const photoBackground = 'transparent';
 
   if (photo && !shouldLoadPhoto) {
-    return <View style={[styles.photoShell, { height, backgroundColor: photoBackground }]} />;
+    return (
+      <View style={[styles.photoShell, styles.loadingPlaceholder, { height, backgroundColor: photoBackground }]} testID={'venue-photo-waiting-' + venueId}>
+        <ActivityIndicator size="small" color={colors.green700} accessibilityLabel="Loading venue photo" />
+      </View>
+    );
   }
 
   if (photo) {
@@ -168,6 +172,10 @@ const styles = StyleSheet.create({
   photoShell: {
     overflow: 'hidden',
     width: '100%',
+  },
+  loadingPlaceholder: {
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   fallback: {
     alignItems: 'center',

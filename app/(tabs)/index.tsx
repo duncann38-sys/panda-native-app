@@ -94,7 +94,7 @@ const categories: Array<{
   { label: 'British', emoji: '🫖', terms: ['british', 'english'] },
   { label: 'Japanese', emoji: '🍣', terms: ['japanese', 'sushi'] },
   { label: 'Mexican', emoji: '🌮', terms: ['mexican'] },
-  { label: 'Pubs', emoji: '🍺', terms: ['pub', 'gastropub', 'inn', 'tavern'] },
+  { label: 'Pubs', emoji: '🍺', terms: ['pub', 'gastropub', 'inn', 'tavern', 'pub with rooms', 'pub accommodation', 'bed and breakfast', 'b&b'] },
   { label: 'Meat', emoji: '🥩', terms: ['meat', 'steak', 'steakhouse', 'grill', 'bbq', 'barbecue', 'roast', 'churrasco'] },
   { label: 'Bar', emoji: '🍹', terms: ['bar', 'cocktail', 'pub', 'wine', 'drinks', 'nightlife'] },
   { label: 'Thai', emoji: '🍜', terms: ['thai'] },
@@ -672,6 +672,7 @@ export default function DiscoverScreen() {
   const [categoryLoading, setCategoryLoading] = useState<DiscoveryCategory | null>(null);
   const [feedPageFailure, setFeedPageFailure] = useState<LiveDiscoveryFailureCode | null>(null);
   const [feedPageLoading, setFeedPageLoading] = useState<TopCategory | null>(null);
+  const [initialBatchLoading, setInitialBatchLoading] = useState(false);
   const loadedCategories = useRef(new Set<TopCategory>());
   const feedCursors = useRef(new Map<TopCategory, LiveSearchCursor>());
   const feedExhausted = useRef(new Set<TopCategory>());
@@ -779,6 +780,7 @@ export default function DiscoverScreen() {
     const generation = discoveryGeneration.current + 1;
     discoveryGeneration.current = generation;
     setLiveDiscoveryState('loading');
+    setInitialBatchLoading(true);
     setLiveDiscoveryFailure(null);
     loadedCategories.current.clear();
     automaticPages.current.clear();
@@ -971,6 +973,7 @@ export default function DiscoverScreen() {
       }
     } finally {
       initialDiscovery.current.finish(requestController);
+      setInitialBatchLoading(false);
       liveLoadInFlight.current = false;
       if (requestController.signal.aborted && located && discoveryGeneration.current === generation) {
         setLiveDiscoveryState('ready');
@@ -1512,21 +1515,36 @@ export default function DiscoverScreen() {
 
   const isLiveCategoryLoading = category !== 'All'
     && (categoryLoading === category || feedPageLoading === category);
+  const isDiscoveryRequestActive = initialBatchLoading
+    || isLiveCategoryLoading
+    || feedPageLoading === category;
   const isSavedNearbyFallback = category === 'All'
     && cachedNearbyAt !== null
     && !loadedCategories.current.has('All');
+  const hasLiveResultsForSelectedCategory = category === 'All'
+    ? liveVenues.length > 0
+    : liveVenues.some((venue) => venue.discoveryCategories?.includes(category));
+  const showEmptyLiveRetry = liveDiscoveryState === 'ready'
+    && loadedCategories.current.has(category)
+    && !isDiscoveryRequestActive
+    && filteredVenues.length === 0
+    && !hasLiveResultsForSelectedCategory;
   const liveStatusText = liveDiscoveryState === 'loading'
     ? filteredVenues.length
       ? `Showing ${isSavedNearbyFallback ? 'saved' : 'recent'} places near ${liveArea} · updating…`
       : category === 'All' ? 'Connecting to live places near you…' : `Searching live ${category} places…`
     : liveDiscoveryState === 'ready'
-      ? isLiveCategoryLoading
-        ? `Searching live ${category} places…`
-        : category !== 'All' && feedPageFailure
-          ? `Live ${category} update failed · ${feedPageFailure}`
-          : isSavedNearbyFallback
-            ? `Saved nearby places · ${filteredVenues.length} places · hours may have changed`
-            : `Live ${category === 'All' ? `near ${liveArea}` : category} · ${filteredVenues.length} places`
+      ? showEmptyLiveRetry
+        ? `No live ${category === 'All' ? 'places' : category} found near ${liveArea}`
+        : category === 'All' && initialBatchLoading
+          ? `Live near ${liveArea} · ${filteredVenues.length} places · finding more nearby…`
+          : isLiveCategoryLoading
+            ? `Searching live ${category} places…`
+            : category !== 'All' && feedPageFailure
+              ? `Live ${category} update failed · ${feedPageFailure}`
+              : isSavedNearbyFallback
+                ? `Saved nearby places · ${filteredVenues.length} places · hours may have changed`
+                : `Live ${category === 'All' ? `near ${liveArea}` : category} · ${filteredVenues.length} places`
       : liveVenues.length
         ? `Showing last results · live update failed (${liveDiscoveryFailure ?? 'UNKNOWN'})`
         : liveDiscoveryState === 'permission-denied'
@@ -1707,19 +1725,32 @@ export default function DiscoverScreen() {
         ListHeaderComponent={
           <View style={styles.suggestionsHeader}>
             <View style={styles.liveStatusRow}>
-              <View
-                style={[
-                  styles.liveStatusDot,
-                  {
-                    backgroundColor:
-                      liveDiscoveryState === 'ready' ? colors.green600 : colors.goldDeep,
-                  },
-                ]}
-              />
+              {liveDiscoveryState === 'loading' || isDiscoveryRequestActive ? (
+                <ActivityIndicator size="small" color={colors.goldDeep} accessibilityLabel="Loading nearby places" />
+              ) : (
+                <View
+                  style={[
+                    styles.liveStatusDot,
+                    { backgroundColor: colors.green600 },
+                  ]}
+                />
+              )}
               <Text style={[styles.liveStatusText, { color: colors.mutedForeground }]}>
                 {discoveryStatusText}
               </Text>
-              {liveDiscoveryState === 'permission-denied' || liveDiscoveryState === 'error' ? (
+              {showEmptyLiveRetry ? (
+                <Pressable
+                  accessibilityLabel={'Retry ' + (category === 'All' ? 'nearby places' : category)}
+                  accessibilityRole="button"
+                  onPress={() => {
+                    if (category === 'All') void loadLiveVenues(true);
+                    else void loadExpandedCategory(category);
+                  }}
+                  style={({ pressed }) => pressed && styles.pressed}
+                >
+                  <Text style={[styles.liveRetryText, { color: colors.green700 }]}>Retry</Text>
+                </Pressable>
+              ) : liveDiscoveryState === 'permission-denied' || liveDiscoveryState === 'error' ? (
                 <Pressable
                   accessibilityLabel="Retry live nearby places"
                   accessibilityRole="button"
@@ -1884,8 +1915,12 @@ export default function DiscoverScreen() {
           </View>
         }
         ListFooterComponent={
-          feedPageLoading === category ? (
-            <View style={styles.feedFooter} accessibilityLiveRegion="polite" testID="discovery-next-page-loading">
+          isDiscoveryRequestActive ? (
+            <View
+              style={styles.feedFooter}
+              accessibilityLiveRegion="polite"
+              testID={category === 'All' && initialBatchLoading ? 'discovery-initial-batch-loading' : 'discovery-next-page-loading'}
+            >
               <ActivityIndicator color={colors.green700} />
               <Text style={[styles.liveStatusText, { color: colors.mutedForeground }]}>
                 {filteredVenues.length} places shown · finding more nearby…

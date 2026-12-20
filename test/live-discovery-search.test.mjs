@@ -20,7 +20,7 @@ import { classifyGooglePlace } from '../data/venue-categories.ts';
 test('category searches use their WAP-style names and specific discovery queries', () => {
   assert.equal(
     liveDiscoverySearchQuery('Pubs'),
-    'pubs inns pubs with rooms public houses traditional pubs gastropubs beer gardens taprooms breweries',
+    'pubs inns pubs with rooms pub accommodation bed and breakfast B&Bs public houses traditional pubs gastropubs beer gardens taprooms breweries',
   );
   assert.equal(liveDiscoverySearchQuery('Brunch'), 'brunch');
   assert.equal(liveDiscoverySearchQuery('Burgers'), 'burger restaurants');
@@ -77,6 +77,8 @@ test('active discovery category loads target three hundred unique places', () =>
 
   const screen = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
   assert.match(screen, /while \(shouldContinueLiveDiscoveryBatch\([\s\S]{0,120}LIVE_DISCOVERY_INITIAL_BATCH_TARGET/);
+  assert.match(screen, /setInitialBatchLoading\(true\)/);
+  assert.match(screen, /discovery-initial-batch-loading/);
   assert.match(screen, /while \(pagesLoaded < 1 && shouldContinueLiveDiscoveryBatch\([\s\S]{0,120}LIVE_DISCOVERY_CATEGORY_LIMIT/);
   assert.match(screen, /fetchLiveSearchBatch/);
   assert.match(screen, /RING_CONCURRENCY = 2/);
@@ -88,7 +90,7 @@ test('active discovery category loads target three hundred unique places', () =>
   assert.doesNotMatch(screen, /warming categories/);
 
   const appConfig = readFileSync(new URL('../app.json', import.meta.url), 'utf8');
-  assert.match(appConfig, /"versionCode":\s*162/);
+  assert.match(appConfig, /"versionCode":\s*164/);
 });
 
 test('category tags use both Google types and live query context without over-tagging All', () => {
@@ -136,9 +138,19 @@ test('retail contains commercial fashion and shoe stores while Shops contains su
   assert.ok(classify('store', ['store'], 'Off Licence').includes('Shops'));
   assert.ok(classify('grocery_store', ['grocery_store'], 'Corner Shop').includes('Shops'));
   assert.equal(classify('restaurant', ['restaurant'], 'Market Kitchen').includes('Shops'), false);
-  // Pubs with B&B / rooms (inns) stay under Pubs
+  // Inns and B&Bs returned by the Pubs query stay discoverable there.
   assert.ok(classify('inn', ['inn', 'lodging'], 'The Windmill on the Common').includes('Pubs'));
   assert.ok(classify('bed_and_breakfast', ['bed_and_breakfast', 'pub'], 'The Crown Pub & Rooms').includes('Pubs'));
+  const pubsSearch = liveDiscoverySearchQuery('Pubs');
+  assert.ok(pubsSearch.includes('bed and breakfast'));
+  assert.ok(classifyGooglePlace({
+    name: 'The Crown B&B', type: 'bed_and_breakfast', primaryType: 'bed_and_breakfast',
+    types: ['bed_and_breakfast', 'lodging'], sourceQueries: [pubsSearch],
+  }).categories.includes('Pubs'));
+  assert.equal(classifyGooglePlace({
+    name: 'The Cottage B&B', type: 'bed_and_breakfast', primaryType: 'bed_and_breakfast',
+    types: ['bed_and_breakfast', 'lodging'], sourceQueries: [liveDiscoverySearchQuery('All')],
+  }).categories.includes('Pubs'), false);
   // Sightseeing / amusement_center must not leak into Sports
   assert.equal(classify('amusement_center', ['amusement_center'], 'London Dungeon').includes('Sports'), false);
   assert.equal(classify('tourist_attraction', ['tourist_attraction'], 'Battersea Power Station').includes('Sports'), false);
