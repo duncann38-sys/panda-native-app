@@ -264,26 +264,6 @@ test('Panda Me rules protect profile data and allow only accepted-friend feature
       limit(50),
     )));
     assert.equal(bobGuestRows.size, 1);
-
-    // Legacy guest document IDs can differ from the uid field queried by Panda Me.
-    await env.withSecurityRulesDisabled(async (context) => {
-      const admin = context.firestore();
-      await setDoc(doc(admin, 'bookings', 'plan-legacy'), {
-        hostUid: 'alice', guestUids: ['alice', 'bob'],
-      });
-      await setDoc(doc(admin, 'bookings', 'plan-legacy', 'guests', 'legacy-bob-row'), {
-        uid: 'bob', name: 'Bob', handle: 'bob-1234', avatar: null, status: 'invited',
-      });
-    });
-    await assertSucceeds(getDoc(doc(bob, 'bookings', 'plan-legacy')));
-    await assertFails(getDoc(doc(mallory, 'bookings', 'plan-legacy')));
-    const legacyGuestRows = await assertSucceeds(getDocs(query(
-      collectionGroup(bob, 'guests'),
-      where('uid', '==', 'bob'),
-      where('status', '==', 'invited'),
-      limit(50),
-    )));
-    assert.equal(legacyGuestRows.docs.some(snapshot => snapshot.id === 'legacy-bob-row'), true);
     const aliceGuestRows = await assertSucceeds(getDocs(query(
       collectionGroup(alice, 'guests'),
       where('uid', '==', 'alice'),
@@ -425,6 +405,38 @@ test('Panda Me rules protect profile data and allow only accepted-friend feature
     await assertSucceeds(updateDoc(booking, { status: 'cancelled', updatedAt: serverTimestamp() }));
     await assertSucceeds(deleteDoc(doc(alice, 'users', 'alice', 'friends', 'bob')));
     await assertFails(deleteDoc(doc(alice, 'users', 'bob', 'friends', 'alice')));
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test('legacy guest IDs still grant only listed guests access to a shared plan', async () => {
+  const env = await initializeTestEnvironment({
+    projectId: 'demo-panda-me-legacy-guest',
+    firestore: { rules: fs.readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8') },
+  });
+  try {
+    await env.clearFirestore();
+    const bob = env.authenticatedContext('bob').firestore();
+    const mallory = env.authenticatedContext('mallory').firestore();
+    await env.withSecurityRulesDisabled(async (context) => {
+      const admin = context.firestore();
+      await setDoc(doc(admin, 'bookings', 'plan-legacy'), {
+        hostUid: 'alice', guestUids: ['alice', 'bob'],
+      });
+      await setDoc(doc(admin, 'bookings', 'plan-legacy', 'guests', 'legacy-bob-row'), {
+        uid: 'bob', name: 'Bob', handle: 'bob-1234', avatar: null, status: 'invited',
+      });
+    });
+    await assertSucceeds(getDoc(doc(bob, 'bookings', 'plan-legacy')));
+    const guestRows = await assertSucceeds(getDocs(query(
+      collectionGroup(bob, 'guests'),
+      where('uid', '==', 'bob'),
+      limit(50),
+    )));
+    assert.equal(guestRows.size, 1);
+    assert.equal(guestRows.docs[0].id, 'legacy-bob-row');
+    await assertFails(getDoc(doc(mallory, 'bookings', 'plan-legacy')));
   } finally {
     await env.cleanup();
   }
