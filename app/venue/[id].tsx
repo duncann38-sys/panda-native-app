@@ -23,6 +23,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PandaIcon, type PandaIconName } from '@/components/PandaIcon';
 import { VenueWeatherCard } from '@/components/VenueWeatherCard';
 import { VenueGallery } from '@/components/VenueGallery';
+import { VenueShareButton } from '@/components/VenueShareButton';
 import { VenuePhoto, venuePhotosFor, type VenuePhotoItem } from '@/components/VenuePhoto';
 import { PANDA_RUNTIME_API } from '@/constants/services';
 import { NonHospitalityActions } from '@/components/NonHospitalityActions';
@@ -37,6 +38,10 @@ import { recordVenueActivity } from '@/utils/record-venue-activity';
 import { shouldLoadGalleryPhoto } from '@/utils/gallery-photo-loading';
 import { fullCardOpenStatus, hydrateVenueDetails } from '@/utils/venue-detail-hydration';
 import { isGooglePlaceVenue } from '@/utils/google-place-eligibility';
+import { pandaRatingMarks } from '@/utils/panda-rating';
+
+const PANDA_RATING_ADULT = require('../../assets/images/panda-rating-adult.png');
+const PANDA_RATING_BABY = require('../../assets/images/panda-rating-baby.png');
 
 type GoogleVenueProfile = {
   id: string;
@@ -626,7 +631,7 @@ export default function VenueDetailScreen() {
               <MetaChip
                 refined
                 fontFamily={fonts.medium}
-                icon="star"
+                ratingMark
                 label={ratingCountLabel}
                 background={cardColors.goldSoft}
                 foreground={paidPremium ? cardColors.premiumInk : cardColors.goldInk}
@@ -707,7 +712,7 @@ export default function VenueDetailScreen() {
                   <Text style={[styles.pandaRatingTitle, { color: cardColors.ink, fontFamily: fonts.bold }]}>Panda Rating</Text>
                   <Text style={[styles.pandaRatingCaption, { color: cardColors.muted, fontFamily: fonts.medium }]}>Curated by Panda</Text>
                 </View>
-                <PandaRatingBadge colors={colors} rating={displayedRating} />
+                <PandaRatingBadge colors={colors} rating={displayedRating} reviewCount={displayedRatingCount} />
               </View>
             ) : null}
 
@@ -828,15 +833,27 @@ export default function VenueDetailScreen() {
 
       {/* Keep the venue close control above the inline hero, but hide it in gallery mode. */}
       {!galleryOpen ? (
-        <BoutiqueCloseButton
-          accessibilityLabel={plannerOpen ? 'Back to the same Panda Planner' : 'Close venue details'}
-          onPress={closeVenue}
-          colors={colors}
-          testID="venue-close"
-          showBack={plannerOpen}
-          round
-          containerStyle={[styles.floatingClose, { top: Math.max(16, insets.top + 8) }]}
-        />
+        <>
+          <VenueShareButton
+            venue={venue}
+            onShare={() => router.push({ pathname: '/panda-me', params: { shareVenueData: JSON.stringify(venue) } })}
+            backgroundColor={colors.ivory}
+            borderColor={colors.goldLine}
+            iconColor={colors.green900}
+            iconSize={18}
+            testID="venue-detail-share"
+            style={[styles.floatingDetailShare, { top: Math.max(16, insets.top + 8) }]}
+          />
+          <BoutiqueCloseButton
+            accessibilityLabel={plannerOpen ? 'Back to the same Panda Planner' : 'Close venue details'}
+            onPress={closeVenue}
+            colors={colors}
+            testID="venue-close"
+            showBack={plannerOpen}
+            round
+            containerStyle={[styles.floatingClose, { top: Math.max(16, insets.top + 8) }]}
+          />
+        </>
       ) : null}
     </View>
   );
@@ -990,7 +1007,7 @@ function PlannerVenuePreview({
           <View style={styles.plannerPreviewChips}>
             {venue.source !== 'openstreetmap' && Boolean(displayedRating.trim()) ? (
               <MetaChip
-                icon="star"
+                ratingMark
                 label={`${displayedRating} (${displayedRatingCount})`}
                 background={colors.goldSoft}
                 foreground={colors.honeyInk}
@@ -1088,27 +1105,45 @@ function PlannerVenuePreview({
 function PandaRatingBadge({
   colors,
   rating,
+  reviewCount,
 }: {
   colors: ReturnType<typeof useColors>;
   rating: string;
+  reviewCount: number;
 }) {
-  const filledStars = Math.max(0, Math.min(5, Math.round(Number.parseFloat(rating))));
+  const { adultCount, hasBaby } = pandaRatingMarks(rating);
+  const reviewLabel = reviewCount > 0
+    ? ', ' + reviewCount.toLocaleString() + (reviewCount === 1 ? ' review' : ' reviews')
+    : '';
 
   return (
     <View
-      accessibilityLabel={`Panda rating ${rating} out of 5`}
+      accessible
+      accessibilityRole="text"
+      accessibilityLabel={'Panda rating ' + rating + ' out of 5' + reviewLabel}
       style={[styles.pandaRatingBadge, { backgroundColor: colors.goldSoft, borderColor: colors.goldLine }]}
     >
       <Text style={[styles.pandaRatingLabel, { color: colors.honeyInk }]}>PANDA</Text>
-      <View style={styles.pandaRatingStars}>
-        {Array.from({ length: 5 }).map((_, index) => (
-          <Text
-            key={index}
-            style={[styles.pandaRatingStar, { color: index < filledStars ? colors.goldDeep : colors.goldLine }]}
-          >
-            {index < filledStars ? '★' : '☆'}
-          </Text>
+      <View style={styles.pandaRatingMarks} accessible={false}>
+        {Array.from({ length: adultCount }).map((_, index) => (
+          <Image
+            key={'adult-' + index}
+            source={PANDA_RATING_ADULT}
+            contentFit="contain"
+            transition={0}
+            accessible={false}
+            style={styles.pandaRatingMark}
+          />
         ))}
+        {hasBaby ? (
+          <Image
+            source={PANDA_RATING_BABY}
+            contentFit="contain"
+            transition={0}
+            accessible={false}
+            style={styles.pandaRatingBabyMark}
+          />
+        ) : null}
       </View>
       <Text style={[styles.pandaRatingValue, { color: colors.honeyInk }]}>{rating}</Text>
     </View>
@@ -1485,6 +1520,7 @@ function SwiperImage({
 function MetaChip({
   label,
   icon,
+  ratingMark = false,
   background,
   foreground,
   refined = false,
@@ -1492,6 +1528,7 @@ function MetaChip({
 }: {
   label: string;
   icon?: PandaIconName;
+  ratingMark?: boolean;
   background: string;
   foreground: string;
   refined?: boolean;
@@ -1499,7 +1536,9 @@ function MetaChip({
 }) {
   return (
     <View style={[styles.chip, refined && styles.editorialChip, { backgroundColor: background }]}>
-      {icon && <PandaIcon name={icon} size={13} color={foreground} />}
+      {ratingMark ? (
+        <Image source={PANDA_RATING_ADULT} contentFit="contain" transition={0} accessible={false} style={styles.metaPandaIcon} />
+      ) : icon ? <PandaIcon name={icon} size={13} color={foreground} /> : null}
       <Text style={[styles.chipText, refined && styles.editorialChipText, { color: foreground }, fontFamily ? { fontFamily } : undefined]}>{label}</Text>
     </View>
   );
@@ -1814,41 +1853,39 @@ const styles = StyleSheet.create({
   },
   pandaRatingCard: {
     alignItems: 'center',
-    borderRadius: 18,
+    borderRadius: 20,
     borderWidth: 1,
     flexDirection: 'row',
     gap: 10,
     justifyContent: 'space-between',
     marginBottom: 16,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
   },
   pandaRatingCopy: { flex: 1, minWidth: 0 },
-  pandaRatingTitle: { fontSize: 13, lineHeight: 18, fontWeight: '700' },
-  pandaRatingCaption: { fontSize: 10, lineHeight: 15 },
+  pandaRatingTitle: { fontSize: 14, lineHeight: 19, fontWeight: '700' },
+  pandaRatingCaption: { fontSize: 11, lineHeight: 16 },
   pandaRatingBadge: {
     alignItems: 'center',
     borderRadius: 999,
     borderWidth: 1,
     flexDirection: 'row',
-    gap: 4,
-    paddingHorizontal: 7,
+    gap: 3,
+    paddingHorizontal: 6,
     paddingVertical: 5,
   },
   pandaRatingLabel: {
     fontFamily: 'Inter_700Bold',
-    fontSize: 7,
-    letterSpacing: 0.65,
+    fontSize: 6.5,
+    letterSpacing: 0.55,
   },
-  pandaRatingStars: {
+  pandaRatingMarks: {
+    alignItems: 'center',
     flexDirection: 'row',
-    gap: 1,
+    gap: 0,
   },
-  pandaRatingStar: {
-    fontFamily: 'Inter_700Bold',
-    fontSize: 9,
-    lineHeight: 10,
-  },
+  pandaRatingMark: { width: 16, height: 16, marginLeft: -1 },
+  pandaRatingBabyMark: { width: 14, height: 14, marginLeft: -1 },
   pandaRatingValue: {
     fontFamily: 'Inter_700Bold',
     fontSize: 10,
@@ -1984,6 +2021,7 @@ const styles = StyleSheet.create({
   detailsContent: {
     paddingHorizontal: 21,
   },
+  floatingDetailShare: { position: 'absolute', right: 67, zIndex: 10 },
   floatingClose: {
     position: 'absolute',
     right: 16,
@@ -2125,14 +2163,14 @@ const styles = StyleSheet.create({
   heroCreditText: { fontSize: 8 },
   heroCaption: { fontSize: 16, lineHeight: 20 },
   editorialChip: {
-    minHeight: 30,
-    paddingHorizontal: 9,
-    paddingVertical: 6,
-    gap: 5,
+    minHeight: 32,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    gap: 6,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: 'rgba(23,59,48,0.09)',
   },
-  editorialChipText: { fontSize: 11, lineHeight: 16 },
+  editorialChipText: { fontSize: 11.5, lineHeight: 16 },
   editorialContext: { borderWidth: 1, paddingHorizontal: 14, paddingVertical: 14, shadowOpacity: 0, elevation: 0, marginBottom: 12 },
   editorialDescription: { fontSize: 14, lineHeight: 21, marginBottom: 13 },
   editorialAddressIcon: { width: 38, height: 38, borderRadius: 13 },
@@ -2159,6 +2197,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 7,
   },
+  metaPandaIcon: { height: 15, width: 15 },
   chipText: {
     fontFamily: 'Inter_600SemiBold',
     fontSize: 13,

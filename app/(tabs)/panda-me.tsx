@@ -13,6 +13,7 @@ import {
   Platform,
   Pressable,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   TextInput,
@@ -288,10 +289,11 @@ function planUpdateDeliveryCopy(status: string) {
 
 export default function PandaMeScreen() {
   const router = useRouter();
-  const { messageThreadId, notificationMessageId, focusPlanId } = useLocalSearchParams<{
+  const { messageThreadId, notificationMessageId, focusPlanId, shareVenueData } = useLocalSearchParams<{
     messageThreadId?: string | string[];
     notificationMessageId?: string | string[];
     focusPlanId?: string | string[];
+    shareVenueData?: string | string[];
   }>();
   const insets = useSafeAreaInsets();
   const { height: windowHeight, width: windowWidth } = useWindowDimensions();
@@ -342,6 +344,7 @@ export default function PandaMeScreen() {
   const [messageSelectionMode, setMessageSelectionMode] = useState(false);
   const [selectedMessageIds, setSelectedMessageIds] = useState<string[]>([]);
   const handledMessageNotification = useRef('');
+  const handledShareVenueParam = useRef('');
   const [messages, setMessages] = useState<PandaMessage[]>([]);
   const [messageStatus, setMessageStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [messageRetry, setMessageRetry] = useState(0);
@@ -363,7 +366,7 @@ export default function PandaMeScreen() {
   const [partySize, setPartySize] = useState('4');
   const [tableNotes, setTableNotes] = useState('');
   const [selectedGuests, setSelectedGuests] = useState<PandaFriend[]>([]);
-  const [venueToShare, setVenueToShare] = useState<(typeof savedVenues)[number] | null>(null);
+  const [venueToShare, setVenueToShare] = useState<Venue | null>(null);
   const [creatingTable, setCreatingTable] = useState(false);
   const [editingTable, setEditingTable] = useState<PandaTable | null>(null);
   const [liveSavedVenues, setLiveSavedVenues] = useState<Record<string, Venue>>({});
@@ -377,6 +380,24 @@ export default function PandaMeScreen() {
   const scrollViewportHeight = useRef(0);
   const circlePulseSectionY = useRef(0);
   const circlePulseSectionHeight = useRef(0);
+  useEffect(() => {
+    const raw = Array.isArray(shareVenueData) ? shareVenueData[0] : shareVenueData;
+    if (!raw) {
+      handledShareVenueParam.current = '';
+      return;
+    }
+    if (handledShareVenueParam.current === raw) return;
+    handledShareVenueParam.current = raw;
+    try {
+      const parsed = JSON.parse(raw) as Partial<Venue>;
+      if (typeof parsed.id !== 'string' || typeof parsed.name !== 'string') throw new Error('Missing venue identity');
+      setVenueToShare(parsed as Venue);
+      setFriendOpen(true);
+    } catch {
+      Alert.alert('Could not share this place', 'Return to Discovery and try again.');
+    }
+    router.setParams({ shareVenueData: '' });
+  }, [shareVenueData, router]);
   const requestedCirclePulsePhotos = useRef(new Set<string>());
   const messageSenderProfiles = useMemo(
     () => [
@@ -1003,6 +1024,23 @@ export default function PandaMeScreen() {
     setMessagesOpen(true);
   };
 
+  const shareVenueOutsidePanda = async () => {
+    if (!venueToShare) return;
+    const mapsUri = venueToShare.mapsUri || 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(venueToShare.name + ' ' + (venueToShare.fullAddress || venueToShare.neighborhood));
+    const message = [
+      venueToShare.name,
+      venueToShare.fullAddress || venueToShare.neighborhood,
+      venueToShare.rating ? 'Panda rating: ' + venueToShare.rating + '/5' : '',
+      mapsUri,
+    ].filter(Boolean).join('\n');
+    try {
+      await Share.share({ title: venueToShare.name, message });
+      setFriendOpen(false);
+      setVenueToShare(null);
+    } catch {
+      Alert.alert('Could not open sharing', 'Please try again in a moment.');
+    }
+  };
   const submitMessage = async () => {
     if (!account || !activeThread || !messageInput.trim()) return;
     setSendingMessage(true);
@@ -2235,6 +2273,17 @@ export default function PandaMeScreen() {
                     </Pressable>
                   </View>
                 ))}
+                {venueToShare ? (
+                  <Pressable
+                    testID="share-outside-panda"
+                    accessibilityRole="button"
+                    onPress={() => void shareVenueOutsidePanda()}
+                    style={[styles.messageFriendButton, { alignSelf: 'flex-start', marginHorizontal: 4, marginVertical: 12, paddingHorizontal: 12 }]}
+                  >
+                    <Ionicons name="share-outline" size={16} color={colors.green900} />
+                    <Text style={styles.messageFriendText}>Share outside Panda</Text>
+                  </Pressable>
+                ) : null}
               </ScrollView>
             </View>
           </KeyboardAvoidingView>
@@ -2330,6 +2379,7 @@ export default function PandaMeScreen() {
                     if (tableValidationError) setTableValidationError('');
                   }}
                   onToggleSaved={toggleSaved}
+                  onShareVenue={(venue) => { setVenueToShare(venue); setFriendOpen(true); }}
                 >
                   <Text style={[styles.inputLabel, { color: colors.goldDeep }]}>AREA</Text>
                   <View style={styles.areaInputRow}>

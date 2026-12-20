@@ -20,8 +20,11 @@ import { classifyGooglePlace } from '../data/venue-categories.ts';
 test('category searches use their WAP-style names and specific discovery queries', () => {
   assert.equal(
     liveDiscoverySearchQuery('Pubs'),
-    'pubs inns pubs with rooms public houses traditional pubs gastropubs beer gardens taprooms breweries',
+    'pubs inns pubs with rooms pub accommodation public houses traditional pubs gastropubs beer gardens taprooms breweries',
   );
+  assert.equal(liveDiscoverySearchQuery('Stays'), 'hotels bed and breakfast B&B guest houses inns hostels motels lodging');
+  assert.equal(liveDiscoverySearchQuery('Sports'), 'sports bars sports pubs pubs showing live sports football rugby cricket darts and bowling');
+  assert.ok(readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8').includes("label: 'Stays'"));
   assert.equal(liveDiscoverySearchQuery('Brunch'), 'brunch');
   assert.equal(liveDiscoverySearchQuery('Burgers'), 'burger restaurants');
   assert.equal(liveDiscoverySearchQuery('Retail'), 'fashion retail clothes shoes shopping');
@@ -32,12 +35,14 @@ test('category searches use their WAP-style names and specific discovery queries
     'petrol station shop gas station convenience store',
     'bakery',
   ]);
+  assert.ok(liveDiscoverySupplementalQueries('Pubs', { lat: 51.479, lng: -0.142 }).includes('Duchess Belle Battersea pub rooms'));
+  assert.equal(liveDiscoverySupplementalQueries('Pubs', { lat: 53.48, lng: -2.24 }).includes('Duchess Belle Battersea pub rooms'), false);
   assert.equal(
     liveDiscoverySearchQuery('Places of Interest'),
     'tourist attractions museums art galleries landmarks historical sites monuments parks',
   );
   assert.equal(liveDiscoverySearchQuery('Unknown category'), 'restaurants bars cafes');
-  assert.equal(Object.keys(LIVE_DISCOVERY_SEARCH_QUERIES).length, 29);
+  assert.equal(Object.keys(LIVE_DISCOVERY_SEARCH_QUERIES).length, 30);
   for (const removed of ['American', 'Turkish', 'Lebanese', 'Live Music']) {
     assert.equal(Object.hasOwn(LIVE_DISCOVERY_SEARCH_QUERIES, removed), false);
   }
@@ -77,10 +82,14 @@ test('active discovery category loads target three hundred unique places', () =>
 
   const screen = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
   assert.match(screen, /while \(shouldContinueLiveDiscoveryBatch\([\s\S]{0,120}LIVE_DISCOVERY_INITIAL_BATCH_TARGET/);
+  assert.match(screen, /setInitialBatchLoading\(true\)/);
+  assert.match(screen, /discovery-initial-batch-loading/);
   assert.match(screen, /while \(pagesLoaded < 1 && shouldContinueLiveDiscoveryBatch\([\s\S]{0,120}LIVE_DISCOVERY_CATEGORY_LIMIT/);
   assert.match(screen, /fetchLiveSearchBatch/);
   assert.match(screen, /RING_CONCURRENCY = 2/);
   assert.match(screen, /tagSearchResultForCategory\(venue, category\)/);
+  assert.match(screen, /category === 'Pubs' && !venue\.discoveryCategories\?\.includes\('Pubs'\)/);
+  assert.match(screen, /category === 'Stays' && !venue\.discoveryCategories\?\.includes\('Stays'\)/);
   assert.match(screen, /setLiveVenues\(mergeIndexedVenuePages\(baseVenues, firstPageVenues\)\)/);
   assert.match(screen, /NEARBY_CACHE_MAX_VENUES = 120/);
   assert.match(screen, /windowSize=\{5\}/);
@@ -88,7 +97,21 @@ test('active discovery category loads target three hundred unique places', () =>
   assert.doesNotMatch(screen, /warming categories/);
 
   const appConfig = readFileSync(new URL('../app.json', import.meta.url), 'utf8');
-  assert.match(appConfig, /"versionCode":\s*162/);
+  assert.match(appConfig, /"versionCode":\s*166/);
+});
+
+test('Stays results classify lodging separately and Duchess Belle remains a pub', () => {
+  assert.equal(liveDiscoverySearchQuery('Stays'), 'hotels bed and breakfast B&B guest houses inns hostels motels lodging');
+  const hotel = classifyGooglePlace({ name: 'River House', type: 'Hotel', primaryType: 'hotel', types: ['lodging', 'hotel'] });
+  assert.equal(hotel.primary, 'Stay');
+  assert.ok(hotel.categories.includes('Stays'));
+  const bnb = classifyGooglePlace({ name: 'The Cottage B&B', type: 'bed_and_breakfast', primaryType: 'bed_and_breakfast', types: ['bed_and_breakfast', 'lodging'] });
+  assert.equal(bnb.primary, 'Stay');
+  assert.ok(bnb.categories.includes('Stays'));
+  assert.equal(bnb.categories.includes('Pubs'), false);
+  const duchess = classifyGooglePlace({ id: 'ChIJ7cDCPgIFdkgRc1iy60eGlLU', name: 'Duchess Belle', type: 'Pub', primaryType: 'bar', types: ['bar'] });
+  assert.equal(duchess.primary, 'Pub');
+  assert.ok(duchess.categories.includes('Pubs'));
 });
 
 test('category tags use both Google types and live query context without over-tagging All', () => {
@@ -100,6 +123,9 @@ test('category tags use both Google types and live query context without over-ta
   assert.ok(classify('pub', ['pub'], [], 'The Old Crown').includes('Pubs'));
   assert.ok(classify('bar', ['bar'], ['traditional Irish pubs']).includes('Pubs'));
   assert.ok(classify('sports_complex', ['sports_complex']).includes('Sports'));
+  assert.ok(classify('pub', ['pub'], ['sports bars sports pubs pubs showing live sports football rugby cricket darts and bowling'], 'The Red Lion').includes('Sports'));
+  assert.ok(classify('pub', ['pub'], [], 'The Old Crown').includes('Pubs'));
+  assert.equal(classify('pub', ['pub'], [], 'The Old Crown').includes('Sports'), false);
   assert.ok(classify('concert_hall', ['concert_hall']).includes('Places of Interest'));
   assert.ok(classify('park', ['park']).includes('Places of Interest'));
   assert.equal(classify('restaurant', ['restaurant'], ['American diner']).includes('American'), false);
@@ -136,9 +162,30 @@ test('retail contains commercial fashion and shoe stores while Shops contains su
   assert.ok(classify('store', ['store'], 'Off Licence').includes('Shops'));
   assert.ok(classify('grocery_store', ['grocery_store'], 'Corner Shop').includes('Shops'));
   assert.equal(classify('restaurant', ['restaurant'], 'Market Kitchen').includes('Shops'), false);
-  // Pubs with B&B / rooms (inns) stay under Pubs
+  // Inns and pubs that offer rooms stay in Pubs; standalone B&Bs do not.
   assert.ok(classify('inn', ['inn', 'lodging'], 'The Windmill on the Common').includes('Pubs'));
   assert.ok(classify('bed_and_breakfast', ['bed_and_breakfast', 'pub'], 'The Crown Pub & Rooms').includes('Pubs'));
+  const pubsSearch = liveDiscoverySearchQuery('Pubs');
+  assert.ok(pubsSearch.includes('pubs with rooms'));
+  assert.ok(pubsSearch.includes('pub accommodation'));
+  assert.equal(pubsSearch.includes('bed and breakfast'), false);
+  assert.equal(classifyGooglePlace({
+    name: 'The Crown B&B', type: 'bed_and_breakfast', primaryType: 'bed_and_breakfast',
+    types: ['bed_and_breakfast', 'lodging'], sourceQueries: [pubsSearch],
+  }).categories.includes('Pubs'), false);
+  const standaloneStay = classifyGooglePlace({
+    name: 'The Cottage B&B', type: 'bed_and_breakfast', primaryType: 'bed_and_breakfast',
+    types: ['bed_and_breakfast', 'lodging'], sourceQueries: [liveDiscoverySearchQuery('All')],
+  });
+  assert.equal(standaloneStay.categories.includes('Pubs'), false);
+  assert.equal(standaloneStay.categories.includes('Stays'), true);
+  assert.equal(standaloneStay.primary, 'Stay');
+  const duchessBelle = classifyGooglePlace({
+    id: 'ChIJ7cDCPgIFdkgRc1iy60eGlLU', name: 'Duchess Belle', type: 'Pub',
+    primaryType: 'bar', types: ['bar'], sourceQueries: [pubsSearch],
+  });
+  assert.equal(duchessBelle.primary, 'Pub');
+  assert.ok(duchessBelle.categories.includes('Pubs'));
   // Sightseeing / amusement_center must not leak into Sports
   assert.equal(classify('amusement_center', ['amusement_center'], 'London Dungeon').includes('Sports'), false);
   assert.equal(classify('tourist_attraction', ['tourist_attraction'], 'Battersea Power Station').includes('Sports'), false);

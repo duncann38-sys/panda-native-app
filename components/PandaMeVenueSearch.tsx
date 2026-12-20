@@ -25,6 +25,7 @@ export function PandaMeVenueSearch({
   onChangeText,
   onSelect,
   onToggleSaved,
+  onShareVenue,
 }: {
   value: string;
   area: string;
@@ -36,6 +37,7 @@ export function PandaMeVenueSearch({
   onChangeText: (value: string) => void;
   onSelect: (venue: Venue) => void;
   onToggleSaved: (venue: Venue) => void;
+  onShareVenue: (venue: Venue) => void;
 }) {
   const colors = useColors();
   const query = value.trim();
@@ -205,6 +207,7 @@ export function PandaMeVenueSearch({
           saved={savedIds.includes(venue.id)}
           onPress={() => chooseVenue(venue)}
           onToggleSaved={() => onToggleSaved(venue)}
+          onShare={() => onShareVenue(venue)}
           activitySurface="saved"
         />
       ))}

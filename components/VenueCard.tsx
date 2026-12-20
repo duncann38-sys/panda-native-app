@@ -375,6 +375,9 @@ const styles = StyleSheet.create({
     letterSpacing: 0.15,
   },
   topRow: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: 5,
     position: 'absolute',
     right: 10,
     top: 9,
