@@ -23,8 +23,6 @@ function isTransientPhotoError(event: unknown): boolean {
   return /\b429\b|\b5\d{2}\b|network|timeout|timed out|connection|reset|temporar/i.test(message);
 }
 
-const PHOTO_LOAD_TIMEOUT_MS_LOCAL = PHOTO_LOAD_TIMEOUT_MS;
-
 function PhotoSlide({
   photo,
   venueName,
@@ -86,7 +84,7 @@ function PhotoSlide({
       setLoading(false);
       setFailed(true);
       onFailureRef.current();
-    }, PHOTO_LOAD_TIMEOUT_MS_LOCAL);
+    }, PHOTO_LOAD_TIMEOUT_MS);
     return () => {
       if (loadTimeout.current) clearTimeout(loadTimeout.current);
       loadTimeout.current = null;

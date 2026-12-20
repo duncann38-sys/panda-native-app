@@ -198,8 +198,8 @@ function GalleryPhotoPage({
           testID={'gallery-photo-loading-' + photoIndex}
           style={[StyleSheet.absoluteFillObject, styles.loadingOverlay]}
         >
-          <ActivityIndicator size="large" color={colors.green700} accessibilityLabel="Loading venue photo" />
-          <Text style={[styles.loadingText, { color: colors.foreground }]}>Loading photo…</Text>
+          <ActivityIndicator size="large" color={colors.primaryForeground} accessibilityLabel="Loading venue photo" />
+          <Text style={[styles.loadingText, { color: colors.primaryForeground }]}>Loading photo…</Text>
         </View>
       ) : null}
       {active && failed ? (
