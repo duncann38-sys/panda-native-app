@@ -266,7 +266,7 @@ async function fetchPandaVenuePhoto(
   }
 }
 
-function venueTypeLabel(value: string) {(value: string) {
+function venueTypeLabel(value: string) {
   return value
     .replace(/[_-]+/g, ' ')
     .replace(/\b\w/g, (letter) => letter.toUpperCase());
