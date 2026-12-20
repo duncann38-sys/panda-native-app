@@ -150,10 +150,11 @@ function makeDateInput() {
   );
 }
 
-function toSharedPandaVenue(venue: Venue): PandaSharedVenue {
+function toSharedPandaVenue(venue: Venue, fetchedPhoto?: PandaVenuePhoto | null): PandaSharedVenue {
   const source = venue.source === 'google_places' || venue.source === 'openstreetmap'
     ? venue.source
     : undefined;
+  const storedPhoto = venue.photoUris?.find((candidate) => resolvePandaPhotoUri(candidate.uri));
   return {
     placeId: venue.id,
     name: venue.name,
@@ -162,6 +163,8 @@ function toSharedPandaVenue(venue: Venue): PandaSharedVenue {
     fullAddress: venue.fullAddress || venue.neighborhood,
     latitude: venue.latitude,
     longitude: venue.longitude,
+    photoUri: resolvePandaPhotoUri(storedPhoto?.uri || venue.primaryPhotoPath) || fetchedPhoto?.uri,
+    photoAttribution: storedPhoto?.attribution || fetchedPhoto?.attribution,
     mapsUri: venue.mapsUri,
     website: venue.website,
     phone: venue.phone,
@@ -173,6 +176,7 @@ function toSharedPandaVenue(venue: Venue): PandaSharedVenue {
 }
 
 type PandaVenuePhoto = { uri: string; attribution: string };
+ = { uri: string; attribution: string };
 
 function resolvePandaPhotoUri(value: unknown): string | undefined {
   if (typeof value !== 'string' || !value.trim()) return undefined;
@@ -246,7 +250,24 @@ async function fetchPandaVenuePhoto(
   return null;
 }
 
-function venueTypeLabel(value: string) {
+    async function sharedPandaVenueForMessage(venue: Venue): Promise<PandaSharedVenue> {
+  const storedPhoto = venue.photoUris?.find((candidate) => resolvePandaPhotoUri(candidate.uri));
+  const storedPhotoUri = resolvePandaPhotoUri(storedPhoto?.uri || venue.primaryPhotoPath);
+  if (storedPhotoUri || venue.source !== 'google_places') return toSharedPandaVenue(venue);
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 5_000);
+  try {
+    const photo = await fetchPandaVenuePhoto(venue.id, venue.name, controller.signal);
+    return toSharedPandaVenue(venue, photo);
+  } catch {
+    return toSharedPandaVenue(venue);
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+function venueTypeLabel(value: string) {(value: string) {
   return value
     .replace(/[_-]+/g, ' ')
     .replace(/\b\w/g, (letter) => letter.toUpperCase());
@@ -1006,7 +1027,7 @@ export default function PandaMeScreen() {
           account.uid,
           'Thought you might like ' + venue.name + '.',
           'venue',
-          toSharedPandaVenue(venue),
+          await sharedPandaVenueForMessage(venue),
         );
         setVenueToShare(null);
       } catch (error) {
@@ -1066,7 +1087,7 @@ export default function PandaMeScreen() {
         account.uid,
         `Thought you might like ${venue.name}.`,
         'venue',
-        toSharedPandaVenue(venue),
+        await sharedPandaVenueForMessage(venue),
       );
     } catch (error) {
       reportPandaMeError(
