@@ -40,9 +40,11 @@ test('typed Planner areas have an explicit geocoding request mode', () => {
   const url = new URL(plannerLocationRequestUrl('https://panda.example', {
     input: 'Mayfair',
     geocode: true,
+    global: true,
   }));
   assert.equal(url.searchParams.get('input'), 'Mayfair');
   assert.equal(url.searchParams.get('geocode'), '1');
+  assert.equal(url.searchParams.get('global'), '1');
 });
 
 test('Planner location responses are validated before entering search state', () => {
@@ -57,6 +59,9 @@ test('Planner location responses are validated before entering search state', ()
   assert.equal(parsePlannerLocationSelection({
     location: { placeId: 'ChIJpowerstation', name: 'Battersea Power Station', address: 'London SW11', latitude: 51.48, longitude: -0.14 },
   })?.longitude, -0.14);
+  assert.equal(parsePlannerLocationSelection({
+    location: { placeId: 'ChIJnycplace', name: 'New York', address: 'New York, NY, USA', latitude: 40.71, longitude: -74.0, countryCode: 'US' },
+  })?.countryCode, 'US');
   assert.equal(parsePlannerLocationSelection({ location: { latitude: 200 } }), null);
 });
 
