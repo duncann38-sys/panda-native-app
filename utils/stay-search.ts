@@ -26,6 +26,17 @@ export type StayApiOffer = {
   bookingUrl: string;
 };
 
+const STAY_CURRENCY_BY_COUNTRY: Record<string, string> = {
+  GB: 'GBP', US: 'USD', CA: 'CAD', AU: 'AUD', NZ: 'NZD', IE: 'EUR',
+  FR: 'EUR', DE: 'EUR', ES: 'EUR', IT: 'EUR', PT: 'EUR', NL: 'EUR',
+  BE: 'EUR', AT: 'EUR', FI: 'EUR', GR: 'EUR', CH: 'CHF', JP: 'JPY', SG: 'SGD',
+};
+
+export function stayCurrencyForCountry(countryCode?: string) {
+  const normalized = countryCode?.trim().toUpperCase();
+  return normalized ? STAY_CURRENCY_BY_COUNTRY[normalized] ?? 'GBP' : 'GBP';
+}
+
 export type StaySearchRequest = StaySearchInput & {
   latitude: number;
   longitude: number;

@@ -34,6 +34,7 @@ const DISCOVERY_CATEGORIES = new Set<DiscoveryCategory>([
   'Bottomless',
   'Happy Hour & Deals',
   'Pubs',
+  'Stays',
   'Dinner',
   'Drinks',
   'Sports',

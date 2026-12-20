@@ -176,7 +176,6 @@ function toSharedPandaVenue(venue: Venue, fetchedPhoto?: PandaVenuePhoto | null)
 }
 
 type PandaVenuePhoto = { uri: string; attribution: string };
- = { uri: string; attribution: string };
 
 function resolvePandaPhotoUri(value: unknown): string | undefined {
   if (typeof value !== 'string' || !value.trim()) return undefined;
@@ -267,7 +266,7 @@ async function fetchPandaVenuePhoto(
   }
 }
 
-function venueTypeLabel(value: string) {(value: string) {
+function venueTypeLabel(value: string) {
   return value
     .replace(/[_-]+/g, ' ')
     .replace(/\b\w/g, (letter) => letter.toUpperCase());

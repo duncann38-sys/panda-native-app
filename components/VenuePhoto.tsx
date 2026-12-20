@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { PANDA_PRODUCTION_API } from '@/constants/services';
 import { getVenue } from '@/data/venues';
@@ -6,6 +6,7 @@ import type { Venue } from '@/data/venues';
 import { useColors } from '@/hooks/useColors';
 import { useVenuePhotoVisibility, type VenuePhotoVisibilitySurface } from '@/hooks/useVenuePhotoVisibility';
 import { getBangingPhotoFallbackUris, getBangingPhotoUri } from '@/utils/banging-photo-urls';
+import { PHOTO_VISIBILITY_START_FALLBACK_MS } from '@/utils/photo-load-recovery';
 import { safeVenuePhotoData, safeVenuePhotoLimit, safeVenuePhotoRequestLimit } from '@/utils/venue-photo-data';
 import { VenuePhotoCarousel } from './VenuePhotoCarousel';
 
@@ -102,6 +103,13 @@ export function VenuePhoto({
   const photos = venuePhotosFor(venue ?? venueId, preferDirectPhotoNames, maxDimension);
   const photo = photos[0];
   const isPhotoVisible = useVenuePhotoVisibility(photoVisibilitySurface, venueId);
+  const visibilityKey = venueId + ':' + (photoVisibilitySurface ?? '');
+  const [visibilityFallbackKey, setVisibilityFallbackKey] = useState('');
+  useEffect(() => {
+    if (!photo || !photoVisibilitySurface || isPhotoVisible) return;
+    const timer = setTimeout(() => setVisibilityFallbackKey(visibilityKey), PHOTO_VISIBILITY_START_FALLBACK_MS);
+    return () => clearTimeout(timer);
+  }, [photo?.uri, photoVisibilitySurface, isPhotoVisible, visibilityKey]);
   const mountedVisibility = useRef({
     venueId,
     surface: photoVisibilitySurface,
@@ -117,7 +125,7 @@ export function VenuePhoto({
   }
   if (isPhotoVisible) mountedVisibility.current.started = true;
   const shouldLoadPhoto = Boolean(photo && (
-    !photoVisibilitySurface || isPhotoVisible || mountedVisibility.current.started
+    !photoVisibilitySurface || isPhotoVisible || mountedVisibility.current.started || visibilityFallbackKey === visibilityKey
   ));
   const directFallbackUris = venue
     ? getBangingPhotoFallbackUris(PANDA_PRODUCTION_API, venue.id, venue.primaryPhotoPath, maxDimension)

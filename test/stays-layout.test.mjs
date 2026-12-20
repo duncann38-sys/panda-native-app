@@ -27,7 +27,10 @@ test('Stays search panel renders below the horizontal category heading', () => {
   assert.ok(rowStart >= 0 && panelWrapper > rowStart);
   assert.doesNotMatch(screen.slice(rowStart, panelWrapper), /<StaySearchPanel/);
   assert.match(screen, /staysSearchContent:\s*\{\s*alignSelf: 'stretch',\s*minWidth: 0,\s*width: '100%'/);
+  const panel = readFileSync(new URL('../components/StaySearchPanel.tsx', import.meta.url), 'utf8');
+  assert.match(panel, /stay-location-input/);
+  assert.match(panel, /global: true/);
 
   const appConfig = readFileSync(new URL('../app.json', import.meta.url), 'utf8');
-  assert.match(appConfig, /"versionCode":\s*167/);
+  assert.match(appConfig, /"versionCode":\s*169/);
 });

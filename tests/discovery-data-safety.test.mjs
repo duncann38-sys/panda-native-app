@@ -43,6 +43,11 @@ test('map coordinates require finite values in geographic bounds', () => {
   }
 });
 
+test('Stays survives discovery category normalization', () => {
+  const normalized = normalizeDiscoveryVenue(venue({ discoveryCategories: ['Stays'] }));
+  assert.deepEqual(normalized?.discoveryCategories, ['Stays']);
+});
+
 test('malformed cached/category venues are dropped and safe optional data defaults to arrays', () => {
   const normalized = normalizeDiscoveryVenue(venue({
     photoAttributions: [' Verified ', null],

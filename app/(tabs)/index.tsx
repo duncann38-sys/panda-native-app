@@ -40,7 +40,7 @@ import { SuggestionRow } from '@/components/SuggestionRow';
 import { StaySuggestionRow } from '@/components/StaySuggestionRow';
 import { StaySearchPanel } from '@/components/StaySearchPanel';
 import { airbnbSearchUrl, expediaSearchUrl } from '@/utils/stay-booking';
-import { fetchLiveStayOffers, mapStayOffersToVenues, type StaySearchInput } from '@/utils/stay-search';
+import { fetchLiveStayOffers, mapStayOffersToVenues, stayCurrencyForCountry, type StaySearchInput } from '@/utils/stay-search';
 import { getPandaTimeEmoji, getPandaTimeLabel, getPandaTimeMode } from '@/constants/panda-time';
 import { PANDA_DISCOVERY_API, PANDA_RUNTIME_API } from '@/constants/services';
 import * as WebBrowser from 'expo-web-browser';
@@ -661,6 +661,8 @@ export default function DiscoverScreen() {
   const [staySearchLoading, setStaySearchLoading] = useState(false);
   const [staySearchMessage, setStaySearchMessage] = useState<string | null>(null);
   const [staySearchFallbackUrl, setStaySearchFallbackUrl] = useState<string | null>(null);
+  const [staySearchLocation, setStaySearchLocation] = useState('');
+  const [deviceCountryCode, setDeviceCountryCode] = useState('GB');
   const staySearchSessionId = useRef('stay-' + Date.now().toString() + '-' + Math.random().toString(36).slice(2, 10));
   const staySearchRequestId = useRef(0);
   const activeCategoryRef = useRef<TopCategory>(category);
@@ -842,6 +844,9 @@ export default function DiscoverScreen() {
           longitude: location.coordinates.longitude,
         });
         const address = addresses[0];
+        if (typeof address?.isoCountryCode === 'string' && /^[A-Za-z]{2}$/.test(address.isoCountryCode)) {
+          setDeviceCountryCode(address.isoCountryCode.toUpperCase());
+        }
         const broadArea = address?.district || address?.subregion || address?.city || address?.region;
         const postcodeArea = address?.postalCode?.split(/\s+/)[0];
         area =
@@ -1356,32 +1361,41 @@ export default function DiscoverScreen() {
 
   const searchStayAvailability = useCallback(async (search: StaySearchInput) => {
     const requestId = ++staySearchRequestId.current;
-    const area = liveArea && !/^(nearby|your location)$/i.test(liveArea) ? liveArea : 'London';
+    const selectedCoordinates = Number.isFinite(search.latitude) && Number.isFinite(search.longitude)
+      ? { latitude: search.latitude as number, longitude: search.longitude as number }
+      : coordinates;
+    const area = search.location?.trim()
+      || (liveArea && !/^(nearby|your location)$/i.test(liveArea) ? liveArea : 'London');
+    const countryCode = /^[A-Za-z]{2}$/.test(search.countryCode ?? '')
+      ? (search.countryCode as string).toUpperCase()
+      : deviceCountryCode;
+    setStaySearchLocation(area);
     setStaySearchFallbackUrl(expediaSearchUrl(area, search));
     setStaySearchMessage(null);
     setStaySearchResults(null);
     setStaySearchLoading(true);
-    if (!coordinates) {
-      setStaySearchMessage('Your location is not available yet. Use the area search or try again.');
+    if (!selectedCoordinates) {
+      setStaySearchMessage('Location is not available yet. Enable location or choose a city.');
       setStaySearchLoading(false);
       return;
     }
     try {
       const offers = await fetchLiveStayOffers(PANDA_RUNTIME_API, {
         ...search,
-        latitude: coordinates.latitude,
-        longitude: coordinates.longitude,
+        location: area,
+        latitude: selectedCoordinates.latitude,
+        longitude: selectedCoordinates.longitude,
         radiusKm: 8,
-        currency: 'GBP',
-        countryCode: 'GB',
+        currency: stayCurrencyForCountry(countryCode),
+        countryCode,
         sessionId: staySearchSessionId.current,
       });
       if (requestId !== staySearchRequestId.current) return;
       const venues = mapStayOffersToVenues(offers);
       setStaySearchResults(venues);
       setStaySearchMessage(venues.length
-        ? 'Live Expedia room rates for your selected dates.'
-        : 'No Expedia rooms were found for those dates. Try other dates or check Expedia directly.');
+        ? 'Live room rates for your selected dates.'
+        : 'No rooms were found for those dates. Try other dates or check Expedia directly.');
     } catch (error) {
       if (requestId !== staySearchRequestId.current) return;
       const code = String((error as { code?: unknown } | null)?.code ?? '');
@@ -1392,7 +1406,7 @@ export default function DiscoverScreen() {
     } finally {
       if (requestId === staySearchRequestId.current) setStaySearchLoading(false);
     }
-  }, [coordinates, liveArea]);
+  }, [coordinates, deviceCountryCode, liveArea]);
   useEffect(() => {
     if (category === 'All' && liveDiscoveryState === 'ready' && !loadedCategories.current.has('All')) {
       void loadLiveVenues(false);
@@ -1887,6 +1901,9 @@ export default function DiscoverScreen() {
               <View style={styles.staysSearchContent}>
                 <StaySearchPanel
                   locationLabel={liveArea}
+                  currentCoordinates={coordinates ? { latitude: coordinates.latitude, longitude: coordinates.longitude } : null}
+                  currentCountryCode={deviceCountryCode}
+                  onLocationChange={setStaySearchLocation}
                   loading={staySearchLoading}
                   message={staySearchMessage}
                   fallbackUrl={staySearchFallbackUrl}
@@ -1902,11 +1919,12 @@ export default function DiscoverScreen() {
                   accessibilityRole="button"
                   accessibilityLabel={`Browse Airbnb stays near ${liveArea}`}
                   onPress={() => {
-                    const airbnbArea = liveArea && !/^(nearby|your location)$/i.test(liveArea)
-                      ? liveArea
-                      : coordinates
-                        ? String(coordinates.latitude) + ', ' + String(coordinates.longitude)
-                        : 'London';
+                    const airbnbArea = staySearchLocation.trim()
+                      || (liveArea && !/^(nearby|your location)$/i.test(liveArea)
+                        ? liveArea
+                        : coordinates
+                          ? String(coordinates.latitude) + ', ' + String(coordinates.longitude)
+                          : 'London');
                     void WebBrowser.openBrowserAsync(airbnbSearchUrl(airbnbArea))
                       .catch(() => Alert.alert('Could not open Airbnb', 'Please try again in a moment.'));
                   }}
@@ -1916,7 +1934,7 @@ export default function DiscoverScreen() {
                   <View style={styles.airbnbCopy}>
                     <Text style={styles.airbnbEyebrow}>STAYS ON AIRBNB</Text>
                     <Text style={styles.airbnbTitle}>Homes and rooms nearby</Text>
-                    <Text style={styles.airbnbBody}>Search Airbnb around {liveArea}</Text>
+                    <Text style={styles.airbnbBody}>Search Airbnb around {staySearchLocation.trim() || liveArea}</Text>
                   </View>
                   <Ionicons name="open-outline" size={17} color="#FFFFFF" />
                 </Pressable>
@@ -2159,7 +2177,7 @@ const styles = StyleSheet.create({
   suggestionsHeader: {
     zIndex: 10,
   },
-  airbnbPromo: { alignItems: 'center', backgroundColor: '#163E32', borderColor: '#D9BC71', borderRadius: 17, borderWidth: 1, flexDirection: 'row', gap: 11, marginTop: 12, paddingHorizontal: 12, paddingVertical: 11 },
+  airbnbPromo: { alignItems: 'center', backgroundColor: '#163E32', borderColor: '#D9BC71', borderRadius: 16, borderWidth: 1, flexDirection: 'row', gap: 9, marginTop: 8, paddingHorizontal: 10, paddingVertical: 8 },
   airbnbIcon: { alignItems: 'center', backgroundColor: '#E16F6C', borderRadius: 12, height: 38, justifyContent: 'center', width: 38 },
   airbnbCopy: { flex: 1, gap: 2 },
   airbnbEyebrow: { color: '#F2DFA8', fontFamily: 'Inter_700Bold', fontSize: 9, letterSpacing: 1.1 },
