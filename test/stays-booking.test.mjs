@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { airbnbSearchUrl, stayBookingDestination } from '../utils/stay-booking.ts';
+import { airbnbSearchUrl, expediaSearchUrl, stayBookingDestination } from '../utils/stay-booking.ts';
 
 const baseStay = {
   id: 'hotel-1',
@@ -12,18 +12,21 @@ const baseStay = {
   website: 'https://examplehotel.co.uk/rooms',
 };
 
-test('stay booking uses the property site when Google provides one', () => {
-  assert.deepEqual(stayBookingDestination(baseStay), {
-    url: 'https://examplehotel.co.uk/rooms',
-    source: 'property',
-  });
+test('stay booking keeps room search inside Expedia instead of opening property websites', () => {
+  const destination = stayBookingDestination(baseStay);
+  const url = new URL(destination.url);
+  assert.equal(destination.source, 'expedia_search');
+  assert.equal(url.hostname, 'www.expedia.co.uk');
+  assert.equal(url.searchParams.get('destination'), 'The Example Hotel, 12 River Road, London SW8');
 });
 
-test('stay booking falls back to a room search when there is no property booking site', () => {
-  const destination = stayBookingDestination({ ...baseStay, website: baseStay.mapsUri });
-  assert.equal(destination.source, 'booking_search');
-  assert.ok(destination.url.startsWith('https://www.booking.com/searchresults.html?ss='));
-  assert.match(destination.url, /The%20Example%20Hotel/);
+test('live Expedia booking link takes priority and fallback search includes the selected dates', () => {
+  const live = stayBookingDestination({ ...baseStay, stayAvailability: { provider: 'expedia', bookingUrl: 'https://www.expedia.co.uk/Hotel.h1', checkin: '2026-12-21', checkout: '2026-12-23', adults: 2 } });
+  assert.deepEqual(live, { url: 'https://www.expedia.co.uk/Hotel.h1', source: 'expedia_rate' });
+  const fallback = new URL(expediaSearchUrl('Nine Elms, London', { checkin: '2026-12-21', checkout: '2026-12-23', adults: 3 }));
+  assert.equal(fallback.searchParams.get('startDate'), '2026-12-21');
+  assert.equal(fallback.searchParams.get('endDate'), '2026-12-23');
+  assert.equal(fallback.searchParams.get('adults'), '3');
 });
 
 test('Airbnb action opens an area search rather than inventing Panda listings', () => {
@@ -37,9 +40,13 @@ test('Stays has its own room-first result and booking details screen', () => {
   assert.match(screen, /label: 'Stays'.*bed-outline/s);
   assert.match(screen, /<StaySuggestionRow/);
   assert.match(screen, /airbnbSearchUrl\(airbnbArea\)/);
+  assert.match(screen, /<StaySearchPanel/);
   assert.match(card, /View stay/);
+  assert.match(card, /onShare/);
   assert.doesNotMatch(card, /ReserveButton/);
   assert.match(detail, /stay-book-room/);
   assert.match(detail, /stay-directions/);
+  assert.match(detail, /Continue to Expedia|Check Expedia availability/);
   assert.match(detail, /PANDA_RATING_BABY/);
+  assert.match(detail, /hasRating && venue.source !== 'expedia'/);
 });

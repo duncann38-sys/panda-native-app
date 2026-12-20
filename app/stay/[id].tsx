@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import * as WebBrowser from 'expo-web-browser';
 import React, { useMemo } from 'react';
 import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -27,6 +28,20 @@ function parseVenuePayload(raw: string | string[] | undefined, id: string | unde
   } catch {
     return undefined;
   }
+}
+
+function formatStayMoney(value: string, currency: string) {
+  const amount = Number(value);
+  if (!Number.isFinite(amount)) return '';
+  try { return new Intl.NumberFormat('en-GB', { style: 'currency', currency, maximumFractionDigits: 2 }).format(amount); }
+  catch { return currency + ' ' + amount.toFixed(2); }
+}
+
+function stayDateLabel(value: string) {
+  const parsed = new Date(value + 'T00:00:00.000Z');
+  return Number.isFinite(parsed.getTime())
+    ? new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' }).format(parsed)
+    : value;
 }
 
 function PandaRating({ rating }: { rating: string }) {
@@ -79,8 +94,8 @@ export default function StayDetailScreen() {
   const rating = Number(venue.rating);
   const hasRating = Number.isFinite(rating) && rating > 0 && rating <= 5;
   const stayType = venue.type || 'Hotel or guest house';
-  const bookingLabel = booking?.source === 'property' ? 'Book a room' : 'Find available rooms';
-  const bookingSource = booking?.source === 'property' ? 'Opens the property website' : 'Searches Booking.com for this property';
+  const bookingLabel = booking?.source === 'expedia_rate' ? 'Continue to Expedia' : 'Search Expedia';
+  const bookingSource = booking?.source === 'expedia_rate' ? 'Live room rate · checkout opens in Panda' : 'Search room availability inside Panda';
   const directionsUrl = venue.mapsUri || ('https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(venue.name + ' ' + venue.fullAddress));
 
   const openExternal = async (url: string) => {
@@ -92,7 +107,9 @@ export default function StayDetailScreen() {
   };
   const onBook = () => {
     if (!booking) return;
-    void openExternal(booking.url);
+    void WebBrowser.openBrowserAsync(booking.url).catch(() => {
+      Alert.alert('Could not open Expedia', 'Please try again in a moment.');
+    });
   };
   const onDirections = () => {
     recordVenueActivity('directions_click', venue, 'discovery');
@@ -145,7 +162,20 @@ export default function StayDetailScreen() {
             </View>
           </View>
 
-          {hasRating ? <PandaRating rating={venue.rating} /> : null}
+          {venue.stayAvailability ? (
+            <View testID="stay-live-price" style={[styles.priceCard, { backgroundColor: cardColors.goldSoft, borderColor: cardColors.gold }]}>
+              <View style={styles.priceCopy}>
+                <Text style={[styles.priceEyebrow, { color: colors.green800, fontFamily: fonts.bold }]}>LIVE ROOM RATE</Text>
+                <Text style={[styles.priceTotal, { color: cardColors.ink, fontFamily: fonts.display }]}>{formatStayMoney(venue.stayAvailability.totalAmount, venue.stayAvailability.currency)}</Text>
+                <Text style={[styles.priceDetail, { color: cardColors.muted, fontFamily: fonts.medium }]}>{formatStayMoney(venue.stayAvailability.nightlyAmount, venue.stayAvailability.currency)} average per night · {venue.stayAvailability.nights} nights</Text>
+                <Text style={[styles.priceDates, { color: cardColors.muted, fontFamily: fonts.medium }]}>{stayDateLabel(venue.stayAvailability.checkin)} – {stayDateLabel(venue.stayAvailability.checkout)} · {venue.stayAvailability.adults} adults</Text>
+                {venue.stayAvailability.roomName ? <Text numberOfLines={1} style={[styles.priceRoom, { color: cardColors.ink, fontFamily: fonts.bold }]}>{venue.stayAvailability.roomName}</Text> : null}
+              </View>
+              <Ionicons name="checkmark-circle" size={22} color={colors.green800} />
+            </View>
+          ) : null}
+
+          {hasRating && venue.source !== 'expedia' ? <PandaRating rating={venue.rating} /> : null}
 
           <View style={styles.bookingCard}>
             <View style={styles.bookingIntro}>
@@ -162,7 +192,7 @@ export default function StayDetailScreen() {
               <Text style={styles.bookButtonText}>{bookingLabel}</Text>
               <Ionicons name="arrow-up-right" size={16} color="#FFFFFF" />
             </Pressable>
-            <Text style={[styles.bookingNote, { color: cardColors.muted, fontFamily: fonts.medium }]}>Room availability and final prices are confirmed by the booking provider.</Text>
+            <Text style={[styles.bookingNote, { color: cardColors.muted, fontFamily: fonts.medium }]}>Expedia confirms the room, final price, and payment in the in-app checkout.</Text>
           </View>
 
           <View style={[styles.addressCard, { backgroundColor: cardColors.surface, borderColor: cardColors.border }]}>
@@ -188,7 +218,7 @@ export default function StayDetailScreen() {
 
           <View style={[styles.trustNote, { backgroundColor: colors.mint100 }]}>
             <Ionicons name="shield-checkmark-outline" size={18} color={colors.green800} />
-            <Text style={[styles.trustText, { color: colors.green900, fontFamily: fonts.medium }]}>Panda sends you to the property or booking site to confirm dates, room details, and payment.</Text>
+            <Text style={[styles.trustText, { color: colors.green900, fontFamily: fonts.medium }]}>Panda keeps your stay search and details here. Expedia confirms the room rules, final price, and payment inside Panda.</Text>
           </View>
         </View>
       </ScrollView>
@@ -228,6 +258,13 @@ const styles = StyleSheet.create({
   pandaMark: { height: 18, marginLeft: -1, width: 18 },
   pandaBaby: { height: 16, marginLeft: -1, width: 16 },
   pandaValue: { fontFamily: 'Inter_700Bold', fontSize: 15 },
+  priceCard: { alignItems: 'flex-start', borderRadius: 18, borderWidth: 1, flexDirection: 'row', gap: 9, justifyContent: 'space-between', padding: 14 },
+  priceCopy: { flex: 1, gap: 4, minWidth: 0 },
+  priceEyebrow: { fontSize: 9, letterSpacing: 1.2 },
+  priceTotal: { fontSize: 27, lineHeight: 32 },
+  priceDetail: { fontSize: 11 },
+  priceDates: { fontSize: 10 },
+  priceRoom: { fontSize: 11, marginTop: 3 },
   bookingCard: { backgroundColor: '#FFFCF7', borderColor: '#DFE0D4', borderRadius: 21, borderWidth: 1, gap: 12, padding: 15 },
   bookingIntro: { alignItems: 'center', flexDirection: 'row', gap: 10 },
   bookingIcon: { alignItems: 'center', borderRadius: 13, height: 40, justifyContent: 'center', width: 40 },

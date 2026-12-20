@@ -9,19 +9,26 @@ type StaySuggestionRowProps = {
   saved: boolean;
   onPress: () => void;
   onToggleSaved: () => void;
+  onShare: () => void;
 };
 
-export function StaySuggestionRow({ venue, saved, onPress, onToggleSaved }: StaySuggestionRowProps) {
+function money(value: string, currency: string) {
+  const amount = Number(value);
+  if (!Number.isFinite(amount)) return '';
+  try { return new Intl.NumberFormat('en-GB', { style: 'currency', currency, maximumFractionDigits: 2 }).format(amount); }
+  catch { return currency + ' ' + amount.toFixed(2); }
+}
+
+export function StaySuggestionRow({ venue, saved, onPress, onToggleSaved, onShare }: StaySuggestionRowProps) {
   const { cardColors, fonts } = useVenueCardDesign();
   const rating = Number(venue.rating);
   const hasRating = Number.isFinite(rating) && rating > 0 && rating <= 5;
-  const reviewCount = venue.ratingCount > 0 ? venue.ratingCount.toLocaleString() + ' reviews' : 'Google rating';
+  const reviewCount = venue.ratingCount > 0 ? venue.ratingCount.toLocaleString() + ' reviews' : venue.source === 'expedia' ? 'Guest rating' : 'Google rating';
+  const offer = venue.stayAvailability;
+  const priceLabel = offer ? money(offer.totalAmount, offer.currency) + ' total · ' + money(offer.nightlyAmount, offer.currency) + '/night' : '';
 
   return (
-    <View style={[
-      styles.card,
-      { backgroundColor: cardColors.row, borderColor: cardColors.border, shadowColor: cardColors.ink },
-    ]}>
+    <View style={[styles.card, { backgroundColor: cardColors.row, borderColor: cardColors.border, shadowColor: cardColors.ink }]}>
       <Pressable
         testID={'stay-suggestion-' + venue.id}
         accessibilityRole="button"
@@ -30,15 +37,7 @@ export function StaySuggestionRow({ venue, saved, onPress, onToggleSaved }: Stay
         style={({ pressed }) => [styles.open, pressed && styles.pressed]}
       >
         <View style={[styles.photo, { backgroundColor: cardColors.soft }]}>
-          <VenuePhoto
-            venue={venue}
-            venueId={venue.id}
-            venueName={venue.name}
-            height={104}
-            maxDimension={500}
-            photoVisibilitySurface="discovery"
-            showPagination={false}
-          />
+          <VenuePhoto venue={venue} venueId={venue.id} venueName={venue.name} height={104} maxDimension={500} photoVisibilitySurface="discovery" showPagination={false} />
           <View style={[styles.photoLabel, { backgroundColor: cardColors.surface }]}>
             <Text style={[styles.photoLabelText, { color: cardColors.ink, fontFamily: fonts.bold }]}>STAY</Text>
           </View>
@@ -46,20 +45,33 @@ export function StaySuggestionRow({ venue, saved, onPress, onToggleSaved }: Stay
         <View style={styles.copy}>
           <Text numberOfLines={2} style={[styles.name, { color: cardColors.ink, fontFamily: fonts.display }]}>{venue.name}</Text>
           <Text numberOfLines={1} style={[styles.location, { color: cardColors.muted, fontFamily: fonts.medium }]}>
-            {venue.neighborhood || venue.type || 'Stay'}{venue.walkingTime ? ' · ' + venue.walkingTime : ''}
+            {venue.neighborhood || venue.type || 'Stay'}{venue.distance ? ' · ' + venue.distance : ''}
           </Text>
           <View style={styles.ratingLine}>
             <View style={[styles.ratingPill, { backgroundColor: cardColors.goldSoft }]}>
               <Ionicons name="star" size={12} color={cardColors.goldInk} />
-              <Text style={[styles.rating, { color: cardColors.goldInk, fontFamily: fonts.bold }]}>
-                {hasRating ? rating.toFixed(1) : 'New'}
-              </Text>
+              <Text style={[styles.rating, { color: cardColors.goldInk, fontFamily: fonts.bold }]}>{hasRating ? rating.toFixed(1) : 'New'}</Text>
             </View>
             <Text numberOfLines={1} style={[styles.reviews, { color: cardColors.muted, fontFamily: fonts.medium }]}>{reviewCount}</Text>
           </View>
-          <View style={[styles.viewStay, { backgroundColor: cardColors.greenAction }]}>
-            <Text style={[styles.viewStayText, { color: cardColors.surface, fontFamily: fonts.bold }]}>View stay</Text>
-            <Ionicons name="arrow-forward" size={13} color={cardColors.surface} />
+          {offer ? (
+            <Text numberOfLines={1} style={[styles.price, { color: cardColors.ink, fontFamily: fonts.bold }]}>{priceLabel}</Text>
+          ) : null}
+          <View style={styles.actionRow}>
+            <View style={[styles.viewStay, { backgroundColor: cardColors.greenAction }]}>
+              <Text style={[styles.viewStayText, { color: cardColors.surface, fontFamily: fonts.bold }]}>{offer ? 'View live rate' : 'View stay'}</Text>
+              <Ionicons name="arrow-forward" size={13} color={cardColors.surface} />
+            </View>
+            <Pressable
+              testID={'stay-share-' + venue.id}
+              accessibilityRole="button"
+              accessibilityLabel={'Share ' + venue.name + ' with Panda friends'}
+              onPress={event => { event.stopPropagation?.(); onShare(); }}
+              style={({ pressed }) => [styles.shareButton, pressed && styles.pressed]}
+            >
+              <Ionicons name="share-social-outline" size={14} color={cardColors.ink} />
+              <Text style={[styles.shareText, { color: cardColors.ink, fontFamily: fonts.medium }]}>Share</Text>
+            </Pressable>
           </View>
         </View>
       </Pressable>
@@ -68,10 +80,10 @@ export function StaySuggestionRow({ venue, saved, onPress, onToggleSaved }: Stay
         accessibilityRole="button"
         accessibilityLabel={saved ? 'Remove ' + venue.name + ' from saved places' : 'Save ' + venue.name}
         accessibilityState={{ selected: saved }}
-        onPress={(event) => { event.stopPropagation?.(); onToggleSaved(); }}
+        onPress={event => { event.stopPropagation?.(); onToggleSaved(); }}
         style={({ pressed }) => [styles.save, { backgroundColor: cardColors.surface }, pressed && styles.pressed]}
       >
-        <Ionicons name={saved ? 'heart' : 'heart-outline'} size={18} color={saved ? '#B44C4C' : cardColors.ink} />
+        <Ionicons name={saved ? 'heart' : 'heart-outline'} size={18} color={saved ? cardColors.goldInk : cardColors.ink} />
       </Pressable>
     </View>
   );
@@ -90,8 +102,12 @@ const styles = StyleSheet.create({
   ratingPill: { alignItems: 'center', borderRadius: 999, flexDirection: 'row', gap: 4, paddingHorizontal: 8, paddingVertical: 4 },
   rating: { fontSize: 11 },
   reviews: { flex: 1, fontSize: 10 },
+  price: { fontSize: 11, lineHeight: 15 },
+  actionRow: { alignItems: 'center', flexDirection: 'row', gap: 11 },
   viewStay: { alignItems: 'center', alignSelf: 'flex-start', borderRadius: 999, flexDirection: 'row', gap: 6, marginTop: 1, paddingHorizontal: 11, paddingVertical: 7 },
   viewStayText: { fontSize: 10.5 },
+  shareButton: { alignItems: 'center', flexDirection: 'row', gap: 4, minHeight: 30, paddingHorizontal: 2 },
+  shareText: { fontSize: 10 },
   save: { alignItems: 'center', borderRadius: 999, height: 32, justifyContent: 'center', position: 'absolute', right: 12, top: 12, width: 32 },
   pressed: { opacity: 0.75 },
 });

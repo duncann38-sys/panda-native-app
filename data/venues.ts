@@ -21,7 +21,20 @@ export type Venue = {
   fullAddress: string;
   latitude?: number;
   longitude?: number;
-  source?: 'google_places' | 'openstreetmap';
+  source?: 'google_places' | 'openstreetmap' | 'expedia';
+  stayAvailability?: {
+    provider: 'expedia';
+    totalAmount: string;
+    nightlyAmount: string;
+    currency: string;
+    nights: number;
+    checkin: string;
+    checkout: string;
+    adults: number;
+    roomName?: string;
+    refundable?: boolean;
+    bookingUrl: string;
+  };
   sourceAttribution?: string;
   openNow: boolean;
   cached?: boolean;
