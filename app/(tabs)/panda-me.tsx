@@ -2248,7 +2248,12 @@ export default function PandaMeScreen() {
         onRequestClose={() => setTableOpen(false)}
       >
         <View style={[styles.modalScrim, { paddingTop: Math.max(insets.top, 8) }]}>
-          <View style={[styles.sheetWrap, { height: tableSheetHeight, maxHeight: tableSheetHeight }]}>
+          <KeyboardAvoidingView
+            behavior="padding"
+            keyboardVerticalOffset={0}
+            enabled={Platform.OS === 'ios'}
+            style={[styles.sheetWrap, { height: tableSheetHeight, maxHeight: tableSheetHeight }]}
+          >
             <View
               style={[
                 styles.sheet,
@@ -2524,7 +2529,7 @@ export default function PandaMeScreen() {
                 <Text style={styles.sheetCancelText}>Explore nearby on map instead</Text>
               </Pressable>
             </View>
-          </View>
+          </KeyboardAvoidingView>
         </View>
       </Modal>
 
