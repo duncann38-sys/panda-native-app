@@ -3,6 +3,7 @@ import Animated, { ReduceMotion, useAnimatedStyle, useSharedValue, withSpring } 
 import Svg, { Path } from 'react-native-svg';
 import { VenuePhoto } from '@/components/VenuePhoto';
 import { ReserveButton } from '@/components/ReserveButton';
+import { VenueShareButton } from '@/components/VenueShareButton';
 import type { Venue } from '@/data/venues';
 import { useColors } from '@/hooks/useColors';
 import { useVenueCardDesign } from '@/hooks/useVenueCardDesign';
@@ -117,6 +118,14 @@ export function DiscoverVenueCard({
             />
           </Svg>
         </Pressable>
+        <VenueShareButton
+          venue={venue}
+          backgroundColor={cardColors.surface}
+          borderColor={cardColors.rule}
+          iconColor={cardColors.muted}
+          testID={`discover-share-${venue.id}`}
+          style={styles.heart}
+        />
       </View>
     </Animated.View>
   );

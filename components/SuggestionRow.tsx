@@ -4,6 +4,7 @@ import Animated, { ReduceMotion, useAnimatedStyle, useSharedValue, withSpring } 
 import Svg, { Path } from 'react-native-svg';
 import { VenuePhoto } from '@/components/VenuePhoto';
 import { ReserveButton } from '@/components/ReserveButton';
+import { VenueShareButton } from '@/components/VenueShareButton';
 import { NonHospitalityCard } from '@/components/NonHospitalityCard';
 import { isNonHospitalityVenue } from '@/utils/non-hospitality-actions';
 import { venueDealBadge } from '@/utils/venue-deals';
@@ -98,22 +99,26 @@ export function SuggestionRow({
             </View>
           ) : null}
           <ReserveButton venue={venue} activitySurface={activitySurface} compact style={styles.reserve} />
-          {onPlan || onShare ? (
-            <View style={styles.cardActions}>
-              {onPlan ? (
-                <Pressable accessibilityRole="button" accessibilityLabel={`Plan a table at ${venue.name}`} onPress={onPlan} style={[styles.cardAction, { backgroundColor: cardColors.goldSoft }]}>
-                  <Ionicons name="calendar-outline" size={13} color={cardColors.goldInk} />
-                  <Text style={[styles.cardActionText, { color: cardColors.goldInk, fontFamily: fonts.bold }]}>Plan</Text>
-                </Pressable>
-              ) : null}
-              {onShare ? (
-                <Pressable accessibilityRole="button" accessibilityLabel={`Share ${venue.name} with friends`} onPress={onShare} style={[styles.cardAction, { backgroundColor: cardColors.soft }]}>
-                  <Ionicons name="paper-plane-outline" size={13} color={cardColors.ink} />
-                  <Text style={[styles.cardActionText, { color: cardColors.ink, fontFamily: fonts.bold }]}>Share</Text>
-                </Pressable>
-              ) : null}
-            </View>
-          ) : null}
+          <View style={styles.cardActions}>
+            {onPlan ? (
+              <Pressable accessibilityRole="button" accessibilityLabel={`Plan a table at ${venue.name}`} onPress={onPlan} style={[styles.cardAction, { backgroundColor: cardColors.goldSoft }]}>
+                <Ionicons name="calendar-outline" size={13} color={cardColors.goldInk} />
+                <Text style={[styles.cardActionText, { color: cardColors.goldInk, fontFamily: fonts.bold }]}>Plan</Text>
+              </Pressable>
+            ) : null}
+            <VenueShareButton
+              venue={venue}
+              onShare={onShare}
+              backgroundColor={cardColors.soft}
+              iconColor={cardColors.ink}
+              label="Share"
+              labelColor={cardColors.ink}
+              iconSize={13}
+              testID={`suggestion-share-${venue.id}`}
+              style={styles.cardAction}
+              textStyle={[styles.cardActionText, { color: cardColors.ink, fontFamily: fonts.bold }]}
+            />
+          </View>
         </View>
       </Pressable>
       <View style={styles.rail}>

@@ -20,7 +20,7 @@ import { classifyGooglePlace } from '../data/venue-categories.ts';
 test('category searches use their WAP-style names and specific discovery queries', () => {
   assert.equal(
     liveDiscoverySearchQuery('Pubs'),
-    'pubs inns pubs with rooms pub accommodation bed and breakfast B&Bs public houses traditional pubs gastropubs beer gardens taprooms breweries',
+    'pubs inns pubs with rooms pub accommodation pubs with B&B rooms pubs offering bed and breakfast public houses traditional pubs gastropubs beer gardens taprooms breweries',
   );
   assert.equal(liveDiscoverySearchQuery('Brunch'), 'brunch');
   assert.equal(liveDiscoverySearchQuery('Burgers'), 'burger restaurants');
@@ -138,15 +138,16 @@ test('retail contains commercial fashion and shoe stores while Shops contains su
   assert.ok(classify('store', ['store'], 'Off Licence').includes('Shops'));
   assert.ok(classify('grocery_store', ['grocery_store'], 'Corner Shop').includes('Shops'));
   assert.equal(classify('restaurant', ['restaurant'], 'Market Kitchen').includes('Shops'), false);
-  // Inns and B&Bs returned by the Pubs query stay discoverable there.
+  // Inns and pubs that offer rooms stay in Pubs; standalone B&Bs do not.
   assert.ok(classify('inn', ['inn', 'lodging'], 'The Windmill on the Common').includes('Pubs'));
   assert.ok(classify('bed_and_breakfast', ['bed_and_breakfast', 'pub'], 'The Crown Pub & Rooms').includes('Pubs'));
   const pubsSearch = liveDiscoverySearchQuery('Pubs');
-  assert.ok(pubsSearch.includes('bed and breakfast'));
-  assert.ok(classifyGooglePlace({
+  assert.ok(pubsSearch.includes('pubs with B&B rooms'));
+  assert.equal(pubsSearch.includes('bed and breakfast B&Bs'), false);
+  assert.equal(classifyGooglePlace({
     name: 'The Crown B&B', type: 'bed_and_breakfast', primaryType: 'bed_and_breakfast',
     types: ['bed_and_breakfast', 'lodging'], sourceQueries: [pubsSearch],
-  }).categories.includes('Pubs'));
+  }).categories.includes('Pubs'), false);
   assert.equal(classifyGooglePlace({
     name: 'The Cottage B&B', type: 'bed_and_breakfast', primaryType: 'bed_and_breakfast',
     types: ['bed_and_breakfast', 'lodging'], sourceQueries: [liveDiscoverySearchQuery('All')],

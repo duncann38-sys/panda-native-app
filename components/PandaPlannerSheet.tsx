@@ -19,6 +19,7 @@ import { PandaLogo } from '@/components/PandaLogo';
 import PlannerReservationModal from '@/components/PlannerReservationModal';
 import PlannerRouteCard from '@/components/PlannerRouteCard';
 import { VenuePhoto } from '@/components/VenuePhoto';
+import { VenueShareButton } from '@/components/VenueShareButton';
 import { PANDA_RUNTIME_API } from '@/constants/services';
 import { getPandaTimeMode } from '@/constants/panda-time';
 import { useLiveVenues } from '@/context/live-venues';
@@ -1424,6 +1425,14 @@ export function PandaPlannerSheet({
                                 {isLocked ? 'Locked' : 'Lock'}
                               </Text>
                             </Pressable>
+                            <VenueShareButton
+                              venue={venue}
+                              backgroundColor={colors.secondary}
+                              borderColor={colors.border}
+                              iconColor={colors.green800}
+                              testID={`planner-share-${venue.id}`}
+                              style={{ height: 32, minWidth: 34, paddingHorizontal: 7, width: 34 }}
+                            />
                           </View>
                           <Pressable
                             accessibilityLabel={`View walking and transit estimates to ${venue.name}${typeof walkingMinutes === 'number' ? `, ${walkingIsEstimated ? 'approximately ' : ''}${Math.round(walkingMinutes)} minute walk` : ''}`}
