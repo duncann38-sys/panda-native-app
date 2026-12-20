@@ -72,8 +72,8 @@ export function liveDiscoverySupplementalQueries(
 
 export const LIVE_DISCOVERY_EXPANSION_RINGS_KM = [1.6, 3.5, 6.5, 11, 18] as const;
 export const LIVE_DISCOVERY_RING_CENTER_COUNT = 6;
-export const LIVE_DISCOVERY_INITIAL_BATCH_TARGET = 60;
-export const LIVE_DISCOVERY_CATEGORY_LIMIT = 300;
+export const LIVE_DISCOVERY_INITIAL_BATCH_TARGET = 100;
+export const LIVE_DISCOVERY_CATEGORY_LIMIT = 100;
 export const LIVE_DISCOVERY_BATCH_SIZE = LIVE_DISCOVERY_CATEGORY_LIMIT;
 // Two provider pages at most, then six centre searches for each WAP ring.
 export const LIVE_DISCOVERY_MAX_PAGES_PER_BATCH =
