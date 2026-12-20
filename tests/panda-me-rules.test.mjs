@@ -264,6 +264,26 @@ test('Panda Me rules protect profile data and allow only accepted-friend feature
       limit(50),
     )));
     assert.equal(bobGuestRows.size, 1);
+
+    // Legacy guest document IDs can differ from the uid field queried by Panda Me.
+    await env.withSecurityRulesDisabled(async (context) => {
+      const admin = context.firestore();
+      await setDoc(doc(admin, 'bookings', 'plan-legacy'), {
+        hostUid: 'alice', guestUids: ['alice', 'bob'],
+      });
+      await setDoc(doc(admin, 'bookings', 'plan-legacy', 'guests', 'legacy-bob-row'), {
+        uid: 'bob', name: 'Bob', handle: 'bob-1234', avatar: null, status: 'invited',
+      });
+    });
+    await assertSucceeds(getDoc(doc(bob, 'bookings', 'plan-legacy')));
+    await assertFails(getDoc(doc(mallory, 'bookings', 'plan-legacy')));
+    const legacyGuestRows = await assertSucceeds(getDocs(query(
+      collectionGroup(bob, 'guests'),
+      where('uid', '==', 'bob'),
+      where('status', '==', 'invited'),
+      limit(50),
+    )));
+    assert.equal(legacyGuestRows.docs.some(snapshot => snapshot.id === 'legacy-bob-row'), true);
     const aliceGuestRows = await assertSucceeds(getDocs(query(
       collectionGroup(alice, 'guests'),
       where('uid', '==', 'alice'),
