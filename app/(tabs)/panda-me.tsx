@@ -176,7 +176,6 @@ function toSharedPandaVenue(venue: Venue, fetchedPhoto?: PandaVenuePhoto | null)
 }
 
 type PandaVenuePhoto = { uri: string; attribution: string };
- = { uri: string; attribution: string };
 
 function resolvePandaPhotoUri(value: unknown): string | undefined {
   if (typeof value !== 'string' || !value.trim()) return undefined;
