@@ -7,6 +7,7 @@ export type PlannerLocationSelection = PlannerLocationCoordinates & {
   placeId: string;
   name: string;
   address: string;
+  countryCode?: string;
 };
 
 export type PlannerLocationSuggestion = {
@@ -47,12 +48,16 @@ export function parsePlannerLocationSelection(payload: unknown): PlannerLocation
     || Math.abs(location.latitude) > 90
     || typeof location.longitude !== 'number' || !Number.isFinite(location.longitude)
     || Math.abs(location.longitude) > 180) return null;
+  const countryCode = typeof location.countryCode === 'string' && /^[A-Za-z]{2}$/.test(location.countryCode)
+    ? location.countryCode.toUpperCase()
+    : undefined;
   return {
     placeId: location.placeId,
     name: location.name.trim(),
     address: location.address.trim(),
     latitude: location.latitude,
     longitude: location.longitude,
+    ...(countryCode ? { countryCode } : {}),
   };
 }
 
@@ -63,12 +68,14 @@ export function plannerLocationRequestUrl(
     geocode?: boolean;
     placeId?: string;
     sessionToken?: string;
+    global?: boolean;
     coordinates?: PlannerLocationCoordinates | null;
   },
 ) {
   const url = new URL(`${apiBase.replace(/\/+$/, '')}/api/partner/planner-location`);
   if (options.input?.trim()) url.searchParams.set('input', options.input.trim());
   if (options.geocode && options.input?.trim()) url.searchParams.set('geocode', '1');
+  if (options.global) url.searchParams.set('global', '1');
   if (options.placeId?.trim()) url.searchParams.set('placeId', options.placeId.trim());
   if (options.sessionToken?.trim()) url.searchParams.set('sessionToken', options.sessionToken.trim());
   const coordinates = options.coordinates;
