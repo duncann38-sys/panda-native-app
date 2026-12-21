@@ -50,6 +50,7 @@ test('visible and neighboring photos are prepared in memory before the next swip
 });
 
 test('the viewer keeps photo dots, close control and required Google credit', () => {
+  assert.doesNotMatch(gallery, /venue-hero-photo-dot/);
   assert.match(gallery, /testID="gallery-pagination"/);
   assert.match(gallery, /testID=\{`gallery-photo-dot-\$\{index\}`\}/);
   assert.match(gallery, /accessibilityLabel="Close gallery"/);
@@ -60,6 +61,10 @@ test('the expanded viewer covers the venue card with a black backdrop', () => {
   const colors = readFileSync(new URL('../constants/colors.ts', import.meta.url), 'utf8');
   assert.match(gallery, /backgroundColor: visible \? colors\.photoViewerBackground : 'transparent'/);
   assert.match(colors, /photoViewerBackground:\s*'#000000'/);
+  assert.match(gallery, /backgroundColor=\{expanded \? colors\.photoViewerBackground : 'transparent'\}/);
+  assert.match(gallery, /underlayPhoto && !expanded/);
+  assert.doesNotMatch(gallery, /underlayReleaseTimer|}, 180\)/);
+  assert.match(gallery, /onFailure=\{\(\) => handlePhotoFailure\(index\)\}/);
 });
 
 test('tapping opens the simple WAP-style viewer while horizontal swipes stay native', () => {

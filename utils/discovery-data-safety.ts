@@ -21,11 +21,8 @@ const DISCOVERY_CATEGORIES = new Set<DiscoveryCategory>([
   'British',
   'Japanese',
   'Mexican',
-  'Turkish',
-  'American',
   'Meat',
   'Bar',
-  'Lebanese',
   'Thai',
   'Chicken',
   'Pizza',
@@ -35,13 +32,14 @@ const DISCOVERY_CATEGORIES = new Set<DiscoveryCategory>([
   'Brunch',
   'Lunch',
   'Bottomless',
+  'Happy Hour & Deals',
   'Pubs',
   'Dinner',
   'Drinks',
   'Sports',
-  'Live Music',
   'Nightlife',
   'Shops',
+  'Retail',
   'Places of Interest',
 ]);
 
@@ -124,9 +122,9 @@ function safeVisitInfo(value: unknown): Venue['officialVisitInfo'] {
 }
 
 function safeDiscoveryCategories(value: unknown): DiscoveryCategory[] {
-  return safeStrings(value).filter(
+  return [...new Set(safeStrings(value).filter(
     (item): item is DiscoveryCategory => DISCOVERY_CATEGORIES.has(item as DiscoveryCategory),
-  );
+  ))];
 }
 
 function normalizeVenue(value: unknown, allowMissingLocation: boolean): Venue | null {
@@ -235,7 +233,7 @@ export function normalizeDiscoveryVenueList(value: unknown): Venue[] {
   if (!Array.isArray(value)) return [];
   const venues: Venue[] = [];
   const seen = new Set<string>();
-  for (const candidate of value.slice(0, 500)) {
+  for (const candidate of value.slice(0, 10_000)) {
     const venue = normalizeDiscoveryVenue(candidate);
     if (!venue || seen.has(venue.id)) continue;
     seen.add(venue.id);

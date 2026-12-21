@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { hasUsableSearchPageIdentity, selectLivePageVenues } from '../utils/discovery-feed.ts';
+import {
+  hasUsableSearchPageIdentity,
+  mergeLimitedSearchResults,
+  selectLivePageVenues,
+  tagSearchResultForCategory,
+} from '../utils/discovery-feed.ts';
 import { readFileSync } from 'node:fs';
 
 test('valid Google results remain eligible when Google returns no photo metadata', () => {
@@ -21,8 +26,8 @@ test('invalid and non-Google records are excluded from live discovery pages', ()
 test('saved All results never leak into a category without a live page', () => {
   const venues = [{ id: 'saved-1' }, { id: 'saved-2' }];
   assert.deepEqual(selectLivePageVenues('All', undefined, venues), venues);
-  assert.deepEqual(selectLivePageVenues('Turkish', undefined, venues), []);
-  assert.deepEqual(selectLivePageVenues('Turkish', new Set(['saved-2']), venues), [venues[1]]);
+  assert.deepEqual(selectLivePageVenues('Retail', undefined, venues), []);
+  assert.deepEqual(selectLivePageVenues('Retail', new Set(['saved-2']), venues), [venues[1]]);
 
   const screen = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
   const eligibility = screen.slice(
@@ -31,4 +36,26 @@ test('saved All results never leak into a category without a live page', () => {
   );
   assert.match(eligibility, /hasUsableSearchPageIdentity\(result\)/);
   assert.doesNotMatch(eligibility, /photoName|photoCount/);
+});
+
+test('selected Google category matches retain classifier tags and category result IDs', () => {
+  const tagged = tagSearchResultForCategory(
+    { id: 'pub-1', discoveryCategories: ['British'] },
+    'Pubs',
+  );
+  assert.deepEqual(tagged.discoveryCategories, ['British', 'Pubs']);
+
+  const ids = new Set();
+  const merged = mergeLimitedSearchResults(
+    [],
+    [
+      { id: 'nearest', distanceMeters: 100 },
+      { id: 'middle', distanceMeters: 200 },
+      { id: 'far', distanceMeters: 300 },
+    ],
+    ids,
+    2,
+  );
+  assert.deepEqual(merged.map(venue => venue.id), ['nearest', 'middle']);
+  assert.deepEqual([...ids], ['nearest', 'middle']);
 });

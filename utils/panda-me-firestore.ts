@@ -11,6 +11,7 @@ import {
   getDocs,
   getFirestore,
   limit,
+  limitToLast,
   onSnapshot,
   orderBy,
   query,
@@ -1005,7 +1006,7 @@ export function subscribePandaMessages(
   const messagesQuery = query(
     collection(getPandaMeDb(), 'threads', threadId, 'messages'),
     orderBy('createdAt', 'asc'),
-    limit(100),
+    limitToLast(100),
   );
   return onSnapshot(
     messagesQuery,

@@ -9,6 +9,7 @@ import { ReserveButton } from '@/components/ReserveButton';
 import { NonHospitalityCard } from '@/components/NonHospitalityCard';
 import { isNonHospitalityVenue } from '@/utils/non-hospitality-actions';
 import { bangingCardCuisineLabel, bangingCardTravelLabel } from '@/utils/banging-card-metadata';
+import { venueDealBadge } from '@/utils/venue-deals';
 import { venueCardPalette } from '@/constants/venue-card-design';
 import { VENUE_PREVIEW_CARD_HEIGHT, VENUE_PREVIEW_PHOTO_HEIGHT } from '@/constants/venue-preview-layout';
 
@@ -57,6 +58,7 @@ export function VenueCard({
         ? colors.green900
         : colors.card;
   const previewRating = Number.parseFloat(venue.rating);
+  const dealBadge = !editorial ? venueDealBadge(venue) : null;
   const bangingPreviewDetails = activitySurface === 'banging'
     ? [bangingCardTravelLabel(venue), bangingCardCuisineLabel(venue)].filter(Boolean).join(' · ')
     : '';
@@ -275,6 +277,23 @@ export function VenueCard({
                 ? 'Hours not listed'
                 : venue.cached ? 'Hours unverified' : venue.openNow ? 'Open now' : 'Closed'}
             </Text>
+            {dealBadge ? (
+              <View
+                testID={`venue-deal-${venue.id}`}
+                style={[
+                  styles.dealPill,
+                  {
+                    backgroundColor: premiumCard ? colors.goldSoft : colors.honeySoft,
+                    borderColor: colors.goldLine,
+                  },
+                ]}
+              >
+                <Feather name="tag" size={11} color={colors.honeyInk} />
+                <Text numberOfLines={1} style={[styles.dealPillText, { color: colors.honeyInk }]}>
+                  {dealBadge}
+                </Text>
+              </View>
+            ) : null}
             {venue.sourceAttribution ? (
               <Text style={{ color: colors.mutedForeground, fontFamily: 'Inter_400Regular', fontSize: 10, marginTop: 3 }}>
                 {venue.sourceAttribution}
@@ -337,6 +356,23 @@ const styles = StyleSheet.create({
   pressed: {
     opacity: 0.9,
     transform: [{ scale: 0.985 }],
+  },
+  dealPill: {
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+    flexDirection: 'row',
+    gap: 5,
+    marginTop: 6,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+  },
+  dealPillText: {
+    flexShrink: 1,
+    fontFamily: 'Inter_700Bold',
+    fontSize: 10.5,
+    letterSpacing: 0.15,
   },
   topRow: {
     position: 'absolute',

@@ -3,7 +3,11 @@ import { AppState, type ViewToken } from 'react-native';
 import { usePathname } from 'expo-router';
 import { recordVenueExposure } from '@/utils/record-venue-activity';
 import type { VenueActivitySurface } from '@/utils/venue-activity';
-import { mergeVisibleVenuePhotoIds, publishVisibleVenuePhotos } from '@/utils/venue-photo-visibility';
+import {
+  isVenueDiscoveryRoute,
+  mergeVisibleVenuePhotoIds,
+  publishVisibleVenuePhotos,
+} from '@/utils/venue-photo-visibility';
 
 /** A show means >=50% visible for 600ms, not merely downloaded or rendered.
  * Repeat visibility is coalesced per venue/surface for one minute.
@@ -11,7 +15,7 @@ import { mergeVisibleVenuePhotoIds, publishVisibleVenuePhotos } from '@/utils/ve
 export function useVenueImpressions(surface: VenueActivitySurface, enabled = true) {
   const path = usePathname();
   const [appState, setAppState] = useState(AppState.currentState);
-  const active = enabled && (path === '/' || path === '/index') && appState === 'active';
+  const active = enabled && isVenueDiscoveryRoute(path) && appState === 'active';
   const activeRef = useRef(active);
   activeRef.current = active;
   const visible = useRef<ViewToken[]>([]);

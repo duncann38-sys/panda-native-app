@@ -58,6 +58,7 @@ function GalleryPhotoPage({
   contentFit,
   transition,
   onLoad,
+  onFailure,
 }: {
   photo: VenuePhotoItem;
   photoIndex: number;
@@ -68,6 +69,7 @@ function GalleryPhotoPage({
   contentFit: 'cover' | 'contain';
   transition: number;
   onLoad: () => void;
+  onFailure: () => void;
 }) {
   const [usingFallback, setUsingFallback] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -126,6 +128,7 @@ function GalleryPhotoPage({
             return;
           }
           setFailed(true);
+          onFailure();
         }}
         style={StyleSheet.absoluteFillObject}
       />
@@ -177,7 +180,6 @@ export function VenueGallery({
   const scrollRef = useRef<ScrollView>(null);
   const prefetchedPhotoUris = useRef(new Set<string>());
   const loadedPhotoUris = useRef(new Set<string>());
-  const underlayReleaseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const activeIndexRef = useRef(clampGalleryIndex(initialIndex, photos.length));
   const [stageWidth, setStageWidth] = useState(width);
   const [activeIndex, setActiveIndex] = useState(() => clampGalleryIndex(initialIndex, photos.length));
@@ -189,12 +191,7 @@ export function VenueGallery({
   const underlayPhoto = underlayIndex === null ? undefined : photos[underlayIndex];
   const credit = creditName(activePhoto?.attribution);
 
-  useEffect(() => () => {
-    if (underlayReleaseTimer.current) clearTimeout(underlayReleaseTimer.current);
-  }, []);
-
   useEffect(() => {
-    if (underlayReleaseTimer.current) clearTimeout(underlayReleaseTimer.current);
     const nextIndex = clampGalleryIndex(initialIndex, photos.length);
     activeIndexRef.current = nextIndex;
     setActiveIndex(nextIndex);
@@ -237,44 +234,42 @@ export function VenueGallery({
     if (!uri) return;
     loadedPhotoUris.current.add(uri);
     if (index === activeIndexRef.current) {
-      if (underlayReleaseTimer.current) clearTimeout(underlayReleaseTimer.current);
-      underlayReleaseTimer.current = setTimeout(() => {
-        underlayReleaseTimer.current = null;
-        setUnderlayIndex(null);
-      }, 180);
+      setUnderlayIndex(null);
     }
     if (index === activeIndex) preloadAdjacentPhotos(index);
   }, [activeIndex, photos, preloadAdjacentPhotos]);
+
+  const handlePhotoFailure = useCallback((index: number) => {
+    if (index === activeIndexRef.current) setUnderlayIndex(null);
+  }, []);
 
   const selectPageFromOffset = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
     if (!stageWidth || !photos.length) return;
     const next = clampGalleryIndex(Math.round(event.nativeEvent.contentOffset.x / stageWidth), photos.length);
     if (activeIndexRef.current !== next) {
-      if (underlayReleaseTimer.current) clearTimeout(underlayReleaseTimer.current);
       const incomingUri = photos[next]?.uri;
       setUnderlayIndex(incomingUri && loadedPhotoUris.current.has(incomingUri)
         ? null
-        : activeIndexRef.current);
+        : visible ? null : activeIndexRef.current);
       activeIndexRef.current = next;
       setActiveIndex(next);
     }
-  }, [photos.length, stageWidth]);
+  }, [photos, stageWidth, visible]);
 
   const goToPhoto = useCallback((index: number) => {
     const target = clampGalleryIndex(index, photos.length);
     if (activeIndexRef.current !== target) {
-      if (underlayReleaseTimer.current) clearTimeout(underlayReleaseTimer.current);
       const incomingUri = photos[target]?.uri;
       setUnderlayIndex(incomingUri && loadedPhotoUris.current.has(incomingUri)
         ? null
-        : activeIndexRef.current);
+        : visible ? null : activeIndexRef.current);
       activeIndexRef.current = target;
       setActiveIndex(target);
     }
     if (stageWidth) {
       scrollRef.current?.scrollTo({ x: target * stageWidth, y: 0, animated: true });
     }
-  }, [photos.length, stageWidth]);
+  }, [photos, stageWidth, visible]);
 
   const expanded = visible;
 
@@ -318,13 +313,13 @@ export function VenueGallery({
             },
           ]}
         >
-          {underlayPhoto ? (
+          {underlayPhoto && !expanded ? (
             <Image
               testID="gallery-photo-underlay"
               source={{ uri: underlayPhoto.uri }}
               cachePolicy="memory"
               priority="high"
-              contentFit={expanded ? 'contain' : 'cover'}
+              contentFit="cover"
               transition={0}
               accessible={false}
               pointerEvents="none"
@@ -359,10 +354,11 @@ export function VenueGallery({
                     photoCount={photos.length}
                     venueName={venueName}
                     active={index === activeIndex}
-                    backgroundColor="transparent"
+                    backgroundColor={expanded ? colors.photoViewerBackground : 'transparent'}
                     contentFit={expanded ? 'contain' : 'cover'}
                     transition={160}
                     onLoad={() => handlePhotoLoad(index)}
+                    onFailure={() => handlePhotoFailure(index)}
                   />
                 ) : (
                   <View style={[StyleSheet.absoluteFillObject, { backgroundColor: 'transparent' }]} />
@@ -450,34 +446,6 @@ export function VenueGallery({
                   {heroCaption}
                 </Text>
               </View>
-              {photos.length > 1 ? (
-                <View style={styles.pagination}>
-                  {photos.map((_, index) => (
-                    <Pressable
-                      key={index}
-                      testID={`venue-hero-photo-dot-${index}`}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Show photo ${index + 1} of ${photos.length}`}
-                      accessibilityState={{ selected: index === activeIndex }}
-                      onPress={event => {
-                        event.stopPropagation();
-                        goToPhoto(index);
-                      }}
-                      style={styles.heroDotTarget}
-                    >
-                      <View
-                        style={[
-                          styles.dot,
-                          {
-                            backgroundColor: index === activeIndex ? '#FFF' : 'rgba(255,255,255,0.4)',
-                            width: index === activeIndex ? 18 : 6,
-                          },
-                        ]}
-                      />
-                    </Pressable>
-                  ))}
-                </View>
-              ) : null}
             </View>
           </>
         )}
@@ -529,23 +497,6 @@ const styles = StyleSheet.create({
   heroCaption: {
     fontSize: 18,
     lineHeight: 22,
-  },
-  pagination: {
-    alignSelf: 'flex-end',
-    flexDirection: 'row',
-    gap: 2,
-    marginBottom: 4,
-    marginLeft: 12,
-  },
-  heroDotTarget: {
-    alignItems: 'center',
-    height: 24,
-    justifyContent: 'center',
-    minWidth: 14,
-  },
-  dot: {
-    borderRadius: 4,
-    height: 6,
   },
   viewerPagination: {
     alignItems: 'center',

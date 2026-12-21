@@ -61,13 +61,15 @@ export function nonHospitalityActions(venue: Venue): NonHospitalityAction[] {
   const dining = category === 'Place of Interest' ? visitUrl(venue, 'diningUrl') : null;
   const destination = `${venue.name} ${venue.fullAddress || venue.neighborhood}`;
   const directions = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destination)}&destination_place_id=${encodeURIComponent(venue.id)}`;
-  return [
+  const websiteLabel = category === 'Shop' ? 'Shop' : 'Website';
+  const actions: NonHospitalityAction[] = [
     { kind: 'directions', label: 'Directions', url: directions },
-    { kind: 'transit', label: 'Transit', url: directions + '&travelmode=transit' },
-    { kind: 'website', label: 'Website', url: website || '' },
+    ...(category === 'Shop' ? [] : [{ kind: 'transit' as const, label: 'Transit', url: directions + '&travelmode=transit' }]),
+    { kind: 'website', label: websiteLabel, url: website || '' },
     ...(ticket ? [{ kind: 'tickets' as const, label: 'Tickets / Book a visit', url: ticket }] : []),
     ...(dining ? [{ kind: 'dining' as const, label: 'Food & drink', url: dining }] : []),
   ];
+  return actions;
 }
 
 export async function openNonHospitalityAction(venue: Venue, action: NonHospitalityAction, surface: VenueActivitySurface = 'discovery') {
@@ -80,6 +82,13 @@ export async function openNonHospitalityAction(venue: Venue, action: NonHospital
     router.push({ pathname: '/(tabs)/map', params: { directionsVenueId: venue.id, directionsVenueData: JSON.stringify(venue), directionsReturn: 'back', routeMode: current.kind === 'transit' ? 'transit' : 'walking' } });
     return;
   }
+  if (current.kind === 'website' && venuePresentationCategory(venue) === 'Shop') {
+    router.push({
+      pathname: '/venue/[id]/shop',
+      params: { id: venue.id, venueData: JSON.stringify(venue) },
+    });
+    return;
+  }
   let url = current.url;
   if (!url) {
     const controller = new AbortController();
@@ -88,6 +97,14 @@ export async function openNonHospitalityAction(venue: Venue, action: NonHospital
     finally { clearTimeout(timer); }
   }
   if (!url) throw new Error('No official website has been verified for this place yet. Directions will take you to its Google listing.');
-  // Website/ticket handoffs are not restaurant bookings or confirmed ticket purchases.
-  await Linking.openURL(url);
+  // Open inside Panda's in-app page viewer rather than kicking the user out to an external browser.
+  router.push({
+    pathname: '/venue/[id]/website',
+    params: {
+      id: venue.id,
+      pageUrl: url,
+      title: current.label,
+      venueData: JSON.stringify(venue),
+    },
+  });
 }

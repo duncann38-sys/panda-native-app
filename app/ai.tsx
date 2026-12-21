@@ -7,6 +7,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Keyboard,
   Linking,
   Modal,
   Platform,
@@ -534,6 +535,17 @@ export function PandaAiScreen({ embedded = false }: { embedded?: boolean }) {
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [isListening, setIsListening] = useState(false);
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
+  useEffect(() => {
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const showSubscription = Keyboard.addListener(showEvent, () => setKeyboardVisible(true));
+    const hideSubscription = Keyboard.addListener(hideEvent, () => setKeyboardVisible(false));
+    return () => {
+      showSubscription.remove();
+      hideSubscription.remove();
+    };
+  }, []);
   const scrollRef = useRef<ScrollView>(null);
   const inputRef = useRef<TextInput>(null);
   const voiceRef = useRef<VoiceRecognition | null>(null);
@@ -1689,6 +1701,7 @@ export function PandaAiScreen({ embedded = false }: { embedded?: boolean }) {
         ref={scrollRef}
         style={styles.messageList}
         contentContainerStyle={[styles.messages, { paddingBottom: 16 }]}
+        keyboardDismissMode="interactive"
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
@@ -1885,7 +1898,7 @@ export function PandaAiScreen({ embedded = false }: { embedded?: boolean }) {
              backgroundColor: isNight ? colors.input : colors.background,
             borderTopColor: colors.border,
             marginBottom:
-              embedded && Platform.OS === 'android'
+              embedded && Platform.OS === 'android' && !keyboardVisible
                 ? 78 + Math.max(insets.bottom, 24)
                 : 0,
             paddingBottom: embedded ? 12 : Math.max(12, insets.bottom + 8),
@@ -1893,6 +1906,7 @@ export function PandaAiScreen({ embedded = false }: { embedded?: boolean }) {
         ]}
       >
         <TextInput
+          testID="panda-ai-composer-input"
           ref={inputRef}
           accessibilityLabel="Ask Panda a question"
           value={draft}
@@ -1901,7 +1915,8 @@ export function PandaAiScreen({ embedded = false }: { embedded?: boolean }) {
           placeholder="What’s on your mind?"
           placeholderTextColor={colors.mutedForeground}
           returnKeyType="send"
-           style={[
+          blurOnSubmit={false}
+          style={[
              styles.input, polish.input,
              { backgroundColor: isNight ? colors.green950 : colors.card, borderColor: colors.border, color: colors.foreground },
            ]}

@@ -5,8 +5,14 @@ import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { GestureResponderEvent } from 'react-native';
 import { useColors } from '@/hooks/useColors';
 import type { Venue } from '@/data/venues';
+import { classifyGooglePlace } from '@/data/venue-categories';
 import { recordVenueActivity } from '@/utils/record-venue-activity';
-import { admissionLabel, nonHospitalityActions, openNonHospitalityAction } from '@/utils/non-hospitality-actions';
+import {
+  admissionLabel,
+  nonHospitalityActions,
+  openNonHospitalityAction,
+  verifiedVisitInfo,
+} from '@/utils/non-hospitality-actions';
 import { venuePresentationCategory } from '@/utils/venue-presentation-category';
 import { VenuePhoto } from '@/components/VenuePhoto';
 import { PandaIcon } from '@/components/PandaIcon';
@@ -37,6 +43,43 @@ function statusFor(venue: Venue): { label: string; tone: 'muted' | 'open' | 'clo
   return venue.openNow ? { label: 'Open now', tone: 'open' } : { label: 'Closed', tone: 'closed' };
 }
 
+function isRetailShop(venue: Venue): boolean {
+  if (venue.discoveryCategories?.includes('Retail')) return true;
+  if (venue.discoveryCategories?.includes('Shops')) return false;
+  return classifyGooglePlace({
+    name: venue.name || '',
+    type: venue.type || '',
+  }).categories.includes('Retail');
+}
+
+function shopEyebrow(venue: Venue): string {
+  const signal = `${venue.type || ''} ${venue.name || ''}`.toLowerCase();
+  if (/\bbaker(?:y|ies)|patisserie\b/.test(signal)) return 'BAKERY';
+  if (/\boff[-\s]?licen[cs]e|liquor|wine shop|food\s*(?:&|and)\s*wine\b/.test(signal)) return 'OFF-LICENCE';
+  if (/\bsupermarket\b/.test(signal)) return 'SUPERMARKET';
+  if (/\bgrocer(?:y|ies)|market\b/.test(signal)) return 'GROCERY';
+  if (/\bconvenience|corner shop|newsagent|express|local\b/.test(signal)) return 'CONVENIENCE';
+  return (venue.type || 'SHOP').toUpperCase();
+}
+
+function poiBadgeLabel(venue: Venue): string {
+  const signal = `${venue.type || ''} ${venue.name || ''}`.toLowerCase();
+  if (/\bart gallery|gallery\b/.test(signal)) return 'GALLERY';
+  if (/\bmuseum\b/.test(signal)) return 'MUSEUM';
+  if (/\bpark|garden|botanical\b/.test(signal)) return 'PARK & GARDEN';
+  if (/\btheatre|theater|concert|opera\b/.test(signal)) return 'CULTURE';
+  if (/\bchurch|cathedral|abbey|mosque|synagogue|temple|worship\b/.test(signal)) return 'HERITAGE';
+  if (/\blandmark|monument|memorial|palace|castle|tower|historic\b/.test(signal)) return 'LANDMARK';
+  return 'PLACE OF INTEREST';
+}
+
+function addressLineFor(venue: Venue): string {
+  const primary = (venue.neighborhood || '').trim();
+  const full = (venue.fullAddress || '').trim();
+  if (primary && !/^your location$/i.test(primary)) return primary;
+  return full;
+}
+
 export function NonHospitalityCard({
   venue,
   saved,
@@ -47,9 +90,11 @@ export function NonHospitalityCard({
 }: NonHospitalityCardProps) {
   const colors = useColors();
   const isShop = venuePresentationCategory(venue) === 'Shop';
+  const isRetail = isShop && isRetailShop(venue);
   const [busy, setBusy] = useState<Action['kind'] | null>(null);
   const actions = nonHospitalityActions(venue);
   const status = statusFor(venue);
+  const addressLine = addressLineFor(venue);
 
   const statusColor = status.tone === 'muted'
     ? colors.mutedForeground
@@ -67,7 +112,7 @@ export function NonHospitalityCard({
     } catch (error) {
       Alert.alert(
         `Couldn't open ${action.label.toLowerCase()}`,
-        error instanceof Error && error.message ? error.message : `Please try again in a moment.`,
+        error instanceof Error && error.message ? error.message : 'Please try again in a moment.',
       );
     } finally {
       setBusy(null);
@@ -80,63 +125,240 @@ export function NonHospitalityCard({
     onToggleSaved();
   };
 
-  if (isShop) {
-    const shopActions = actions.filter((action) => action.kind === 'directions' || action.kind === 'transit' || action.kind === 'website');
-    const thumb = compact ? 92 : 112;
-    const meta = [venue.rating ? `${venue.rating} rating` : '', venue.walkingTime || '', status.label].filter(Boolean).join(', ');
+  if (isRetail) {
+    const shopActions = actions.filter((action) => action.kind === 'directions' || action.kind === 'website');
+    const photoHeight = compact ? 108 : 148;
+    const meta = [venue.type || 'Retail', addressLine, venue.rating ? `${venue.rating} rating` : '', status.label]
+      .filter(Boolean)
+      .join(', ');
+
     return (
       <Pressable
         testID={`non-hospitality-card-${venue.id}`}
         accessibilityRole="button"
-        accessibilityLabel={`${venue.name}, shop, ${venue.type || venue.category}${meta ? `, ${meta}` : ''}`}
+        accessibilityLabel={`${venue.name}, retail${meta ? `, ${meta}` : ''}`}
         onPress={onPress}
         style={({ pressed }) => [
-          styles.card,
-          shopStyles.card,
-          compact && styles.compactCard,
+          retailStyles.card,
+          compact && retailStyles.compactCard,
           { backgroundColor: colors.card, borderColor: colors.border, shadowColor: colors.green950 },
-          pressed && styles.pressed,
+          pressed && sharedStyles.pressed,
         ]}
       >
-        <View style={shopStyles.top}>
-          <View style={[shopStyles.thumb, { width: thumb, height: thumb, backgroundColor: 'transparent' }]}>
-            <VenuePhoto venue={venue} venueId={venue.id} venueName={venue.name} height={thumb} />
-          </View>
-          <View style={shopStyles.info}>
-            <View style={shopStyles.eyebrowRow}>
-              <View style={[shopStyles.eyebrowDot, { backgroundColor: colors.honey }]} />
-              <Text numberOfLines={1} style={[shopStyles.eyebrow, { color: colors.honeyInk }]}>
-                {(venue.type || venue.category || 'Shop').toUpperCase()}
-              </Text>
+        <View style={[retailStyles.hero, { height: photoHeight }]}>
+          <VenuePhoto
+            venue={venue}
+            venueId={venue.id}
+            venueName={venue.name}
+            height={photoHeight}
+            maxDimension={400}
+            photoVisibilitySurface={activitySurface === 'discovery' ? 'discovery' : undefined}
+            showPagination={false}
+          />
+          <LinearGradient
+            pointerEvents="none"
+            colors={['transparent', colors.photoOverlay]}
+            locations={[0.42, 1]}
+            style={StyleSheet.absoluteFillObject}
+          />
+          <View style={retailStyles.heroTop}>
+            <View style={[retailStyles.badge, { backgroundColor: colors.goldSoft, borderColor: colors.goldLine }]}>
+              <Text style={[retailStyles.badgeText, { color: colors.honeyInk }]}>RETAIL</Text>
             </View>
-            <Text
-              numberOfLines={compact ? 2 : 3}
-              ellipsizeMode="tail"
-              style={[shopStyles.name, compact && shopStyles.compactName, { color: colors.foreground }]}
+            <Pressable
+              testID={`save-${venue.id}`}
+              accessibilityLabel={saved ? `Remove ${venue.name} from saved places` : `Save ${venue.name}`}
+              accessibilityRole="button"
+              hitSlop={10}
+              onPress={onSave}
+              style={({ pressed }) => [
+                retailStyles.heartButton,
+                compact && retailStyles.compactHeart,
+                { backgroundColor: colors.ivory },
+                pressed && sharedStyles.iconPressed,
+              ]}
             >
-              {venue.name}
-            </Text>
-            <View style={shopStyles.metaRow}>
+              <Ionicons
+                name={saved ? 'heart' : 'heart-outline'}
+                size={compact ? 16 : 18}
+                color={saved ? colors.destructive : colors.green800}
+              />
+            </Pressable>
+          </View>
+
+          {(venue.rating || venue.walkingTime) ? (
+            <View style={retailStyles.heroBottom}>
               {venue.rating ? (
-                <View style={styles.metaItem}>
+                <View style={[retailStyles.heroPill, { backgroundColor: colors.photoOverlay }]}>
                   <PandaIcon name="star" size={12} color={colors.honey} strokeWidth={2.2} />
-                  <Text style={[shopStyles.metaText, { color: colors.foreground }]}>{venue.rating}</Text>
+                  <Text style={[retailStyles.heroPillText, { color: colors.photoCredit }]}>
+                    {venue.rating}
+                    {venue.ratingCount > 0 ? ` (${venue.ratingCount.toLocaleString()})` : ''}
+                  </Text>
                 </View>
               ) : null}
               {venue.walkingTime ? (
-                <View style={[styles.metaItem, styles.shrink]}>
-                  <PandaIcon name="walk" size={12} color={colors.mutedForeground} />
-                  <Text numberOfLines={1} style={[shopStyles.metaText, styles.shrink, { color: colors.mutedForeground }]}>
+                <View style={[retailStyles.heroPill, { backgroundColor: colors.photoOverlay }]}>
+                  <PandaIcon name="walk" size={12} color={colors.photoCredit} strokeWidth={2} />
+                  <Text numberOfLines={1} style={[retailStyles.heroPillText, { color: colors.photoCredit }]}>
                     {venue.walkingTime}
                   </Text>
                 </View>
               ) : null}
             </View>
-            <View style={styles.metaItem}>
-              <View style={[shopStyles.statusDot, { backgroundColor: statusColor }]} />
-              <Text style={[shopStyles.status, { color: statusColor }]}>{status.label}</Text>
+          ) : null}
+        </View>
+
+        <View style={[retailStyles.body, compact && retailStyles.compactBody]}>
+          <View style={retailStyles.headerRow}>
+            <View style={retailStyles.titleBlock}>
+              <Text
+                numberOfLines={compact ? 1 : 2}
+                ellipsizeMode="tail"
+                style={[retailStyles.name, compact && retailStyles.compactName, { color: colors.foreground }]}
+              >
+                {venue.name}
+              </Text>
+              <Text numberOfLines={1} style={[retailStyles.type, { color: colors.green700 }]}>
+                {venue.type || 'Retail Store'}
+              </Text>
+            </View>
+            <View style={[retailStyles.statusPill, { backgroundColor: statusBg }]}>
+              <View style={[retailStyles.statusDot, { backgroundColor: statusColor }]} />
+              <Text numberOfLines={1} style={[retailStyles.statusText, { color: statusColor }]}>{status.label}</Text>
             </View>
           </View>
+
+          {addressLine ? (
+            <View style={retailStyles.addressRow}>
+              <PandaIcon name="map-pin" size={12} color={colors.mutedForeground} strokeWidth={2} />
+              <Text numberOfLines={1} style={[retailStyles.addressText, { color: colors.mutedForeground }]}>
+                {addressLine}
+                {venue.distance ? ` · ${venue.distance}` : ''}
+              </Text>
+            </View>
+          ) : null}
+
+          {shopActions.length ? (
+            <View style={[retailStyles.actions, { borderTopColor: colors.border }]}>
+              {shopActions.map((action, index) => {
+                const isBusy = busy === action.kind;
+                const primary = index === 0;
+                const fg = primary ? colors.primaryForeground : colors.green800;
+                return (
+                  <Pressable
+                    key={`${action.kind}-${action.url}`}
+                    testID={`nh-action-${action.kind}-${venue.id}`}
+                    accessibilityRole="link"
+                    accessibilityLabel={`${action.label} for ${venue.name}`}
+                    accessibilityState={{ busy: isBusy, disabled: !!busy }}
+                    disabled={!!busy}
+                    onPress={(event) => { void runAction(event, action); }}
+                    style={({ pressed }) => [
+                      retailStyles.action,
+                      primary
+                        ? { backgroundColor: colors.green800 }
+                        : { backgroundColor: colors.secondary },
+                      (pressed || isBusy) && sharedStyles.iconPressed,
+                    ]}
+                  >
+                    <PandaIcon name={actionIcon[action.kind]} size={14} color={fg} strokeWidth={2} />
+                    <Text numberOfLines={1} style={[retailStyles.actionText, { color: fg }]}>
+                      {isBusy ? 'Opening' : action.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          ) : null}
+        </View>
+      </Pressable>
+    );
+  }
+
+  if (isShop) {
+    const shopActions = actions.filter((action) => action.kind === 'directions' || action.kind === 'website');
+    const thumb = compact ? 92 : 114;
+    const eyebrow = shopEyebrow(venue);
+    const meta = [eyebrow, addressLine, venue.rating ? `${venue.rating} rating` : '', venue.walkingTime || '', status.label]
+      .filter(Boolean)
+      .join(', ');
+
+    return (
+      <Pressable
+        testID={`non-hospitality-card-${venue.id}`}
+        accessibilityRole="button"
+        accessibilityLabel={`${venue.name}, shop${meta ? `, ${meta}` : ''}`}
+        onPress={onPress}
+        style={({ pressed }) => [
+          shopStyles.card,
+          compact && shopStyles.compactCard,
+          { backgroundColor: colors.card, borderColor: colors.border, shadowColor: colors.green950 },
+          pressed && sharedStyles.pressed,
+        ]}
+      >
+        <View style={shopStyles.top}>
+          <View style={[shopStyles.thumb, { width: thumb, height: thumb, borderColor: colors.border }]}>
+            <VenuePhoto
+              venue={venue}
+              venueId={venue.id}
+              venueName={venue.name}
+              height={thumb}
+              maxDimension={400}
+              photoVisibilitySurface={activitySurface === 'discovery' ? 'discovery' : undefined}
+              showPagination={false}
+            />
+            {venue.rating ? (
+              <View style={[shopStyles.ratingBadge, { backgroundColor: colors.photoOverlay }]}>
+                <PandaIcon name="star" size={10} color={colors.honey} strokeWidth={2.2} />
+                <Text style={[shopStyles.ratingText, { color: colors.photoCredit }]}>{venue.rating}</Text>
+              </View>
+            ) : null}
+          </View>
+
+          <View style={shopStyles.info}>
+            <View style={shopStyles.eyebrowRow}>
+              <View style={[shopStyles.eyebrowPill, { backgroundColor: colors.honeySoft }]}>
+                <View style={[shopStyles.eyebrowDot, { backgroundColor: colors.honey }]} />
+                <Text numberOfLines={1} style={[shopStyles.eyebrow, { color: colors.honeyInk }]}>
+                  {eyebrow}
+                </Text>
+              </View>
+            </View>
+
+            <Text
+              numberOfLines={2}
+              ellipsizeMode="tail"
+              style={[shopStyles.name, compact && shopStyles.compactName, { color: colors.foreground }]}
+            >
+              {venue.name}
+            </Text>
+
+            {addressLine ? (
+              <View style={shopStyles.addressRow}>
+                <PandaIcon name="map-pin" size={11} color={colors.mutedForeground} strokeWidth={2} />
+                <Text numberOfLines={1} style={[shopStyles.addressText, { color: colors.mutedForeground }]}>
+                  {addressLine}
+                </Text>
+              </View>
+            ) : null}
+
+            <View style={shopStyles.metaRow}>
+              {venue.walkingTime ? (
+                <View style={[sharedStyles.metaItem, sharedStyles.shrink]}>
+                  <PandaIcon name="walk" size={12} color={colors.mutedForeground} />
+                  <Text numberOfLines={1} style={[shopStyles.metaText, sharedStyles.shrink, { color: colors.mutedForeground }]}>
+                    {venue.walkingTime}
+                  </Text>
+                </View>
+              ) : null}
+              <View style={sharedStyles.metaItem}>
+                <View style={[shopStyles.statusDot, { backgroundColor: statusColor }]} />
+                <Text numberOfLines={1} style={[shopStyles.status, { color: statusColor }]}>{status.label}</Text>
+              </View>
+            </View>
+          </View>
+
           <Pressable
             testID={`save-${venue.id}`}
             accessibilityLabel={saved ? `Remove ${venue.name} from saved places` : `Save ${venue.name}`}
@@ -146,18 +368,12 @@ export function NonHospitalityCard({
             style={({ pressed }) => [
               shopStyles.save,
               { backgroundColor: saved ? colors.closedBackground : colors.secondary },
-              pressed && styles.iconPressed,
+              pressed && sharedStyles.iconPressed,
             ]}
           >
-            <Ionicons name={saved ? 'heart' : 'heart-outline'} size={18} color={saved ? colors.destructive : colors.honeyInk} />
+            <Ionicons name={saved ? 'heart' : 'heart-outline'} size={18} color={saved ? colors.destructive : colors.green800} />
           </Pressable>
         </View>
-
-        {venue.sourceAttribution ? (
-          <Text numberOfLines={1} style={[shopStyles.attribution, { color: colors.mutedForeground }]}>
-            {venue.sourceAttribution}
-          </Text>
-        ) : null}
 
         {shopActions.length ? (
           <View style={[shopStyles.actions, { borderTopColor: colors.border }]}>
@@ -179,7 +395,7 @@ export function NonHospitalityCard({
                     primary
                       ? { backgroundColor: colors.green800 }
                       : { backgroundColor: colors.secondary },
-                    (pressed || isBusy) && styles.iconPressed,
+                    (pressed || isBusy) && sharedStyles.iconPressed,
                   ]}
                 >
                   <PandaIcon name={actionIcon[action.kind]} size={13} color={fg} strokeWidth={2} />
@@ -195,10 +411,12 @@ export function NonHospitalityCard({
     );
   }
 
-  const photoHeight = compact ? 116 : 188;
+  const photoHeight = compact ? 116 : 176;
+  const badge = poiBadgeLabel(venue);
+  const verifiedAdmission = verifiedVisitInfo(venue)?.admission ? admissionLabel(venue) : null;
   const attractionMeta = [
     venue.type || venue.category,
-    venue.neighborhood,
+    addressLine,
     venue.rating ? `${venue.rating} stars` : '',
     status.label,
   ].filter(Boolean).join(', ');
@@ -210,25 +428,33 @@ export function NonHospitalityCard({
       accessibilityLabel={`${venue.name}, place of interest${attractionMeta ? `, ${attractionMeta}` : ''}`}
       onPress={onPress}
       style={({ pressed }) => [
-        attractionStyles.card,
-        compact && attractionStyles.compactCard,
+        poiStyles.card,
+        compact && poiStyles.compactCard,
         { backgroundColor: colors.card, borderColor: colors.border, shadowColor: colors.green950 },
-        pressed && styles.pressed,
+        pressed && sharedStyles.pressed,
       ]}
     >
-      <View style={[attractionStyles.hero, { height: photoHeight, backgroundColor: 'transparent' }]}>
-        <VenuePhoto venue={venue} venueId={venue.id} venueName={venue.name} height={photoHeight} />
+      <View style={[poiStyles.hero, { height: photoHeight }]}>
+        <VenuePhoto
+          venue={venue}
+          venueId={venue.id}
+          venueName={venue.name}
+          height={photoHeight}
+          maxDimension={400}
+          photoVisibilitySurface={activitySurface === 'discovery' ? 'discovery' : undefined}
+          showPagination={false}
+        />
         <LinearGradient
           pointerEvents="none"
           colors={['transparent', colors.photoOverlay]}
-          locations={[0.38, 1]}
+          locations={[0.4, 1]}
           style={StyleSheet.absoluteFillObject}
         />
-        <View style={attractionStyles.heroTop}>
-          <View style={[attractionStyles.kindTag, { backgroundColor: colors.photoOverlay, borderColor: colors.photoCredit }]}>
-            <PandaIcon name="map-pin" size={compact ? 11 : 13} color={colors.photoCredit} strokeWidth={2.2} />
-            <Text style={[attractionStyles.kindText, compact && attractionStyles.compactKindText, { color: colors.photoCredit }]}>
-              SIGHTSEEING
+        <View style={poiStyles.heroTop}>
+          <View style={[poiStyles.badge, { backgroundColor: colors.photoOverlay, borderColor: colors.photoCredit }]}>
+            <PandaIcon name="map-pin" size={compact ? 11 : 12} color={colors.honey} strokeWidth={2.2} />
+            <Text style={[poiStyles.badgeText, compact && poiStyles.compactBadgeText, { color: colors.photoCredit }]}>
+              {badge}
             </Text>
           </View>
           <Pressable
@@ -238,31 +464,36 @@ export function NonHospitalityCard({
             hitSlop={10}
             onPress={onSave}
             style={({ pressed }) => [
-              attractionStyles.heartButton,
-              compact && attractionStyles.compactHeart,
+              poiStyles.heartButton,
+              compact && poiStyles.compactHeart,
               { backgroundColor: colors.ivory },
-              pressed && styles.iconPressed,
+              pressed && sharedStyles.iconPressed,
             ]}
           >
-            <Ionicons name={saved ? 'heart' : 'heart-outline'} size={compact ? 17 : 19} color={saved ? colors.destructive : colors.green800} />
+            <Ionicons
+              name={saved ? 'heart' : 'heart-outline'}
+              size={compact ? 16 : 18}
+              color={saved ? colors.destructive : colors.green800}
+            />
           </Pressable>
         </View>
-        {(venue.rating || venue.walkingTime) ? (
-          <View style={attractionStyles.heroFacts}>
+
+        {(venue.rating || venue.walkingTime || venue.distance) ? (
+          <View style={poiStyles.heroBottom}>
             {venue.rating ? (
-              <View style={[attractionStyles.heroFact, { backgroundColor: colors.photoOverlay, borderColor: colors.photoCredit }]}>
-                <PandaIcon name="star" size={compact ? 12 : 14} color={colors.honey} strokeWidth={2.2} />
-                <Text style={[attractionStyles.heroFactText, compact && attractionStyles.compactHeroFactText, { color: colors.photoCredit }]}>
+              <View style={[poiStyles.heroPill, { backgroundColor: colors.photoOverlay }]}>
+                <PandaIcon name="star" size={12} color={colors.honey} strokeWidth={2.2} />
+                <Text style={[poiStyles.heroPillText, { color: colors.photoCredit }]}>
                   {venue.rating}
                   {venue.ratingCount > 0 ? ` · ${venue.ratingCount.toLocaleString()}` : ''}
                 </Text>
               </View>
             ) : null}
-            {venue.walkingTime ? (
-              <View style={[attractionStyles.heroFact, { backgroundColor: colors.photoOverlay, borderColor: colors.photoCredit }]}>
-                <PandaIcon name="walk" size={compact ? 12 : 14} color={colors.photoCredit} strokeWidth={2} />
-                <Text numberOfLines={1} style={[attractionStyles.heroFactText, compact && attractionStyles.compactHeroFactText, { color: colors.photoCredit }]}>
-                  {venue.walkingTime}
+            {(venue.walkingTime || venue.distance) ? (
+              <View style={[poiStyles.heroPill, { backgroundColor: colors.photoOverlay }]}>
+                <PandaIcon name="walk" size={12} color={colors.photoCredit} strokeWidth={2} />
+                <Text numberOfLines={1} style={[poiStyles.heroPillText, { color: colors.photoCredit }]}>
+                  {[venue.walkingTime, venue.distance].filter(Boolean).join(' · ')}
                 </Text>
               </View>
             ) : null}
@@ -270,53 +501,49 @@ export function NonHospitalityCard({
         ) : null}
       </View>
 
-      <View style={[attractionStyles.body, compact && attractionStyles.compactBody]}>
-        <View style={attractionStyles.titleRow}>
-          <View style={attractionStyles.titleBlock}>
+      <View style={[poiStyles.body, compact && poiStyles.compactBody]}>
+        <View style={poiStyles.headerRow}>
+          <View style={poiStyles.titleBlock}>
             <Text
               numberOfLines={2}
               ellipsizeMode="tail"
-              style={[attractionStyles.name, compact && attractionStyles.compactName, { color: colors.foreground }]}
+              style={[poiStyles.name, compact && poiStyles.compactName, { color: colors.foreground }]}
             >
               {venue.name}
             </Text>
-            <Text numberOfLines={1} style={[attractionStyles.typeText, compact && attractionStyles.compactTypeText, { color: colors.green700 }]}>
+            <Text numberOfLines={1} style={[poiStyles.typeText, compact && poiStyles.compactTypeText, { color: colors.green700 }]}>
               {venue.type || 'Place to visit'}
             </Text>
           </View>
-          <View style={[attractionStyles.detailCue, compact && attractionStyles.compactDetailCue, { backgroundColor: colors.secondary }]}>
-            <Feather name="arrow-up-right" size={compact ? 15 : 17} color={colors.green800} />
+          <View style={[poiStyles.statusPill, { backgroundColor: statusBg }]}>
+            <View style={[poiStyles.statusDot, { backgroundColor: statusColor }]} />
+            <Text numberOfLines={1} style={[poiStyles.statusText, { color: statusColor }]}>{status.label}</Text>
           </View>
         </View>
 
-        <View style={attractionStyles.infoRow}>
-          {(venue.neighborhood || venue.fullAddress) ? (
-            <View style={[attractionStyles.location, { backgroundColor: colors.secondary }]}>
-              <PandaIcon name="map-pin" size={12} color={colors.green800} strokeWidth={2.1} />
-              <Text numberOfLines={1} style={[attractionStyles.locationText, { color: colors.foreground }]}>
-                {venue.neighborhood || venue.fullAddress}
-              </Text>
-            </View>
-          ) : null}
-          <View style={[attractionStyles.statusPill, { backgroundColor: statusBg }]}>
-            <View style={[attractionStyles.statusDot, { backgroundColor: statusColor }]} />
-            <Text numberOfLines={1} style={[attractionStyles.statusText, { color: statusColor }]}>{status.label}</Text>
-          </View>
-        </View>
-
-        {!!admissionLabel(venue) && (
-          <View style={[attractionStyles.admission, { backgroundColor: colors.honeySoft }]}>
-            <PandaIcon name="calendar" size={13} color={colors.honeyInk} strokeWidth={2} />
-            <Text numberOfLines={2} style={[attractionStyles.admissionText, { color: colors.honeyInk }]}>
-              {admissionLabel(venue)}
+        {addressLine ? (
+          <View style={poiStyles.addressRow}>
+            <PandaIcon name="map-pin" size={12} color={colors.mutedForeground} strokeWidth={2} />
+            <Text numberOfLines={1} style={[poiStyles.addressText, { color: colors.mutedForeground }]}>
+              {addressLine}
             </Text>
           </View>
-        )}
+        ) : null}
+
+        {verifiedAdmission ? (
+          <View style={[poiStyles.admission, { backgroundColor: colors.honeySoft }]}>
+            <PandaIcon name="calendar" size={13} color={colors.honeyInk} strokeWidth={2} />
+            <Text numberOfLines={2} style={[poiStyles.admissionText, { color: colors.honeyInk }]}>
+              {verifiedAdmission}
+            </Text>
+          </View>
+        ) : null}
 
         {actions.length ? (
-          <View style={[attractionStyles.actions, compact && attractionStyles.compactActions]}>
-            {actions.map((action, index) => {
-              const primary = action.kind === 'directions' || (index === 0 && !actions.some(item => item.kind === 'directions'));
+          <View style={[poiStyles.actions, { borderTopColor: colors.border }]}>
+            {actions.slice(0, 3).map((action, index) => {
+              const primary = action.kind === 'directions'
+                || (index === 0 && !actions.some((item) => item.kind === 'directions'));
               const isBusy = busy === action.kind;
               const fg = primary ? colors.primaryForeground : colors.green800;
               return (
@@ -329,162 +556,242 @@ export function NonHospitalityCard({
                   disabled={!!busy}
                   onPress={(event) => { void runAction(event, action); }}
                   style={({ pressed }) => [
-                    attractionStyles.actionButton,
-                    compact && attractionStyles.compactAction,
-                    primary && attractionStyles.primaryAction,
+                    poiStyles.actionButton,
+                    compact && poiStyles.compactAction,
                     primary
                       ? { backgroundColor: colors.green800, borderColor: colors.green800 }
-                      : { backgroundColor: colors.card, borderColor: colors.border },
-                    (pressed || isBusy) && styles.iconPressed,
+                      : { backgroundColor: colors.secondary, borderColor: colors.border },
+                    (pressed || isBusy) && sharedStyles.iconPressed,
                   ]}
                 >
-                  <PandaIcon name={actionIcon[action.kind]} size={compact ? 13 : 15} color={fg} strokeWidth={2} />
-                  <Text numberOfLines={1} style={[attractionStyles.actionText, compact && attractionStyles.compactActionText, { color: fg }]}>
+                  <PandaIcon name={actionIcon[action.kind]} size={compact ? 12 : 14} color={fg} strokeWidth={2} />
+                  <Text numberOfLines={1} style={[poiStyles.actionText, compact && poiStyles.compactActionText, { color: fg }]}>
                     {isBusy ? 'Opening' : action.label}
                   </Text>
-                  {primary ? <Feather name="arrow-right" size={14} color={fg} /> : null}
                 </Pressable>
               );
             })}
           </View>
         ) : null}
 
-        {venue.sourceAttribution ? (
-          <Text numberOfLines={1} style={[attractionStyles.attribution, { color: colors.mutedForeground }]}>
-            {venue.sourceAttribution}
-          </Text>
+        {actions.length > 3 ? (
+          <View style={poiStyles.extraActions}>
+            {actions.slice(3).map((action) => {
+              const isBusy = busy === action.kind;
+              return (
+                <Pressable
+                  key={`${action.kind}-${action.url}`}
+                  testID={`nh-action-${action.kind}-${venue.id}`}
+                  accessibilityRole="link"
+                  accessibilityLabel={`${action.label} for ${venue.name}`}
+                  accessibilityState={{ busy: isBusy, disabled: !!busy }}
+                  disabled={!!busy}
+                  onPress={(event) => { void runAction(event, action); }}
+                  style={({ pressed }) => [
+                    poiStyles.extraActionButton,
+                    { backgroundColor: colors.goldSoft, borderColor: colors.goldLine },
+                    (pressed || isBusy) && sharedStyles.iconPressed,
+                  ]}
+                >
+                  <PandaIcon name={actionIcon[action.kind]} size={13} color={colors.honeyInk} strokeWidth={2} />
+                  <Text numberOfLines={1} style={[poiStyles.actionText, { color: colors.honeyInk }]}>
+                    {isBusy ? 'Opening' : action.label}
+                  </Text>
+                  <Feather name="arrow-up-right" size={13} color={colors.honeyInk} />
+                </Pressable>
+              );
+            })}
+          </View>
         ) : null}
       </View>
     </Pressable>
   );
 }
 
-const styles = StyleSheet.create({
+const sharedStyles = StyleSheet.create({
+  pressed: { opacity: 0.92, transform: [{ scale: 0.986 }] },
+  iconPressed: { opacity: 0.65, transform: [{ scale: 0.96 }] },
+  metaItem: { alignItems: 'center', flexDirection: 'row', gap: 4 },
+  shrink: { flexShrink: 1 },
+});
+
+const retailStyles = StyleSheet.create({
   card: {
-    borderWidth: 1,
     borderRadius: 22,
+    borderWidth: 1,
     elevation: 3,
     overflow: 'hidden',
     shadowOffset: { width: 0, height: 8 },
     shadowOpacity: 0.1,
-    shadowRadius: 16,
+    shadowRadius: 14,
     width: '100%',
   },
-  compactCard: { borderRadius: 16 },
-  pressed: { opacity: 0.9, transform: [{ scale: 0.985 }] },
-  photo: { overflow: 'hidden', position: 'relative' },
-  kindTag: {
+  compactCard: { borderRadius: 18 },
+  hero: { overflow: 'hidden', position: 'relative', width: '100%' },
+  heroTop: {
     alignItems: 'center',
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    left: 12,
+    position: 'absolute',
+    right: 12,
+    top: 10,
+  },
+  badge: {
     borderRadius: 999,
     borderWidth: 1,
-    flexDirection: 'row',
-    gap: 5,
-    left: 10,
-    maxWidth: '70%',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    position: 'absolute',
-    top: 10,
-    zIndex: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
   },
-  compactKindTag: { gap: 3, left: 7, paddingHorizontal: 6, paddingVertical: 3, top: 7 },
-  kindText: { fontFamily: 'Inter_700Bold', fontSize: 9, letterSpacing: 1.1 },
-  compactKindText: { fontSize: 7.5, letterSpacing: 0.8 },
+  badgeText: { fontFamily: 'Inter_700Bold', fontSize: 9.5, letterSpacing: 1.2 },
   heartButton: {
     alignItems: 'center',
-    borderRadius: 17,
-    height: 34,
+    borderRadius: 20,
+    height: 38,
     justifyContent: 'center',
-    position: 'absolute',
-    right: 9,
-    top: 8,
-    width: 34,
-    zIndex: 12,
+    width: 38,
   },
-  compactHeart: { borderRadius: 14, height: 28, right: 6, top: 6, width: 28 },
-  iconPressed: { opacity: 0.6, transform: [{ scale: 0.95 }] },
-  band: { height: 3, width: '100%' },
-  body: { padding: 13 },
-  compactBody: { padding: 9 },
-  name: { fontFamily: 'serif', fontSize: 18, letterSpacing: -0.4, lineHeight: 22 },
-  compactName: { fontSize: 15, lineHeight: 18.5 },
-  typeText: { fontFamily: 'Inter_600SemiBold', fontSize: 11, letterSpacing: 0.3, marginTop: 4 },
-  metaRow: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 7 },
-  compactMetaRow: { gap: 6, marginTop: 5 },
-  metaItem: { alignItems: 'center', flexDirection: 'row', gap: 4 },
-  shrink: { flexShrink: 1 },
-  metaText: { fontFamily: 'Inter_600SemiBold', fontSize: 12 },
-  compactMeta: { fontSize: 10 },
-  statusPill: {
+  compactHeart: { borderRadius: 17, height: 34, width: 34 },
+  heroBottom: {
     alignItems: 'center',
-    alignSelf: 'flex-start',
+    bottom: 10,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    left: 12,
+    position: 'absolute',
+    right: 12,
+  },
+  heroPill: {
+    alignItems: 'center',
     borderRadius: 999,
     flexDirection: 'row',
-    gap: 4,
-    marginTop: 8,
+    gap: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+  },
+  heroPillText: { fontFamily: 'Inter_600SemiBold', fontSize: 11 },
+  body: { gap: 8, padding: 14 },
+  compactBody: { gap: 6, padding: 11 },
+  headerRow: { alignItems: 'flex-start', flexDirection: 'row', gap: 10 },
+  titleBlock: { flex: 1, minWidth: 0 },
+  name: { fontFamily: 'Inter_700Bold', fontSize: 18, letterSpacing: -0.4, lineHeight: 22 },
+  compactName: { fontSize: 15.5, lineHeight: 19 },
+  type: { fontFamily: 'Inter_600SemiBold', fontSize: 11.5, letterSpacing: 0.25, marginTop: 2 },
+  statusPill: {
+    alignItems: 'center',
+    borderRadius: 999,
+    flexDirection: 'row',
+    gap: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+  },
+  statusDot: { borderRadius: 3.5, height: 6.5, width: 6.5 },
+  statusText: { fontFamily: 'Inter_600SemiBold', fontSize: 10.5 },
+  addressRow: { alignItems: 'center', flexDirection: 'row', gap: 5 },
+  addressText: { flex: 1, fontFamily: 'Inter_500Medium', fontSize: 12 },
+  actions: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 4,
+    paddingTop: 10,
+  },
+  action: {
+    alignItems: 'center',
+    borderRadius: 12,
+    flex: 1,
+    flexDirection: 'row',
+    gap: 6,
+    justifyContent: 'center',
+    minHeight: 42,
+    paddingHorizontal: 10,
+  },
+  actionText: { flexShrink: 1, fontFamily: 'Inter_600SemiBold', fontSize: 12.5 },
+});
+
+const shopStyles = StyleSheet.create({
+  card: {
+    borderRadius: 20,
+    borderWidth: 1,
+    elevation: 2,
+    padding: 12,
+    shadowOffset: { width: 0, height: 5 },
+    shadowOpacity: 0.08,
+    shadowRadius: 12,
+    width: '100%',
+  },
+  compactCard: { borderRadius: 16, padding: 10 },
+  top: { alignItems: 'flex-start', flexDirection: 'row', gap: 12 },
+  thumb: { borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden', position: 'relative' },
+  ratingBadge: {
+    alignItems: 'center',
+    borderRadius: 999,
+    bottom: 6,
+    flexDirection: 'row',
+    gap: 3,
+    left: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 3,
+    position: 'absolute',
+  },
+  ratingText: { fontFamily: 'Inter_700Bold', fontSize: 10 },
+  info: { flex: 1, gap: 5, minWidth: 0, paddingTop: 1 },
+  eyebrowRow: { alignItems: 'center', flexDirection: 'row' },
+  eyebrowPill: {
+    alignItems: 'center',
+    borderRadius: 999,
+    flexDirection: 'row',
+    gap: 5,
     paddingHorizontal: 8,
     paddingVertical: 3,
   },
-  compactStatus: { marginTop: 6, paddingHorizontal: 6, paddingVertical: 2 },
-  statusText: { fontFamily: 'Inter_600SemiBold', fontSize: 11 },
-  attribution: { fontFamily: 'Inter_400Regular', fontSize: 10, marginTop: 4 },
-  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 7, marginTop: 11 },
-  compactActions: { gap: 5, marginTop: 8 },
-  actionButton: {
+  eyebrowDot: { borderRadius: 3, height: 5, width: 5 },
+  eyebrow: { flexShrink: 1, fontFamily: 'Inter_700Bold', fontSize: 9, letterSpacing: 1 },
+  name: { fontFamily: 'Inter_700Bold', fontSize: 16.5, letterSpacing: -0.25, lineHeight: 20.5 },
+  compactName: { fontSize: 14.5, lineHeight: 18 },
+  addressRow: { alignItems: 'center', flexDirection: 'row', gap: 4 },
+  addressText: { flex: 1, fontFamily: 'Inter_500Medium', fontSize: 11.5 },
+  metaRow: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 1 },
+  metaText: { fontFamily: 'Inter_600SemiBold', fontSize: 11.5 },
+  statusDot: { borderRadius: 3, height: 6, width: 6 },
+  status: { fontFamily: 'Inter_600SemiBold', fontSize: 11.5 },
+  save: { alignItems: 'center', borderRadius: 19, height: 38, justifyContent: 'center', width: 38 },
+  actions: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 10,
+    paddingTop: 10,
+  },
+  action: {
     alignItems: 'center',
     borderRadius: 12,
-    borderWidth: 1,
-    flexBasis: 0,
+    flex: 1,
     flexDirection: 'row',
-    flexGrow: 1,
     gap: 5,
     justifyContent: 'center',
-    minHeight: 38,
-    minWidth: 92,
-    paddingHorizontal: 9,
+    minHeight: 42,
+    paddingHorizontal: 8,
   },
-  compactAction: { borderRadius: 10, gap: 4, minHeight: 32, minWidth: 0, paddingHorizontal: 6 },
-  actionText: { flexShrink: 1, fontFamily: 'Inter_600SemiBold', fontSize: 12.5 },
-  compactActionText: { fontSize: 10.5 },
-});
-
-
-const shopStyles = StyleSheet.create({
-  card: { borderRadius: 18, padding: 10, elevation: 2, shadowOpacity: 0.07, shadowRadius: 10, shadowOffset: { width: 0, height: 4 } },
-  top: { flexDirection: 'row', gap: 12, alignItems: 'flex-start' },
-  thumb: { borderRadius: 13, overflow: 'hidden' },
-  info: { flex: 1, minWidth: 0, gap: 5, paddingTop: 2 },
-  eyebrowRow: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingRight: 4 },
-  eyebrowDot: { width: 5, height: 5, borderRadius: 3 },
-  eyebrow: { flexShrink: 1, fontFamily: 'Inter_700Bold', fontSize: 9.5, letterSpacing: 1 },
-  name: { fontFamily: 'Inter_700Bold', fontSize: 16, lineHeight: 20, letterSpacing: -0.2 },
-  compactName: { fontSize: 14, lineHeight: 18 },
-  metaRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 10 },
-  metaText: { fontFamily: 'Inter_600SemiBold', fontSize: 12 },
-  statusDot: { width: 6, height: 6, borderRadius: 3 },
-  status: { fontFamily: 'Inter_600SemiBold', fontSize: 11.5 },
-  save: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
-  attribution: { fontFamily: 'Inter_400Regular', fontSize: 10, marginTop: 6 },
-  actions: { flexDirection: 'row', gap: 6, marginTop: 10, paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth },
-  action: { flex: 1, minHeight: 44, borderRadius: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, paddingHorizontal: 6 },
   actionText: { flexShrink: 1, fontFamily: 'Inter_600SemiBold', fontSize: 12.5 },
 });
 
-const attractionStyles = StyleSheet.create({
+const poiStyles = StyleSheet.create({
   card: {
     borderRadius: 24,
     borderWidth: 1,
     elevation: 4,
     overflow: 'hidden',
     shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.12,
-    shadowRadius: 18,
+    shadowOpacity: 0.11,
+    shadowRadius: 16,
     width: '100%',
   },
-  compactCard: { borderRadius: 18, shadowOpacity: 0.08, shadowRadius: 12 },
+  compactCard: { borderRadius: 18, shadowOpacity: 0.08, shadowRadius: 10 },
   hero: { overflow: 'hidden', position: 'relative', width: '100%' },
   heroTop: {
-    alignItems: 'flex-start',
+    alignItems: 'center',
     flexDirection: 'row',
     justifyContent: 'space-between',
     left: 12,
@@ -492,68 +799,99 @@ const attractionStyles = StyleSheet.create({
     right: 12,
     top: 12,
   },
-  kindTag: {
-    alignItems: 'center',
-    borderRadius: 999,
-    borderWidth: 1,
-    flexDirection: 'row',
-    gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-  },
-  kindText: { fontFamily: 'Inter_700Bold', fontSize: 9, letterSpacing: 1.15 },
-  compactKindText: { fontSize: 8, letterSpacing: 0.8 },
-  heartButton: { alignItems: 'center', borderRadius: 22, height: 44, justifyContent: 'center', width: 44 },
-  compactHeart: { borderRadius: 18, height: 36, width: 36 },
-  heroFacts: { alignItems: 'center', bottom: 12, flexDirection: 'row', flexWrap: 'wrap', gap: 8, left: 13, position: 'absolute', right: 13 },
-  heroFact: {
+  badge: {
     alignItems: 'center',
     borderRadius: 999,
     borderWidth: StyleSheet.hairlineWidth,
     flexDirection: 'row',
-    gap: 6,
-    maxWidth: '100%',
+    gap: 5,
     paddingHorizontal: 10,
-    paddingVertical: 7,
+    paddingVertical: 6,
   },
-  heroFactText: { fontFamily: 'Inter_600SemiBold', fontSize: 11.5 },
-  compactHeroFactText: { fontSize: 10 },
-  body: { gap: 12, padding: 16 },
-  compactBody: { gap: 8, padding: 11 },
-  titleRow: { alignItems: 'center', flexDirection: 'row', gap: 10 },
+  badgeText: { fontFamily: 'Inter_700Bold', fontSize: 9.5, letterSpacing: 1.15 },
+  compactBadgeText: { fontSize: 8.5, letterSpacing: 0.8 },
+  heartButton: { alignItems: 'center', borderRadius: 20, height: 40, justifyContent: 'center', width: 40 },
+  compactHeart: { borderRadius: 17, height: 34, width: 34 },
+  heroBottom: {
+    alignItems: 'center',
+    bottom: 11,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 7,
+    left: 12,
+    position: 'absolute',
+    right: 12,
+  },
+  heroPill: {
+    alignItems: 'center',
+    borderRadius: 999,
+    flexDirection: 'row',
+    gap: 5,
+    maxWidth: '100%',
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+  },
+  heroPillText: { fontFamily: 'Inter_600SemiBold', fontSize: 11 },
+  body: { gap: 9, padding: 15 },
+  compactBody: { gap: 7, padding: 11 },
+  headerRow: { alignItems: 'flex-start', flexDirection: 'row', gap: 10 },
   titleBlock: { flex: 1, minWidth: 0 },
-  name: { fontFamily: 'Inter_700Bold', fontSize: 20, letterSpacing: -0.55, lineHeight: 25 },
+  name: { fontFamily: 'Inter_700Bold', fontSize: 19, letterSpacing: -0.45, lineHeight: 24 },
   compactName: { fontSize: 16, lineHeight: 20 },
-  typeText: { fontFamily: 'Inter_600SemiBold', fontSize: 12, letterSpacing: 0.2, marginTop: 4, textTransform: 'uppercase' },
-  compactTypeText: { fontSize: 10.5, marginTop: 2 },
-  detailCue: { alignItems: 'center', borderRadius: 18, height: 36, justifyContent: 'center', width: 36 },
-  compactDetailCue: { borderRadius: 15, height: 30, width: 30 },
-  infoRow: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  location: { alignItems: 'center', borderRadius: 999, flexDirection: 'row', flex: 1, gap: 5, minWidth: 120, paddingHorizontal: 10, paddingVertical: 7 },
-  locationText: { flexShrink: 1, fontFamily: 'Inter_500Medium', fontSize: 11.5 },
-  statusPill: { alignItems: 'center', borderRadius: 999, flexDirection: 'row', gap: 6, paddingHorizontal: 10, paddingVertical: 7 },
-  statusDot: { borderRadius: 4, height: 7, width: 7 },
-  statusText: { fontFamily: 'Inter_600SemiBold', fontSize: 11 },
-  admission: { alignItems: 'flex-start', borderRadius: 13, flexDirection: 'row', gap: 8, paddingHorizontal: 11, paddingVertical: 9 },
+  typeText: { fontFamily: 'Inter_600SemiBold', fontSize: 11.5, letterSpacing: 0.25, marginTop: 2 },
+  compactTypeText: { fontSize: 10.5 },
+  statusPill: {
+    alignItems: 'center',
+    borderRadius: 999,
+    flexDirection: 'row',
+    gap: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+  },
+  statusDot: { borderRadius: 3.5, height: 6.5, width: 6.5 },
+  statusText: { fontFamily: 'Inter_600SemiBold', fontSize: 10.5 },
+  addressRow: { alignItems: 'center', flexDirection: 'row', gap: 5 },
+  addressText: { flex: 1, fontFamily: 'Inter_500Medium', fontSize: 12 },
+  admission: {
+    alignItems: 'flex-start',
+    borderRadius: 12,
+    flexDirection: 'row',
+    gap: 7,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
   admissionText: { flex: 1, fontFamily: 'Inter_600SemiBold', fontSize: 11.5, lineHeight: 16 },
-  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  compactActions: { gap: 6 },
+  actions: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    flexDirection: 'row',
+    gap: 7,
+    marginTop: 2,
+    paddingTop: 10,
+  },
   actionButton: {
     alignItems: 'center',
-    borderRadius: 13,
+    borderRadius: 12,
     borderWidth: 1,
-    flexBasis: '45%',
+    flex: 1,
     flexDirection: 'row',
-    flexGrow: 1,
-    gap: 7,
+    gap: 5,
     justifyContent: 'center',
-    minHeight: 44,
-    minWidth: 132,
+    minHeight: 42,
+    paddingHorizontal: 8,
+  },
+  compactAction: { borderRadius: 10, gap: 4, minHeight: 36, paddingHorizontal: 6 },
+  actionText: { flexShrink: 1, fontFamily: 'Inter_600SemiBold', fontSize: 12 },
+  compactActionText: { fontSize: 10.5 },
+  extraActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
+  extraActionButton: {
+    alignItems: 'center',
+    borderRadius: 12,
+    borderWidth: 1,
+    flex: 1,
+    flexDirection: 'row',
+    gap: 6,
+    justifyContent: 'center',
+    minHeight: 40,
     paddingHorizontal: 10,
   },
-  primaryAction: { flexBasis: '100%', justifyContent: 'space-between', minHeight: 48, paddingHorizontal: 15 },
-  compactAction: { borderRadius: 11, gap: 5, minHeight: 38, minWidth: 120, paddingHorizontal: 8 },
-  actionText: { flexShrink: 1, fontFamily: 'Inter_600SemiBold', fontSize: 12.5 },
-  compactActionText: { fontSize: 10.5 },
-  attribution: { fontFamily: 'Inter_400Regular', fontSize: 9.5, marginTop: -2 },
 });

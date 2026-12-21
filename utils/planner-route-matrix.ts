@@ -44,6 +44,28 @@ export function estimatePlannerWalkingMinutes(
   return Math.max(1, Math.ceil(distanceMeters / 80));
 }
 
+/** Distance-based transit estimate when live Google transit duration is unavailable. */
+export function estimatePlannerTransitMinutes(
+  origin: PlannerRouteOrigin,
+  destination: Pick<Venue, 'latitude' | 'longitude'>,
+) {
+  if (typeof origin === 'string') return null;
+  const distanceMeters = plannerDistanceMeters(origin, destination);
+  if (!Number.isFinite(distanceMeters)) return null;
+  return Math.max(5, Math.ceil(distanceMeters / 260) + 4);
+}
+
+/** Distance-based drive/Uber estimate when live Google drive duration is unavailable. */
+export function estimatePlannerDriveMinutes(
+  origin: PlannerRouteOrigin,
+  destination: Pick<Venue, 'latitude' | 'longitude'>,
+) {
+  if (typeof origin === 'string') return null;
+  const distanceMeters = plannerDistanceMeters(origin, destination);
+  if (!Number.isFinite(distanceMeters)) return null;
+  return Math.max(4, Math.ceil(distanceMeters / 330) + 2);
+}
+
 function hasOwn(values: Record<string, number | null> | undefined, id: string) {
   return Boolean(values && Object.prototype.hasOwnProperty.call(values, id));
 }
