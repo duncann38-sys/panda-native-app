@@ -31,6 +31,7 @@ test('venue ratings and visible photo surfaces expose panda marks and loading st
   assert.doesNotMatch(detail, /[★☆]/);
   assert.match(photo, /visibilityFallbackKey === visibilityKey/);
   assert.match(photo, /PHOTO_VISIBILITY_START_FALLBACK_MS/);
+  assert.match(photo, /Math\.min\(maxDimension, 320\)/);
   assert.match(carousel, /venue-photo-loading-/);
   assert.match(gallery, /gallery-photo-loading-/);
   assert.match(discovery, /discovery-initial-batch-loading/);

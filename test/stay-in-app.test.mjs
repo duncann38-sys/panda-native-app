@@ -9,6 +9,7 @@ test('Discovery loads at the visible end and keeps the 100-result category cap',
   const continuity = read('../utils/discovery-continuity.ts');
   const search = read('../utils/live-discovery-search.ts');
   assert.match(screen, /onScroll=\{\(event\)/);
+  assert.match(screen, /removeClippedSubviews=\{false\}[\s\S]{0,80}windowSize=\{9\}/);
   assert.match(screen, /FEED_BOTTOM_CLEARANCE/);
   assert.match(continuity, /shouldLoadMoreDiscoveryPage/);
   assert.match(search, /LIVE_DISCOVERY_CATEGORY_LIMIT = 100/);
@@ -19,6 +20,7 @@ test('Stays never shows phone-area cards after another location is selected', ()
   assert.match(screen, /staySearchResults === null\) return staySearchLocation\.trim\(\) \? \[\] : filteredVenues/);
   assert.match(screen, /staySearchRequestId\.current \+= 1/);
   assert.match(screen, /setStaySearchResults\(\[\]\)/);
+  assert.match(screen, /hasNamedLocation \? null : coordinates/);
 });
 
 test('Expedia booking, Airbnb search, and directions stay inside Panda', () => {
@@ -27,7 +29,7 @@ test('Expedia booking, Airbnb search, and directions stay inside Panda', () => {
   const browser = read('../app/stay/search.tsx');
   assert.doesNotMatch(screen, /WebBrowser\.openBrowserAsync/);
   assert.ok(screen.includes("pathname: '/stay/search', params: { provider: 'airbnb'"));
-  assert.ok(screen.includes('radiusKm: 20'));
+  assert.ok(screen.includes('radiusKm: STAY_SEARCH_RADIUS_METERS / 1000'));
   assert.ok(screen.includes('onBook={() =>'));
   assert.ok(screen.includes('onOpenPhotos={() =>'));
   assert.ok(detail.includes("pathname: '/stay/search', params: { provider: 'expedia'"));
@@ -40,13 +42,15 @@ test('Expedia booking, Airbnb search, and directions stay inside Panda', () => {
 test('Stays show swipeable property photos and retain up to ten provider images', () => {
   const row = read('../components/StaySuggestionRow.tsx');
   const mapping = read('../utils/stay-search.ts');
-  assert.match(row, /prefetchAdjacentPhotos showPagination=\{false\}/);
+  assert.match(row, /maxDimension=\{500\}[^>]*showPagination=\{false\}/);
+  assert.doesNotMatch(row, /prefetchAdjacentPhotos/);
   assert.match(row, /stay-photos-/);
   assert.match(row, /stay-book-/);
   assert.match(mapping, /slice\(0, 10\)/);
   const gallery = read('../app/stay/photos/[id].tsx');
   assert.match(gallery, /maxDimension=\{1600\}/);
   assert.match(gallery, /showPagination=\{false\}/);
+  assert.match(gallery, /prefetchAdjacentPhotos/);
   assert.match(gallery, /stay-photo-gallery-close/);
 });
 

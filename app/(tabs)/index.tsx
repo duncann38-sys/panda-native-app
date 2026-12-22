@@ -39,7 +39,15 @@ import { SuggestionRow } from '@/components/SuggestionRow';
 import { StaySuggestionRow } from '@/components/StaySuggestionRow';
 import { StaySearchPanel } from '@/components/StaySearchPanel';
 import { airbnbSearchUrl, expediaSearchUrl } from '@/utils/stay-booking';
-import { fetchLiveStayOffers, mapStayOffersToVenues, stayCurrencyForCountry, type StaySearchInput } from '@/utils/stay-search';
+import {
+  collectStayPropertyPages,
+  fetchLiveStayOffers,
+  mapStayOffersToVenues,
+  mergeStaySearchResults,
+  stayCurrencyForCountry,
+  stayPropertySearchQueries,
+  type StaySearchInput,
+} from '@/utils/stay-search';
 import { getPandaTimeEmoji, getPandaTimeLabel, getPandaTimeMode } from '@/constants/panda-time';
 import { PANDA_DISCOVERY_API, PANDA_RUNTIME_API } from '@/constants/services';
 import { useLiveVenues } from '@/context/live-venues';
@@ -121,6 +129,7 @@ const categories: Array<{
 ];
 
 const MAX_LOCAL_PARTNER_DISTANCE_METERS = Math.max(...LIVE_DISCOVERY_EXPANSION_RINGS_KM) * 1000;
+const STAY_SEARCH_RADIUS_METERS = 8_000;
 const FEED_BOTTOM_CLEARANCE = 410;
 
 type LiveVenueResult = {
@@ -673,6 +682,7 @@ export default function DiscoverScreen() {
   const [deviceCountryCode, setDeviceCountryCode] = useState('GB');
   const staySearchSessionId = useRef('stay-' + Date.now().toString() + '-' + Math.random().toString(36).slice(2, 10));
   const staySearchRequestId = useRef(0);
+  const staySearchAbortController = useRef<AbortController | null>(null);
   const activeCategoryRef = useRef<TopCategory>(category);
   activeCategoryRef.current = category;
   const [priceFilter, setPriceFilter] = useState<'Any price' | '£' | '££' | '£££' | '££££'>('Any price');
@@ -1378,6 +1388,8 @@ export default function DiscoverScreen() {
       }
     }
     if (nextCategory !== 'Stays' && category === 'Stays') {
+      staySearchAbortController.current?.abort();
+      staySearchAbortController.current = null;
       staySearchRequestId.current += 1;
       setStaySearchResults(null);
       setStaySearchMessage(null);
@@ -1393,11 +1405,16 @@ export default function DiscoverScreen() {
   }, [category, loadExpandedCategory, setLiveVenues]);
 
   const searchStayAvailability = useCallback(async (search: StaySearchInput) => {
+    staySearchAbortController.current?.abort();
+    const searchController = new AbortController();
+    staySearchAbortController.current = searchController;
     const requestId = ++staySearchRequestId.current;
     setStaySearchInput(search);
-    const selectedCoordinates = Number.isFinite(search.latitude) && Number.isFinite(search.longitude)
+    const hasSelectedCoordinates = Number.isFinite(search.latitude) && Number.isFinite(search.longitude);
+    const hasNamedLocation = Boolean(search.location?.trim());
+    const selectedCoordinates = hasSelectedCoordinates
       ? { latitude: search.latitude as number, longitude: search.longitude as number }
-      : coordinates;
+      : hasNamedLocation ? null : coordinates;
     const area = search.location?.trim()
       || (liveArea && !/^(nearby|your location)$/i.test(liveArea) ? liveArea : 'London');
     const countryCode = /^[A-Za-z]{2}$/.test(search.countryCode ?? '')
@@ -1405,7 +1422,7 @@ export default function DiscoverScreen() {
       : deviceCountryCode;
     setStaySearchLocation(area);
     setStaySearchFallbackUrl(expediaSearchUrl(area, search));
-    setStaySearchMessage(null);
+    setStaySearchMessage(`Searching hotels in ${area} and checking live room rates…`);
     setStaySearchFailure(null);
     setStaySearchResults([]);
     setStaySearchLoading(true);
@@ -1413,38 +1430,106 @@ export default function DiscoverScreen() {
       setStaySearchFailure('location_unavailable');
       setStaySearchMessage('Location is not available yet. Enable location or choose a city.');
       setStaySearchLoading(false);
+      if (staySearchAbortController.current === searchController) {
+        staySearchAbortController.current = null;
+      }
       return;
     }
-    try {
-      const offers = await fetchLiveStayOffers(PANDA_RUNTIME_API, {
+
+    let directoryVenues: Venue[] = [];
+    let offerVenues: Venue[] = [];
+    let offerFailure: string | null = null;
+    const publishResults = () => {
+      if (requestId === staySearchRequestId.current) {
+        setStaySearchResults(mergeStaySearchResults(directoryVenues, offerVenues));
+      }
+    };
+    const origin = { lat: selectedCoordinates.latitude, lng: selectedCoordinates.longitude };
+    const queries = stayPropertySearchQueries(area);
+    const offerSearch = fetchLiveStayOffers(PANDA_RUNTIME_API, {
         ...search,
         location: area,
         latitude: selectedCoordinates.latitude,
         longitude: selectedCoordinates.longitude,
-        radiusKm: 20,
+        radiusKm: STAY_SEARCH_RADIUS_METERS / 1000,
         currency: stayCurrencyForCountry(countryCode),
         countryCode,
         sessionId: staySearchSessionId.current,
+      }, fetch, searchController.signal).then(offers => {
+        offerVenues = mapStayOffersToVenues(offers);
+        publishResults();
+      }).catch(error => {
+        offerFailure = String((error as { code?: unknown } | null)?.code ?? 'expedia_unavailable');
+        publishResults();
       });
-      if (requestId !== staySearchRequestId.current) return;
-      const venues = mapStayOffersToVenues(offers);
-      setStaySearchFailure(null);
-      setStaySearchResults(venues);
-      setStaySearchMessage(venues.length
-        ? 'Live room rates for your selected dates.'
-        : 'No rooms were found for those dates. Try other dates or check Expedia directly.');
-    } catch (error) {
-      if (requestId !== staySearchRequestId.current) return;
-      const code = String((error as { code?: unknown } | null)?.code ?? '');
-      setStaySearchFailure(code || 'expedia_unavailable');
-      setStaySearchResults([]);
-      setStaySearchMessage(code === 'expedia_not_configured'
-        ? 'Live prices are not connected yet. You can still check Expedia for these dates.'
-        : 'Live prices could not load right now. You can check Expedia for these dates.');
-    } finally {
-      if (requestId === staySearchRequestId.current) setStaySearchLoading(false);
+
+    let directoryFailure: string | null = null;
+    try {
+      const result = await collectStayPropertyPages(queries, async (query, pageToken) => {
+        const page = await fetchLiveSearchPage(
+          'Stays',
+          origin,
+          pageToken ? { ringIndex: -1, pageToken } : undefined,
+          reserveDiscoveryRequest,
+          searchController.signal,
+          false,
+          query,
+        );
+        const queryRank = queries.indexOf(query);
+        const localVenues = eligibleSearchPageVenues(
+          page.venues,
+          { latitude: selectedCoordinates.latitude, longitude: selectedCoordinates.longitude },
+          area,
+          'Stays',
+        ).flatMap(venue => {
+          if (!Number.isFinite(venue.latitude) || !Number.isFinite(venue.longitude)) return [];
+          const distanceMeters = distanceInMeters(
+            { latitude: selectedCoordinates.latitude, longitude: selectedCoordinates.longitude },
+            { latitude: venue.latitude!, longitude: venue.longitude! },
+          );
+          if (distanceMeters > STAY_SEARCH_RADIUS_METERS) return [];
+          return [{ ...venue, distanceMeters, staySearchRelevance: queryRank }];
+        });
+        return {
+          venues: localVenues,
+          nextPageToken: page.nextPageToken,
+          failure: page.failure,
+        };
+      }, {
+        limit: LIVE_DISCOVERY_CATEGORY_LIMIT,
+        maxPagesPerQuery: 3,
+        onPage: venues => {
+          directoryVenues = venues;
+          publishResults();
+        },
+      });
+      directoryVenues = result.venues;
+      const firstFailure = result.failures.find(failure => failure && typeof failure === 'object');
+      directoryFailure = firstFailure
+        ? String((firstFailure as { code?: unknown }).code ?? 'hotel_search_unavailable')
+        : null;
+      publishResults();
+    } catch {
+      directoryFailure = 'hotel_search_unavailable';
     }
-  }, [coordinates, deviceCountryCode, liveArea]);
+
+    await offerSearch;
+    if (requestId !== staySearchRequestId.current) return;
+    const results = mergeStaySearchResults(directoryVenues, offerVenues);
+    setStaySearchResults(results);
+    setStaySearchFailure(results.length ? offerFailure : offerFailure || directoryFailure || 'no_hotels_found');
+    setStaySearchMessage(results.length
+      ? offerVenues.length
+        ? `Hotels and live room rates near ${area}.`
+        : offerFailure === 'expedia_not_configured'
+          ? `Hotels near ${area}. Live prices are not connected yet; booking options stay inside Panda.`
+          : `Hotels near ${area}. Live rates are unavailable right now; booking options stay inside Panda.`
+      : `No hotels were found near ${area}. Try another area or dates.`);
+    setStaySearchLoading(false);
+    if (staySearchAbortController.current === searchController) {
+      staySearchAbortController.current = null;
+    }
+  }, [coordinates, deviceCountryCode, liveArea, reserveDiscoveryRequest]);
   useEffect(() => {
     if (category === 'All' && liveDiscoveryState === 'ready' && !loadedCategories.current.has('All')) {
       void loadLiveVenues(false);
@@ -1472,6 +1557,7 @@ export default function DiscoverScreen() {
   useEffect(() => () => {
     foregroundDiscovery.current.cancel();
     initialDiscovery.current.cancel();
+    staySearchAbortController.current?.abort();
   }, []);
 
   useEffect(() => {
@@ -1632,9 +1718,17 @@ export default function DiscoverScreen() {
     if (category !== 'Stays') return filteredVenues;
     if (staySearchResults === null) return staySearchLocation.trim() ? [] : filteredVenues;
     const results = [...staySearchResults];
-    return results.sort((a, b) => sortBy === 'Nearest'
-      ? Number(a.distanceMeters) - Number(b.distanceMeters)
-      : (Number.parseFloat(b.rating) || 0) - (Number.parseFloat(a.rating) || 0));
+    return results.sort((a, b) => {
+      const hotelClassDifference = (Number(b.hotelStarRating) || 0) - (Number(a.hotelStarRating) || 0);
+      if (hotelClassDifference) return hotelClassDifference;
+      const relevanceA = Number.isFinite(a.staySearchRelevance) ? Number(a.staySearchRelevance) : Number.MAX_SAFE_INTEGER;
+      const relevanceB = Number.isFinite(b.staySearchRelevance) ? Number(b.staySearchRelevance) : Number.MAX_SAFE_INTEGER;
+      const relevanceDifference = relevanceA - relevanceB;
+      if (relevanceDifference) return relevanceDifference;
+      return sortBy === 'Nearest'
+        ? Number(a.distanceMeters) - Number(b.distanceMeters)
+        : (Number.parseFloat(b.rating) || 0) - (Number.parseFloat(a.rating) || 0);
+    });
   }, [category, filteredVenues, sortBy, staySearchLocation, staySearchResults]);
 
   const isLiveCategoryLoading = category !== 'All'
@@ -1844,8 +1938,8 @@ export default function DiscoverScreen() {
         initialNumToRender={6}
         maxToRenderPerBatch={6}
         updateCellsBatchingPeriod={50}
-        removeClippedSubviews={Platform.OS === 'android'}
-        windowSize={5}
+        removeClippedSubviews={false}
+        windowSize={9}
         onLayout={(event) => {
           feedListMeasurements.current.viewportHeight = event.nativeEvent.layout.height;
           maybeFillShortDiscoveryList();
@@ -1968,6 +2062,8 @@ export default function DiscoverScreen() {
                   currentCoordinates={coordinates ? { latitude: coordinates.latitude, longitude: coordinates.longitude } : null}
                   currentCountryCode={deviceCountryCode}
                   onLocationChange={(location) => {
+                    staySearchAbortController.current?.abort();
+                    staySearchAbortController.current = null;
                     staySearchRequestId.current += 1;
                     setStaySearchLocation(location);
                     setStaySearchResults(null);
@@ -2067,8 +2163,8 @@ export default function DiscoverScreen() {
             {category === 'Stays' && staySearchLoading ? (
               <>
                 <ActivityIndicator color={colors.goldDeep} size="small" />
-                <Text style={[styles.emptyTitle, { color: colors.foreground }]}>Searching live stays</Text>
-                <Text style={[styles.emptyBody, { color: colors.mutedForeground }]}>Checking {staySearchLocation.trim() || liveArea || 'your selected area'} for rooms on your dates.</Text>
+                <Text style={[styles.emptyTitle, { color: colors.foreground }]}>Searching hotels in {staySearchLocation.trim() || liveArea || 'your selected area'}</Text>
+                <Text style={[styles.emptyBody, { color: colors.mutedForeground }]}>Finding nearby hotels and checking live room availability for your dates.</Text>
               </>
             ) : category === 'Stays' && staySearchResults === null && staySearchLocation.trim() ? (
               <>
@@ -2080,11 +2176,15 @@ export default function DiscoverScreen() {
               <>
                 <Ionicons name="bed-outline" size={28} color={colors.goldDeep} />
                 <Text style={[styles.emptyTitle, { color: colors.foreground }]}>
-                  {staySearchFailure === 'expedia_not_configured' ? 'Live room prices are unavailable' : staySearchFailure ? 'Live stay search could not load' : 'No rooms found for these dates'}
+                  {staySearchFailure === 'location_unavailable'
+                    ? 'Choose a location for your hotel search'
+                    : staySearchFailure === 'expedia_not_configured'
+                      ? 'No hotels found in this area'
+                      : staySearchFailure ? 'Hotel search could not load' : 'No hotels found in this area'}
                 </Text>
                 <Text style={[styles.emptyBody, { color: colors.mutedForeground }]}>
                   {staySearchFailure === 'expedia_not_configured'
-                    ? 'Expedia partner access is not connected to Panda yet. You can still search these dates inside Panda.'
+                    ? 'Panda found no local hotel listings, and live Expedia prices are not connected yet. Try another area or dates.'
                     : staySearchMessage || 'Try different dates or search another location.'}
                 </Text>
               </>

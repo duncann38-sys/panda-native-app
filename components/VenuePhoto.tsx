@@ -62,7 +62,14 @@ export function venuePhotosFor(
       uri,
       previewUri,
       ...(photoName ? {
-        fallbackUri: `${PANDA_PRODUCTION_API}/api/partner/venues/${encodeURIComponent(venueId)}/photos/${index}/image?max=${maxDimension}`,
+        fallbackUri: getBangingPhotoUri(
+          PANDA_PRODUCTION_API,
+          venueId,
+          index,
+          photoName,
+          true,
+          Math.min(maxDimension, 320),
+        ),
       } : {}),
       attribution: photoData.photoNames[index]?.attribution
         || photoData.photoAttributions[index]

@@ -96,8 +96,8 @@ test('active discovery category progressively loads up to one hundred unique pla
   assert.match(screen, /category === 'Stays' && !venue\.discoveryCategories\?\.includes\('Stays'\)/);
   assert.match(screen, /setLiveVenues\(mergeIndexedVenuePages\(baseVenues, firstPageVenues\)\)/);
   assert.match(screen, /NEARBY_CACHE_MAX_VENUES = 120/);
-  assert.match(screen, /windowSize=\{5\}/);
-  assert.match(screen, /removeClippedSubviews=\{Platform\.OS === 'android'\}/);
+  assert.match(screen, /windowSize=\{9\}/);
+  assert.match(screen, /removeClippedSubviews=\{false\}/);
   assert.doesNotMatch(screen, /warming categories/);
 
   const appConfig = readFileSync(new URL('../app.json', import.meta.url), 'utf8');

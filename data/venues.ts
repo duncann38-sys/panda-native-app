@@ -12,6 +12,8 @@ export type Venue = {
   walkingTime: string;
   rating: string;
   ratingCount: number;
+  hotelStarRating?: number;
+  staySearchRelevance?: number;
   price: string;
   distanceMeters: number;
   description: string;

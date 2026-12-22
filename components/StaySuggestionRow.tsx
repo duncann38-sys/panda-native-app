@@ -39,7 +39,7 @@ export function StaySuggestionRow({ venue, saved, onPress, onToggleSaved, onShar
         style={({ pressed }) => [styles.open, pressed && styles.pressed]}
       >
         <View style={[styles.photo, { backgroundColor: cardColors.soft }]}>
-          <VenuePhoto venue={venue} venueId={venue.id} venueName={venue.name} height={104} maxDimension={500} photoVisibilitySurface="discovery" prefetchAdjacentPhotos showPagination={false} />
+          <VenuePhoto venue={venue} venueId={venue.id} venueName={venue.name} height={104} maxDimension={500} photoVisibilitySurface="discovery" showPagination={false} />
           <Pressable testID={'stay-photos-' + venue.id} accessibilityRole="button" accessibilityLabel={'View photos of ' + venue.name} onPress={event => { event.stopPropagation?.(); onOpenPhotos(); }} style={[styles.photoAction, { backgroundColor: cardColors.surface }]}>
             <Ionicons name="images-outline" size={12} color={cardColors.ink} />
             <Text style={[styles.photoActionText, { color: cardColors.ink, fontFamily: fonts.bold }]}>Photos</Text>
@@ -58,6 +58,14 @@ export function StaySuggestionRow({ venue, saved, onPress, onToggleSaved, onShar
               <Ionicons name="star" size={12} color={cardColors.goldInk} />
               <Text style={[styles.rating, { color: cardColors.goldInk, fontFamily: fonts.bold }]}>{hasRating ? rating.toFixed(1) : 'New'}</Text>
             </View>
+            {Number.isFinite(venue.hotelStarRating) && Number(venue.hotelStarRating) >= 1 && Number(venue.hotelStarRating) <= 5 ? (
+              <Text
+                accessibilityLabel={`${Number(venue.hotelStarRating)}-star hotel`}
+                style={[styles.hotelClass, { color: cardColors.goldInk, fontFamily: fonts.bold }]}
+              >
+                {Number(venue.hotelStarRating)}-star hotel
+              </Text>
+            ) : null}
             <Text numberOfLines={1} style={[styles.reviews, { color: cardColors.muted, fontFamily: fonts.medium }]}>{reviewCount}</Text>
           </View>
           {offer ? (
@@ -110,6 +118,7 @@ const styles = StyleSheet.create({
   ratingLine: { alignItems: 'center', flexDirection: 'row', gap: 7 },
   ratingPill: { alignItems: 'center', borderRadius: 999, flexDirection: 'row', gap: 4, paddingHorizontal: 8, paddingVertical: 4 },
   rating: { fontSize: 11 },
+  hotelClass: { fontSize: 9 },
   reviews: { flex: 1, fontSize: 10 },
   price: { fontSize: 11, lineHeight: 15 },
   actionRow: { alignItems: 'center', flexDirection: 'row', gap: 11 },

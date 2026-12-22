@@ -26,6 +26,147 @@ export type StayApiOffer = {
   bookingUrl: string;
 };
 
+export type StayDirectoryPage<T> = {
+  venues: T[];
+  nextPageToken?: string;
+  failure?: unknown;
+};
+
+export function stayPropertySearchQueries(area: string) {
+  const location = area.trim().replace(/\s+/g, ' ');
+  const suffix = location ? ` near ${location}` : '';
+  return [
+    `5 star hotels${suffix}`,
+    `luxury hotels${suffix}`,
+    `full service hotels${suffix}`,
+    `large hotel chains${suffix}`,
+    `hotels${suffix}`,
+  ];
+}
+
+export async function collectStayPropertyPages<T extends { id: string }>(
+  queries: readonly string[],
+  fetchPage: (query: string, pageToken?: string) => Promise<StayDirectoryPage<T>>,
+  options: {
+    limit?: number;
+    maxPagesPerQuery?: number;
+    onPage?: (venues: T[]) => void;
+  } = {},
+): Promise<{ venues: T[]; failures: unknown[]; pagesLoaded: number }> {
+  const limit = Number.isFinite(options.limit) ? Math.max(1, Math.floor(options.limit!)) : 100;
+  const maxPagesPerQuery = Number.isFinite(options.maxPagesPerQuery)
+    ? Math.max(1, Math.floor(options.maxPagesPerQuery!))
+    : 3;
+  const uniqueQueries = [...new Set(queries.map(query => query.trim()).filter(Boolean))].slice(0, 5);
+  const venuesById = new Map<string, T>();
+  const failures: unknown[] = [];
+  let pagesLoaded = 0;
+
+  const firstPages = await Promise.all(uniqueQueries.map(async query => {
+    try {
+      return { query, page: await fetchPage(query) };
+    } catch (error) {
+      return { query, page: { venues: [], failure: error } as StayDirectoryPage<T> };
+    }
+  }));
+
+  const pending: Array<{ query: string; pageToken: string; pages: number }> = [];
+  const appendPage = (page: StayDirectoryPage<T>) => {
+    if (page.failure) failures.push(page.failure);
+    for (const venue of page.venues) {
+      const id = typeof venue?.id === 'string' ? venue.id.trim() : '';
+      if (id && !venuesById.has(id)) venuesById.set(id, venue);
+    }
+  };
+
+  for (const { query, page } of firstPages) {
+    pagesLoaded += 1;
+    appendPage(page);
+    if (page.nextPageToken) pending.push({ query, pageToken: page.nextPageToken, pages: 1 });
+  }
+  options.onPage?.([...venuesById.values()].slice(0, limit));
+
+  while (pending.length && venuesById.size < limit) {
+    const batch = pending.splice(0, 3);
+    const nextPages = await Promise.all(batch.map(async request => {
+      try {
+        return { request, page: await fetchPage(request.query, request.pageToken) };
+      } catch (error) {
+        return { request, page: { venues: [], failure: error } as StayDirectoryPage<T> };
+      }
+    }));
+
+    for (const { request, page } of nextPages) {
+      pagesLoaded += 1;
+      appendPage(page);
+      if (page.nextPageToken && request.pages < maxPagesPerQuery) {
+        pending.push({ query: request.query, pageToken: page.nextPageToken, pages: request.pages + 1 });
+      }
+    }
+    options.onPage?.([...venuesById.values()].slice(0, limit));
+  }
+
+  return {
+    venues: [...venuesById.values()].slice(0, limit),
+    failures,
+    pagesLoaded,
+  };
+}
+
+function stayNameKey(value: string) {
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+export function mergeStaySearchResults(directory: Venue[], offers: Venue[]): Venue[] {
+  const results = [...directory];
+  const indexByName = new Map<string, number>();
+  const ids = new Set<string>();
+  results.forEach((venue, index) => {
+    ids.add(venue.id);
+    const key = stayNameKey(venue.name);
+    if (key && !indexByName.has(key)) indexByName.set(key, index);
+  });
+
+  for (const offer of offers) {
+    const key = stayNameKey(offer.name);
+    const existingIndex = key ? indexByName.get(key) : undefined;
+    if (existingIndex !== undefined) {
+      const existing = results[existingIndex];
+      const existingPhotoCount = Math.max(
+        existing.photoNames?.length ?? 0,
+        existing.photoUris?.length ?? 0,
+        existing.photoCount ?? 0,
+      );
+      const offerPhotoCount = Math.max(offer.photoUris?.length ?? 0, offer.photoCount ?? 0);
+      const useOfferPhotos = offerPhotoCount > existingPhotoCount;
+      results[existingIndex] = {
+        ...existing,
+        ...offer,
+        hotelStarRating: offer.hotelStarRating ?? existing.hotelStarRating,
+        photoName: useOfferPhotos ? undefined : existing.photoName ?? offer.photoName,
+        photoNames: useOfferPhotos ? undefined : existing.photoNames ?? offer.photoNames,
+        photoUris: useOfferPhotos ? offer.photoUris : existing.photoUris ?? offer.photoUris,
+        photoAttributions: useOfferPhotos
+          ? offer.photoAttributions
+          : existing.photoAttributions.length ? existing.photoAttributions : offer.photoAttributions,
+        photoCount: Math.max(existingPhotoCount, offerPhotoCount),
+        staySearchRelevance: existing.staySearchRelevance,
+        distanceMeters: Number.isFinite(offer.distanceMeters) && offer.distanceMeters < Number.MAX_SAFE_INTEGER
+          ? offer.distanceMeters
+          : existing.distanceMeters,
+      };
+      ids.add(offer.id);
+      continue;
+    }
+    if (ids.has(offer.id)) continue;
+    ids.add(offer.id);
+    if (key) indexByName.set(key, results.length);
+    results.push(offer);
+  }
+
+  return results.slice(0, 100);
+}
+
 const STAY_CURRENCY_BY_COUNTRY: Record<string, string> = {
   GB: 'GBP', US: 'USD', CA: 'CAD', AU: 'AUD', NZ: 'NZD', IE: 'EUR',
   FR: 'EUR', DE: 'EUR', ES: 'EUR', IT: 'EUR', PT: 'EUR', NL: 'EUR',
@@ -46,8 +187,16 @@ export type StaySearchRequest = StaySearchInput & {
   sessionId: string;
 };
 
-export async function fetchLiveStayOffers(apiBase: string, request: StaySearchRequest, fetchImpl: typeof fetch = fetch): Promise<StayApiOffer[]> {
+export async function fetchLiveStayOffers(
+  apiBase: string,
+  request: StaySearchRequest,
+  fetchImpl: typeof fetch = fetch,
+  signal?: AbortSignal,
+): Promise<StayApiOffer[]> {
   const controller = new AbortController();
+  const abortFromCaller = () => controller.abort();
+  if (signal?.aborted) controller.abort();
+  else signal?.addEventListener('abort', abortFromCaller, { once: true });
   const timeout = setTimeout(() => controller.abort(), 30000);
   try {
     const response = await fetchImpl(apiBase.replace(/\/+$/, '') + '/api/stays/search', {
@@ -66,6 +215,7 @@ export async function fetchLiveStayOffers(apiBase: string, request: StaySearchRe
     return Array.isArray(payload.offers) ? payload.offers : [];
   } finally {
     clearTimeout(timeout);
+    signal?.removeEventListener('abort', abortFromCaller);
   }
 }
 
@@ -114,6 +264,11 @@ export function mapStayOffersToVenues(offers: StayApiOffer[]): Venue[] {
       walkingTime: '',
       rating,
       ratingCount: Number.isFinite(count) && count > 0 ? Math.floor(count) : 0,
+      hotelStarRating: Number.isFinite(Number(offer.starRating))
+        && Number(offer.starRating) >= 1
+        && Number(offer.starRating) <= 5
+        ? Number(offer.starRating)
+        : undefined,
       price: '',
       distanceMeters: Number.isFinite(distance) && distance >= 0 ? distance * 1000 : Number.MAX_SAFE_INTEGER,
       description: 'Live room availability for your selected dates.',
