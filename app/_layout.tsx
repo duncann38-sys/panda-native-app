@@ -126,6 +126,9 @@ function RootLayoutNav() {
       </Stack.Protected>
       <Stack.Protected guard={allowed}>
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+      <Stack.Screen name="stay/[id]" options={{ headerShown: false }} />
+      <Stack.Screen name="stay/photos/[id]" options={{ headerShown: false, presentation: 'fullScreenModal' }} />
+      <Stack.Screen name="stay/search" options={{ headerShown: false }} />
       <Stack.Screen
         name="venue/[id]"
         options={({ route }) => {

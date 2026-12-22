@@ -93,7 +93,7 @@ export function mapStayOffersToVenues(offers: StayApiOffer[]): Venue[] {
     const total = Number(offer.totalAmount);
     const nightly = Number(offer.nightlyAmount);
     if (!/^\d{1,16}$/.test(propertyId) || !name || !Number.isFinite(total) || total <= 0 || !Number.isFinite(nightly) || nightly <= 0) continue;
-    const images = Array.isArray(offer.images) ? offer.images.map(safeImage).filter(Boolean).slice(0, 5) : [];
+    const images = Array.isArray(offer.images) ? offer.images.map(safeImage).filter(Boolean).slice(0, 10) : [];
     const address = String(offer.fullAddress || offer.city || '').trim();
     const latitude = Number(offer.latitude);
     const longitude = Number(offer.longitude);

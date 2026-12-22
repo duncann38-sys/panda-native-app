@@ -21,3 +21,15 @@ export function shouldFillDiscovery(input: {
   return (input.count < 8 || warmProviderPages) && !input.busy && input.hasCursor && !input.exhausted
     && input.attempts < 3 && (input.now ?? Date.now()) >= input.retryAt;
 }
+
+/** Load another page when results approach the visible end, including short lists. */
+export function shouldLoadMoreDiscoveryPage(input: {
+  distanceFromEnd: number; viewportHeight: number; hasCursor: boolean; busy: boolean; threshold?: number;
+}) {
+  if (!input.hasCursor || input.busy || !Number.isFinite(input.distanceFromEnd)
+    || !Number.isFinite(input.viewportHeight) || input.viewportHeight <= 0) return false;
+  const threshold = Number.isFinite(input.threshold)
+    ? Math.max(0, Number(input.threshold))
+    : Math.max(120, input.viewportHeight * 0.55);
+  return input.distanceFromEnd <= threshold;
+}

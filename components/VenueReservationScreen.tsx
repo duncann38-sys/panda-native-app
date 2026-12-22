@@ -23,11 +23,13 @@ export function VenueReservationScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { id, venueData, activitySurface } = useLocalSearchParams<{
+  const { id, venueData, activitySurface, stayMode } = useLocalSearchParams<{
     id: string;
     venueData?: string;
     activitySurface?: string;
+    stayMode?: string | string[];
   }>();
+  const isStayMode = String(stayMode ?? '') === '1';
   const routeSurface = isReserveSurface(activitySurface) ? activitySurface : undefined;
   const venue = useMemo<Venue | null>(() => {
     try {
@@ -111,7 +113,7 @@ export function VenueReservationScreen() {
     return (
       <View style={[styles.center, { backgroundColor: colors.background, paddingTop: topInset }]}>
         <Text style={[styles.stateTitle, { color: colors.foreground }]}>Venue unavailable</Text>
-        {getReservationContacts(null, { id }).maps ? <Pressable accessibilityRole="link"
+        {!isStayMode && getReservationContacts(null, { id }).maps ? <Pressable accessibilityRole="link"
           onPress={() => void Linking.openURL(getReservationContacts(null, { id }).maps!).catch(() => undefined)}
           style={[styles.primaryBtn, { backgroundColor: colors.green800 }]}>
           <Text style={[styles.primaryBtnText, { color: colors.primaryForeground }]}>View on Google Maps</Text>
@@ -137,7 +139,7 @@ export function VenueReservationScreen() {
   const showBrowser = Boolean(target?.url && !['phone', 'maps'].includes(target.provider));
 
   const openExternal = () => {
-    if (!target?.url) return;
+    if (isStayMode || !target?.url) return;
     void Linking.openURL(target.url).catch(() => setPageFailed(true));
   };
   const retryPage = () => {
@@ -171,7 +173,7 @@ export function VenueReservationScreen() {
         </Text>
         <Text numberOfLines={1} style={[styles.headerName, { color: colors.foreground }]}>{venue.name}</Text>
       </View>
-      {showBrowser ? (
+      {showBrowser && !isStayMode ? (
         <Pressable
           testID="reservation-open-browser-header"
           accessibilityRole="link"
@@ -196,20 +198,20 @@ export function VenueReservationScreen() {
               <PandaIcon name="globe" size={28} color={colors.mutedForeground} />
               <Text style={[styles.stateTitle, { color: colors.foreground }]}>The page couldn’t be opened</Text>
               <Text style={[styles.stateBody, { color: colors.mutedForeground }]}>
-                {providerLabel} may block in-app viewing. You can retry or continue in your browser.
+                {isStayMode ? providerLabel + ' could not open inside Panda. Retry later or return to Stays.' : providerLabel + ' may block in-app viewing. You can retry or continue in your browser.'}
               </Text>
               <View style={styles.row}>
                 <Pressable testID="reservation-page-retry" accessibilityRole="button" onPress={retryPage}
                   style={({ pressed }) => [styles.secondaryBtn, { borderColor: colors.green800 }, pressed && styles.pressed]}>
                   <Text style={[styles.secondaryBtnText, { color: colors.green800 }]}>Retry</Text>
                 </Pressable>
-                <Pressable testID="reservation-page-external" accessibilityRole="link" onPress={openExternal}
+                {!isStayMode ? <Pressable testID="reservation-page-external" accessibilityRole="link" onPress={openExternal}
                   style={({ pressed }) => [styles.primaryBtn, { backgroundColor: colors.green800 }, pressed && styles.pressed]}>
                   <Text style={[styles.primaryBtnText, { color: colors.primaryForeground }]}>Open in browser</Text>
-                </Pressable>
+                </Pressable> : null}
               </View>
-              <ReservationContactActions key={venue.id} venue={venue} surface={surface} contacts={contacts}
-                onWebsite={openWebsite} showWebsite={contacts.website !== target.url} />
+              {!isStayMode ? <ReservationContactActions key={venue.id} venue={venue} surface={surface} contacts={contacts}
+                onWebsite={openWebsite} showWebsite={contacts.website !== target.url} /> : null}
             </ScrollView>
           ) : Platform.OS === 'web' ? (
             createElement('iframe', {

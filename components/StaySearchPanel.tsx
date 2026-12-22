@@ -20,9 +20,11 @@ import React, { useEffect, useRef, useState } from 'react';
 
     type StaySearchPanelProps = {
       locationLabel: string;
+      initialSearchLocation?: string;
       currentCoordinates?: PlannerLocationCoordinates | null;
       currentCountryCode?: string;
       onLocationChange?: (location: string) => void;
+      onSearchContextChange?: (search: StaySearchInput) => void;
       loading: boolean;
       message: string | null;
       fallbackUrl: string | null;
@@ -56,9 +58,11 @@ import React, { useEffect, useRef, useState } from 'react';
 
     export function StaySearchPanel({
       locationLabel,
+      initialSearchLocation = '',
       currentCoordinates = null,
       currentCountryCode = 'GB',
       onLocationChange,
+      onSearchContextChange,
       loading,
       message,
       fallbackUrl,
@@ -71,7 +75,7 @@ import React, { useEffect, useRef, useState } from 'react';
       const [checkout, setCheckout] = useState(dates.current.checkout);
       const [adults, setAdults] = useState(2);
       const [picker, setPicker] = useState<'checkin' | 'checkout' | null>(null);
-      const [locationQuery, setLocationQuery] = useState(locationLabel);
+      const [locationQuery, setLocationQuery] = useState(initialSearchLocation || locationLabel);
       const [locationFocused, setLocationFocused] = useState(false);
       const [locationSelected, setLocationSelected] = useState<PlannerLocationSelection | null>(null);
       const [suggestions, setSuggestions] = useState<PlannerLocationSuggestion[]>([]);
@@ -82,8 +86,9 @@ import React, { useEffect, useRef, useState } from 'react';
       const locationEdited = useRef(false);
 
       useEffect(() => {
-        if (!locationEdited.current) setLocationQuery(locationLabel);
-      }, [locationLabel]);
+        if (!locationEdited.current) setLocationQuery(initialSearchLocation || locationLabel);
+      }, [initialSearchLocation, locationLabel]);
+
 
       useEffect(() => {
         const input = locationQuery.trim();
@@ -154,6 +159,7 @@ import React, { useEffect, useRef, useState } from 'react';
           setLocationSearchState('idle');
           setSessionToken(createPlannerLocationSessionToken());
           onLocationChange?.(selected.name);
+          onSearchContextChange?.({ checkin, checkout, adults, location: selected.name });
           Keyboard.dismiss();
         } catch {
           setLocationSearchState('error');
@@ -189,6 +195,7 @@ import React, { useEffect, useRef, useState } from 'react';
           setLocationSelected(selected);
           setLocationQuery(selected.name);
           onLocationChange?.(selected.name);
+          onSearchContextChange?.({ checkin, checkout, adults, location: selected.name });
           setSessionToken(createPlannerLocationSessionToken());
           setLocationSearchState('idle');
           return { ...selected, countryCode: selected.countryCode || currentCountryCode };
@@ -208,6 +215,7 @@ import React, { useEffect, useRef, useState } from 'react';
           if (!location) return;
           setLocationFocused(false);
           Keyboard.dismiss();
+          onSearchContextChange?.({ checkin, checkout, adults, location: location.name });
           onSearch({
             checkin,
             checkout,
@@ -228,16 +236,22 @@ import React, { useEffect, useRef, useState } from 'react';
           return;
         }
         const value = toDateInput(selected);
+        let nextCheckin = checkin;
+        let nextCheckout = checkout;
         if (picker === 'checkin') {
+          nextCheckin = value;
           setCheckin(value);
           if (value >= checkout) {
-            const nextCheckout = new Date(selected);
-            nextCheckout.setDate(nextCheckout.getDate() + 1);
-            setCheckout(toDateInput(nextCheckout));
+            const nextDate = new Date(selected);
+            nextDate.setDate(nextDate.getDate() + 1);
+            nextCheckout = toDateInput(nextDate);
+            setCheckout(nextCheckout);
           }
         } else {
+          nextCheckout = value;
           setCheckout(value);
         }
+        onSearchContextChange?.({ checkin: nextCheckin, checkout: nextCheckout, adults, location: locationQuery.trim() });
         setPicker(null);
       };
 
@@ -249,6 +263,7 @@ import React, { useEffect, useRef, useState } from 'react';
         setLocationFocused(false);
         setLocationError('');
         onLocationChange?.('');
+        onSearchContextChange?.({ checkin, checkout, adults, location: '' });
         Keyboard.dismiss();
       };
 
@@ -275,6 +290,7 @@ import React, { useEffect, useRef, useState } from 'react';
                       setLocationSelected(null);
                       setLocationError('');
                       onLocationChange?.(value);
+                      onSearchContextChange?.({ checkin, checkout, adults, location: value.trim() });
                     }}
                     onFocus={() => setLocationFocused(true)}
                     placeholder={locationPlaceholder}
@@ -319,25 +335,25 @@ import React, { useEffect, useRef, useState } from 'react';
 
           <View style={styles.dateRow}>
             <Pressable style={[styles.dateField, { backgroundColor: colors.green50 }]} onPress={() => setPicker('checkin')} accessibilityRole="button" accessibilityLabel="Choose check in date">
-              <Text style={[styles.fieldLabel, { color: colors.muted }]}>CHECK IN</Text>
+              <Text style={[styles.fieldLabel, { color: colors.goldDeep }]}>CHECK IN</Text>
               <Text style={[styles.fieldValue, { color: colors.ink }]}>{formatDate(checkin)}</Text>
             </Pressable>
             <Ionicons name="arrow-forward" size={14} color={colors.green700} />
             <Pressable style={[styles.dateField, { backgroundColor: colors.green50 }]} onPress={() => setPicker('checkout')} accessibilityRole="button" accessibilityLabel="Choose check out date">
-              <Text style={[styles.fieldLabel, { color: colors.muted }]}>CHECK OUT</Text>
+              <Text style={[styles.fieldLabel, { color: colors.goldDeep }]}>CHECK OUT</Text>
               <Text style={[styles.fieldValue, { color: colors.ink }]}>{formatDate(checkout)}</Text>
             </Pressable>
           </View>
 
           <View style={styles.bottomRow}>
             <View style={styles.guests}>
-              <Text style={[styles.fieldLabel, { color: colors.muted }]}>GUESTS</Text>
+              <Text style={[styles.fieldLabel, { color: colors.goldDeep }]}>GUESTS</Text>
               <View style={styles.guestControls}>
                 <Text style={[styles.fieldValue, { color: colors.ink }]}>{adults} adults</Text>
-                <Pressable onPress={() => setAdults(value => Math.max(1, value - 1))} accessibilityRole="button" accessibilityLabel="Remove adult guest">
+                <Pressable onPress={() => { const next = Math.max(1, adults - 1); setAdults(next); onSearchContextChange?.({ checkin, checkout, adults: next, location: locationQuery.trim() }); }} accessibilityRole="button" accessibilityLabel="Remove adult guest">
                   <Ionicons name="remove" size={19} color={colors.ink} />
                 </Pressable>
-                <Pressable onPress={() => setAdults(value => Math.min(8, value + 1))} accessibilityRole="button" accessibilityLabel="Add adult guest">
+                <Pressable onPress={() => { const next = Math.min(8, adults + 1); setAdults(next); onSearchContextChange?.({ checkin, checkout, adults: next, location: locationQuery.trim() }); }} accessibilityRole="button" accessibilityLabel="Add adult guest">
                   <Ionicons name="add" size={19} color={colors.ink} />
                 </Pressable>
               </View>
@@ -356,14 +372,14 @@ import React, { useEffect, useRef, useState } from 'react';
           </View>
 
           <View style={styles.footer}>
-            <Ionicons name="shield-checkmark-outline" size={13} color={colors.green700} />
-            <Text style={[styles.footerText, { color: colors.muted }]}>Search in Panda · checkout with Expedia</Text>
+            <Ionicons name="shield-checkmark-outline" size={13} color={colors.goldDeep} />
+            <Text style={[styles.footerText, { color: colors.goldDeep }]}>Search in Panda · checkout with Expedia</Text>
           </View>
           {message ? <Text style={[styles.message, { color: colors.ink }]}>{message}</Text> : null}
           {message && fallbackUrl ? (
-            <Pressable onPress={onOpenFallback} accessibilityRole="button" style={[styles.fallbackButton, { borderColor: colors.border }]}>
-              <Text style={[styles.fallbackText, { color: colors.green700 }]}>Check dates on Expedia</Text>
-              <Ionicons name="open-outline" size={14} color={colors.green700} />
+            <Pressable onPress={onOpenFallback} accessibilityRole="button" style={[styles.fallbackButton, { borderColor: colors.goldLine }]}>
+              <Text style={[styles.fallbackText, { color: colors.goldDeep }]}>Check dates on Expedia</Text>
+              <Ionicons name="open-outline" size={14} color={colors.goldDeep} />
             </Pressable>
           ) : null}
           {picker ? (

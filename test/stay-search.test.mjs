@@ -54,3 +54,10 @@ test('missing partner configuration surfaces a stable error code', async () => {
   const fetchImpl = async () => ({ ok: false, json: async () => ({ error: 'expedia_not_configured' }) });
   await assert.rejects(fetchLiveStayOffers('https://panda-ai-proxy.vercel.app', request, fetchImpl), error => error.code === 'expedia_not_configured');
 });
+
+test('Stays keeps up to ten safe property photos for the in-app gallery', () => {
+  const images = Array.from({ length: 12 }, (_, index) => 'https://images.trvl-media.com/hotel-' + index + '.jpg');
+  const [venue] = mapStayOffersToVenues([{ ...offer, images }]);
+  assert.equal(venue.photoUris?.length, 10);
+  assert.equal(venue.photoUris?.[9]?.uri, images[9]);
+});

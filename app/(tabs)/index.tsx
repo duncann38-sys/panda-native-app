@@ -6,7 +6,7 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { discoveryDayPart, orderDiscoveryCategories } from '@/utils/discovery-category-order';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DiscoveryRequestLane, discoveryDeadline } from '@/utils/discovery-request';
-import { shouldFillDiscovery } from '@/utils/discovery-continuity';
+import { shouldFillDiscovery, shouldLoadMoreDiscoveryPage } from '@/utils/discovery-continuity';
 import {
   hasUsableSearchPageIdentity,
   mergeLimitedSearchResults,
@@ -15,7 +15,6 @@ import {
 } from '@/utils/discovery-feed';
 import {
   AppState,
-  Alert,
   ActivityIndicator,
   FlatList,
   Linking,
@@ -43,7 +42,6 @@ import { airbnbSearchUrl, expediaSearchUrl } from '@/utils/stay-booking';
 import { fetchLiveStayOffers, mapStayOffersToVenues, stayCurrencyForCountry, type StaySearchInput } from '@/utils/stay-search';
 import { getPandaTimeEmoji, getPandaTimeLabel, getPandaTimeMode } from '@/constants/panda-time';
 import { PANDA_DISCOVERY_API, PANDA_RUNTIME_API } from '@/constants/services';
-import * as WebBrowser from 'expo-web-browser';
 import { useLiveVenues } from '@/context/live-venues';
 import { useSavedVenues } from '@/context/saved-venues';
 import { venues, type Venue } from '@/data/venues';
@@ -123,6 +121,7 @@ const categories: Array<{
 ];
 
 const MAX_LOCAL_PARTNER_DISTANCE_METERS = Math.max(...LIVE_DISCOVERY_EXPANSION_RINGS_KM) * 1000;
+const FEED_BOTTOM_CLEARANCE = 410;
 
 type LiveVenueResult = {
   id: string;
@@ -661,6 +660,15 @@ export default function DiscoverScreen() {
   const [staySearchLoading, setStaySearchLoading] = useState(false);
   const [staySearchMessage, setStaySearchMessage] = useState<string | null>(null);
   const [staySearchFallbackUrl, setStaySearchFallbackUrl] = useState<string | null>(null);
+  const [staySearchFailure, setStaySearchFailure] = useState<string | null>(null);
+  const [staySearchInput, setStaySearchInput] = useState<StaySearchInput>(() => {
+    const checkin = new Date();
+    checkin.setDate(checkin.getDate() + 1);
+    const checkout = new Date(checkin);
+    checkout.setDate(checkout.getDate() + 1);
+    const toInput = (date: Date) => date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0') + '-' + String(date.getDate()).padStart(2, '0');
+    return { checkin: toInput(checkin), checkout: toInput(checkout), adults: 2 };
+  });
   const [staySearchLocation, setStaySearchLocation] = useState('');
   const [deviceCountryCode, setDeviceCountryCode] = useState('GB');
   const staySearchSessionId = useRef('stay-' + Date.now().toString() + '-' + Math.random().toString(36).slice(2, 10));
@@ -704,6 +712,8 @@ export default function DiscoverScreen() {
   const backgroundDiscovery = useRef(new DiscoveryRequestLane());
   const initialDiscovery = useRef(new DiscoveryRequestLane());
   const automaticPages = useRef(new Map<TopCategory, number>());
+  const feedListMeasurements = useRef({ contentHeight: 0, viewportHeight: 0 });
+  const lastDiscoveryEndRequestAt = useRef(0);
   const discoveryGeneration = useRef(0);
   const liveVenuesRef = useRef(liveVenues);
   liveVenuesRef.current = liveVenues;
@@ -1324,6 +1334,28 @@ export default function DiscoverScreen() {
     }
   }, [category, coordinates, liveArea, reserveDiscoveryRequest, setLiveVenues]);
 
+  const requestMoreDiscoveryAtEnd = useCallback(() => {
+    const selectedCategory = category;
+    if (selectedCategory === 'Stays' && (staySearchResults !== null || staySearchLoading || staySearchLocation.trim())) return;
+    if (!feedCursors.current.has(selectedCategory) || categoryLoadInFlight.current || liveLoadInFlight.current) return;
+    const now = Date.now();
+    if (now - lastDiscoveryEndRequestAt.current < 500) return;
+    lastDiscoveryEndRequestAt.current = now;
+    void loadMoreFeed();
+  }, [category, loadMoreFeed, staySearchLoading, staySearchLocation, staySearchResults]);
+
+  const maybeFillShortDiscoveryList = useCallback(() => {
+    const { contentHeight, viewportHeight } = feedListMeasurements.current;
+    const busy = categoryLoadInFlight.current || liveLoadInFlight.current;
+    if (!shouldLoadMoreDiscoveryPage({
+      distanceFromEnd: contentHeight - viewportHeight,
+      viewportHeight,
+      hasCursor: feedCursors.current.has(category),
+      busy,
+    })) return;
+    requestMoreDiscoveryAtEnd();
+  }, [category, requestMoreDiscoveryAtEnd]);
+
   const selectCategory = useCallback((nextCategory: TopCategory) => {
     if (nextCategory !== category) {
       foregroundDiscovery.current.cancel();
@@ -1350,6 +1382,7 @@ export default function DiscoverScreen() {
       setStaySearchResults(null);
       setStaySearchMessage(null);
       setStaySearchFallbackUrl(null);
+      setStaySearchFailure(null);
       setStaySearchLoading(false);
     }
     setCategory(nextCategory);
@@ -1361,6 +1394,7 @@ export default function DiscoverScreen() {
 
   const searchStayAvailability = useCallback(async (search: StaySearchInput) => {
     const requestId = ++staySearchRequestId.current;
+    setStaySearchInput(search);
     const selectedCoordinates = Number.isFinite(search.latitude) && Number.isFinite(search.longitude)
       ? { latitude: search.latitude as number, longitude: search.longitude as number }
       : coordinates;
@@ -1372,9 +1406,11 @@ export default function DiscoverScreen() {
     setStaySearchLocation(area);
     setStaySearchFallbackUrl(expediaSearchUrl(area, search));
     setStaySearchMessage(null);
-    setStaySearchResults(null);
+    setStaySearchFailure(null);
+    setStaySearchResults([]);
     setStaySearchLoading(true);
     if (!selectedCoordinates) {
+      setStaySearchFailure('location_unavailable');
       setStaySearchMessage('Location is not available yet. Enable location or choose a city.');
       setStaySearchLoading(false);
       return;
@@ -1385,13 +1421,14 @@ export default function DiscoverScreen() {
         location: area,
         latitude: selectedCoordinates.latitude,
         longitude: selectedCoordinates.longitude,
-        radiusKm: 8,
+        radiusKm: 20,
         currency: stayCurrencyForCountry(countryCode),
         countryCode,
         sessionId: staySearchSessionId.current,
       });
       if (requestId !== staySearchRequestId.current) return;
       const venues = mapStayOffersToVenues(offers);
+      setStaySearchFailure(null);
       setStaySearchResults(venues);
       setStaySearchMessage(venues.length
         ? 'Live room rates for your selected dates.'
@@ -1399,7 +1436,8 @@ export default function DiscoverScreen() {
     } catch (error) {
       if (requestId !== staySearchRequestId.current) return;
       const code = String((error as { code?: unknown } | null)?.code ?? '');
-      setStaySearchResults(null);
+      setStaySearchFailure(code || 'expedia_unavailable');
+      setStaySearchResults([]);
       setStaySearchMessage(code === 'expedia_not_configured'
         ? 'Live prices are not connected yet. You can still check Expedia for these dates.'
         : 'Live prices could not load right now. You can check Expedia for these dates.');
@@ -1591,12 +1629,13 @@ export default function DiscoverScreen() {
   }, [category, safeLiveVenues, safePartnerVenues, priceFilter, sortBy, hasDeferredListings]);
 
   const displayedVenues = useMemo(() => {
-    if (category !== 'Stays' || staySearchResults === null) return filteredVenues;
+    if (category !== 'Stays') return filteredVenues;
+    if (staySearchResults === null) return staySearchLocation.trim() ? [] : filteredVenues;
     const results = [...staySearchResults];
     return results.sort((a, b) => sortBy === 'Nearest'
       ? Number(a.distanceMeters) - Number(b.distanceMeters)
       : (Number.parseFloat(b.rating) || 0) - (Number.parseFloat(a.rating) || 0));
-  }, [category, filteredVenues, sortBy, staySearchResults]);
+  }, [category, filteredVenues, sortBy, staySearchLocation, staySearchResults]);
 
   const isLiveCategoryLoading = category !== 'All'
     && (categoryLoading === category || feedPageLoading === category);
@@ -1614,11 +1653,15 @@ export default function DiscoverScreen() {
     && !isDiscoveryRequestActive
     && displayedVenues.length === 0
     && !hasLiveResultsForSelectedCategory;
-  const liveStatusText = category === 'Stays' && staySearchResults !== null
-    ? staySearchResults.length
-      ? `Live room rates · ${staySearchResults.length} stays for selected dates`
-      : 'No rooms found for selected dates'
-    : liveDiscoveryState === 'loading'
+  const liveStatusText = category === 'Stays' && staySearchLoading
+    ? `Checking live availability in ${staySearchLocation || liveArea || 'your area'}…`
+    : category === 'Stays' && staySearchResults !== null
+      ? staySearchResults.length
+        ? `Live room rates · ${staySearchResults.length} stays for selected dates`
+        : 'No live rooms found for selected dates'
+      : category === 'Stays' && staySearchLocation.trim()
+        ? `Search stays in ${staySearchLocation.trim()}`
+        : liveDiscoveryState === 'loading'
     ? displayedVenues.length
       ? `Showing ${isSavedNearbyFallback ? 'saved' : 'recent'} places near ${liveArea} · updating…`
       : category === 'All' ? 'Connecting to live places near you…' : `Searching live ${category} places…`
@@ -1803,7 +1846,27 @@ export default function DiscoverScreen() {
         updateCellsBatchingPeriod={50}
         removeClippedSubviews={Platform.OS === 'android'}
         windowSize={5}
-        onEndReached={() => { if (category !== 'Stays' || (staySearchResults === null && !staySearchLoading)) void loadMoreFeed(); }}
+        onLayout={(event) => {
+          feedListMeasurements.current.viewportHeight = event.nativeEvent.layout.height;
+          maybeFillShortDiscoveryList();
+        }}
+        onContentSizeChange={(_, height) => {
+          feedListMeasurements.current.contentHeight = Math.max(0, height - FEED_BOTTOM_CLEARANCE);
+          maybeFillShortDiscoveryList();
+        }}
+        onScroll={(event) => {
+          const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+          const contentHeight = Math.max(0, contentSize.height - FEED_BOTTOM_CLEARANCE);
+          const distanceFromEnd = contentHeight - contentOffset.y - layoutMeasurement.height;
+          if (shouldLoadMoreDiscoveryPage({
+            distanceFromEnd,
+            viewportHeight: layoutMeasurement.height,
+            hasCursor: feedCursors.current.has(category),
+            busy: categoryLoadInFlight.current || liveLoadInFlight.current,
+          })) requestMoreDiscoveryAtEnd();
+        }}
+        scrollEventThrottle={250}
+        onEndReached={requestMoreDiscoveryAtEnd}
         onEndReachedThreshold={0.8}
         showsVerticalScrollIndicator={false}
         refreshControl={
@@ -1828,7 +1891,7 @@ export default function DiscoverScreen() {
                   ]}
                 />
               )}
-              <Text style={[styles.liveStatusText, { color: colors.mutedForeground }]}>
+              <Text style={[styles.liveStatusText, { color: category === 'Stays' ? colors.goldDeep : colors.mutedForeground }]}>
                 {discoveryStatusText}
               </Text>
               {showEmptyLiveRetry ? (
@@ -1901,23 +1964,32 @@ export default function DiscoverScreen() {
               <View style={styles.staysSearchContent}>
                 <StaySearchPanel
                   locationLabel={liveArea}
+                  initialSearchLocation={staySearchLocation}
                   currentCoordinates={coordinates ? { latitude: coordinates.latitude, longitude: coordinates.longitude } : null}
                   currentCountryCode={deviceCountryCode}
-                  onLocationChange={setStaySearchLocation}
+                  onLocationChange={(location) => {
+                    staySearchRequestId.current += 1;
+                    setStaySearchLocation(location);
+                    setStaySearchResults(null);
+                    setStaySearchMessage(null);
+                    setStaySearchFailure(null);
+                    setStaySearchFallbackUrl(null);
+                    setStaySearchLoading(false);
+                  }}
+                  onSearchContextChange={setStaySearchInput}
                   loading={staySearchLoading}
                   message={staySearchMessage}
                   fallbackUrl={staySearchFallbackUrl}
                   onSearch={searchStayAvailability}
                   onOpenFallback={() => {
                     if (!staySearchFallbackUrl) return;
-                    void WebBrowser.openBrowserAsync(staySearchFallbackUrl)
-                      .catch(() => Alert.alert('Could not open Expedia', 'Please try again in a moment.'));
+                    router.push({ pathname: '/stay/search', params: { provider: 'expedia', url: staySearchFallbackUrl, title: 'Search stays with Expedia' } });
                   }}
                 />
                 <Pressable
                   testID="airbnb-stays-search"
                   accessibilityRole="button"
-                  accessibilityLabel={`Browse Airbnb stays near ${liveArea}`}
+                  accessibilityLabel={`Browse Airbnb stays near ${staySearchLocation.trim() || liveArea}`}
                   onPress={() => {
                     const airbnbArea = staySearchLocation.trim()
                       || (liveArea && !/^(nearby|your location)$/i.test(liveArea)
@@ -1925,8 +1997,7 @@ export default function DiscoverScreen() {
                         : coordinates
                           ? String(coordinates.latitude) + ', ' + String(coordinates.longitude)
                           : 'London');
-                    void WebBrowser.openBrowserAsync(airbnbSearchUrl(airbnbArea))
-                      .catch(() => Alert.alert('Could not open Airbnb', 'Please try again in a moment.'));
+                    router.push({ pathname: '/stay/search', params: { provider: 'airbnb', url: airbnbSearchUrl(airbnbArea, staySearchInput), title: 'Search Airbnb stays' } });
                   }}
                   style={({ pressed }) => [styles.airbnbPromo, pressed && styles.pressed]}
                 >
@@ -1950,6 +2021,19 @@ export default function DiscoverScreen() {
                 saved={isSaved(item.id)}
                 onToggleSaved={() => toggleSaved(item)}
                 onShare={() => router.push({ pathname: '/panda-me', params: { shareVenueData: JSON.stringify(item) } })}
+                onBook={() => {
+                  if (item.stayAvailability?.bookingUrl) {
+                    router.push({ pathname: '/stay/search', params: { provider: 'expedia', url: item.stayAvailability.bookingUrl, title: 'Book ' + item.name } });
+                    return;
+                  }
+                  if (item.source === 'google_places') {
+                    router.push({ pathname: '/venue/[id]/reservation', params: { id: item.id, venueData: JSON.stringify(item), stayMode: '1' } });
+                    return;
+                  }
+                  const destination = [item.name, item.fullAddress || item.neighborhood].filter(Boolean).join(', ');
+                  router.push({ pathname: '/stay/search', params: { provider: 'expedia', url: expediaSearchUrl(destination, staySearchInput), title: 'Find booking options' } });
+                }}
+                onOpenPhotos={() => router.push({ pathname: '/stay/photos/[id]', params: { id: item.id, venueData: JSON.stringify(item) } })}
                 onPress={() => router.push({
                   pathname: '/stay/[id]',
                   params: { id: item.id, venueData: JSON.stringify(item) },
@@ -1980,11 +2064,29 @@ export default function DiscoverScreen() {
         )}
         ListEmptyComponent={
           <View style={[styles.empty, { backgroundColor: colors.card }]}>
-            {category === 'Stays' && staySearchResults !== null && staySearchResults.length === 0 ? (
+            {category === 'Stays' && staySearchLoading ? (
               <>
-                <Ionicons name="bed-outline" size={28} color={colors.green800} />
-                <Text style={[styles.emptyTitle, { color: colors.foreground }]}>No rooms found for these dates</Text>
-                <Text style={[styles.emptyBody, { color: colors.mutedForeground }]}>Try different dates or check Expedia for live availability.</Text>
+                <ActivityIndicator color={colors.goldDeep} size="small" />
+                <Text style={[styles.emptyTitle, { color: colors.foreground }]}>Searching live stays</Text>
+                <Text style={[styles.emptyBody, { color: colors.mutedForeground }]}>Checking {staySearchLocation.trim() || liveArea || 'your selected area'} for rooms on your dates.</Text>
+              </>
+            ) : category === 'Stays' && staySearchResults === null && staySearchLocation.trim() ? (
+              <>
+                <Ionicons name="bed-outline" size={28} color={colors.goldDeep} />
+                <Text style={[styles.emptyTitle, { color: colors.foreground }]}>Search stays in {staySearchLocation.trim()}</Text>
+                <Text style={[styles.emptyBody, { color: colors.mutedForeground }]}>Choose your dates and guests, then tap Search stays to see properties in this location.</Text>
+              </>
+            ) : category === 'Stays' && staySearchResults !== null && staySearchResults.length === 0 ? (
+              <>
+                <Ionicons name="bed-outline" size={28} color={colors.goldDeep} />
+                <Text style={[styles.emptyTitle, { color: colors.foreground }]}>
+                  {staySearchFailure === 'expedia_not_configured' ? 'Live room prices are unavailable' : staySearchFailure ? 'Live stay search could not load' : 'No rooms found for these dates'}
+                </Text>
+                <Text style={[styles.emptyBody, { color: colors.mutedForeground }]}>
+                  {staySearchFailure === 'expedia_not_configured'
+                    ? 'Expedia partner access is not connected to Panda yet. You can still search these dates inside Panda.'
+                    : staySearchMessage || 'Try different dates or search another location.'}
+                </Text>
               </>
             ) : liveDiscoveryState === 'loading' || categoryLoading === category ? (
               <>
@@ -2172,7 +2274,7 @@ const styles = StyleSheet.create({
   },
   feedContent: {
     paddingHorizontal: 18,
-    paddingBottom: 410,
+    paddingBottom: FEED_BOTTOM_CLEARANCE,
   },
   suggestionsHeader: {
     zIndex: 10,
