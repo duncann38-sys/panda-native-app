@@ -200,8 +200,8 @@ export default function PandaRouteSheet({
     const url = buildUberRideLink({
       name: venue.name,
       formattedAddress: venue.fullAddress || venue.neighborhood,
-      lat: venue.lat,
-      lng: venue.lng,
+      lat: venue.latitude,
+      lng: venue.longitude,
     });
     if (!url) {
       Alert.alert('Uber destination unavailable', 'Panda could not find an address for this destination.');
