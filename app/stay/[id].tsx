@@ -2,9 +2,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import * as WebBrowser from 'expo-web-browser';
 import React, { useMemo } from 'react';
-import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { VenuePhoto } from '@/components/VenuePhoto';
 import { VenueShareButton } from '@/components/VenueShareButton';
@@ -96,24 +95,25 @@ export default function StayDetailScreen() {
   const stayType = venue.type || 'Hotel or guest house';
   const bookingLabel = booking?.source === 'expedia_rate' ? 'Continue to Expedia' : 'Search Expedia';
   const bookingSource = booking?.source === 'expedia_rate' ? 'Live room rate · checkout opens in Panda' : 'Search room availability inside Panda';
-  const directionsUrl = venue.mapsUri || ('https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(venue.name + ' ' + venue.fullAddress));
-
-  const openExternal = async (url: string) => {
-    try {
-      await Linking.openURL(url);
-    } catch {
-      Alert.alert('Could not open link', 'Please try again in a moment.');
-    }
-  };
+  const directionsDestination = typeof venue.latitude === 'number' && Number.isFinite(venue.latitude)
+    && typeof venue.longitude === 'number' && Number.isFinite(venue.longitude)
+    ? venue.latitude + ',' + venue.longitude
+    : [venue.name, venue.fullAddress || venue.neighborhood].filter(Boolean).join(', ');
+  const directionsUrl = new URL('https://www.google.com/maps/dir/');
+  directionsUrl.searchParams.set('api', '1');
+  directionsUrl.searchParams.set('destination', directionsDestination);
+  directionsUrl.searchParams.set('travelmode', 'walking');
   const onBook = () => {
     if (!booking) return;
-    void WebBrowser.openBrowserAsync(booking.url).catch(() => {
-      Alert.alert('Could not open Expedia', 'Please try again in a moment.');
-    });
+    router.push({ pathname: '/stay/search', params: { provider: 'expedia', url: booking.url, title: booking.source === 'expedia_rate' ? 'Complete your room booking' : 'Search hotel availability' } });
   };
+  const onDirectBooking = () => router.push({
+    pathname: '/venue/[id]/reservation',
+    params: { id: venue.id, venueData: JSON.stringify(venue), stayMode: '1' },
+  });
   const onDirections = () => {
     recordVenueActivity('directions_click', venue, 'discovery');
-    void openExternal(directionsUrl);
+    router.push({ pathname: '/stay/search', params: { provider: 'maps', url: directionsUrl.toString(), title: 'Directions to ' + venue.name } });
   };
   const onShare = () => router.push({ pathname: '/panda-me', params: { shareVenueData: JSON.stringify(venue) } });
 
@@ -121,7 +121,7 @@ export default function StayDetailScreen() {
     <View style={[styles.screen, { backgroundColor: colors.background }]}>
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
         <View style={[styles.hero, { height: 330 }]}>
-          <VenuePhoto venue={venue} venueId={venue.id} venueName={venue.name} height={330} maxDimension={1200} showPagination />
+          <VenuePhoto venue={venue} venueId={venue.id} venueName={venue.name} height={330} maxDimension={1200} showPagination={false} />
           <LinearGradient colors={['rgba(8,25,19,0.46)', 'transparent', 'rgba(8,25,19,0.70)']} locations={[0, 0.36, 1]} style={StyleSheet.absoluteFill} />
           <View style={[styles.heroTop, { paddingTop: insets.top + 8 }]}>
             <Pressable accessibilityRole="button" accessibilityLabel="Go back" onPress={() => router.back()} style={styles.heroIcon}>
@@ -204,6 +204,19 @@ export default function StayDetailScreen() {
               <Text style={[styles.addressText, { color: cardColors.muted, fontFamily: fonts.medium }]}>{venue.fullAddress || venue.neighborhood}</Text>
             </View>
           </View>
+
+          {venue.source !== 'expedia' ? (
+            <Pressable
+              testID="stay-direct-booking-link"
+              accessibilityRole="button"
+              onPress={onDirectBooking}
+              style={({ pressed }) => [styles.directionsButton, { borderColor: colors.goldLine }, pressed && styles.pressed]}
+            >
+              <Ionicons name="calendar-outline" size={18} color={colors.goldDeep} />
+              <Text style={[styles.directionsText, { color: colors.goldDeep, fontFamily: fonts.bold }]}>Check direct booking link</Text>
+              <Ionicons name="arrow-forward" size={15} color={colors.goldDeep} />
+            </Pressable>
+          ) : null}
 
           <Pressable testID="stay-directions" accessibilityRole="button" onPress={onDirections} style={({ pressed }) => [styles.directionsButton, { borderColor: colors.green800 }, pressed && styles.pressed]}>
             <Ionicons name="navigate-outline" size={19} color={colors.green800} />

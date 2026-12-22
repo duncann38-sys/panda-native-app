@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { LatestDiscoverySelection, shouldFillDiscovery } from '../utils/discovery-continuity.ts';
+import { LatestDiscoverySelection, shouldFillDiscovery, shouldLoadMoreDiscoveryPage } from '../utils/discovery-continuity.ts';
 import { bangingDrawerLayout } from '../utils/banging-drawer-layout.ts';
 
 test('a busy request does not consume or lose the latest category selection', () => {
@@ -77,4 +77,14 @@ test('Banging, Discovery and Planner share the memory-ready photo carousel', () 
   assert.match(discoveryCard, /prefetchAdjacentPhotos=\{activitySurface === 'discovery'\}/);
   assert.match(planner, /maxDimension=\{320\}/);
   assert.doesNotMatch(planner, /prefetchAdjacentPhotos/);
+});
+
+test('Discovery requests another page at the visible end and fills short lists', () => {
+  const base = { viewportHeight: 800, hasCursor: true, busy: false };
+  assert.equal(shouldLoadMoreDiscoveryPage({ ...base, distanceFromEnd: 300 }), true);
+  assert.equal(shouldLoadMoreDiscoveryPage({ ...base, distanceFromEnd: 500 }), false);
+  assert.equal(shouldLoadMoreDiscoveryPage({ ...base, distanceFromEnd: -180 }), true);
+  assert.equal(shouldLoadMoreDiscoveryPage({ ...base, distanceFromEnd: 0, busy: true }), false);
+  assert.equal(shouldLoadMoreDiscoveryPage({ ...base, distanceFromEnd: 0, hasCursor: false }), false);
+  assert.equal(shouldLoadMoreDiscoveryPage({ ...base, distanceFromEnd: 0, viewportHeight: 0 }), false);
 });

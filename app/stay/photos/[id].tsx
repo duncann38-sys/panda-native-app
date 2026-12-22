@@ -1,0 +1,61 @@
+import { Ionicons } from '@expo/vector-icons';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import React, { useMemo } from 'react';
+import { Pressable, StatusBar, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { VenuePhoto } from '@/components/VenuePhoto';
+import { getVenue, type Venue } from '@/data/venues';
+import { useColors } from '@/hooks/useColors';
+
+export default function StayPhotosScreen() {
+  const colors = useColors();
+  const insets = useSafeAreaInsets();
+  const { height } = useWindowDimensions();
+  const router = useRouter();
+  const { id, venueData } = useLocalSearchParams<{ id?: string; venueData?: string | string[] }>();
+  const venue = useMemo<Venue | null>(() => {
+    const raw = Array.isArray(venueData) ? venueData[0] : venueData;
+    try {
+      const parsed = raw ? JSON.parse(raw) as Venue : null;
+      if (parsed && parsed.id === id && typeof parsed.name === 'string') return parsed;
+    } catch { /* use the local venue record if the route payload is invalid */ }
+    return getVenue(String(id ?? '')) ?? null;
+  }, [id, venueData]);
+  const galleryHeight = Math.max(280, height - insets.top - insets.bottom - 62);
+
+  return (
+    <View testID="stay-photo-gallery" style={[styles.screen, { backgroundColor: colors.background }]}>
+      <StatusBar barStyle="dark-content" />
+      <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
+        <Pressable testID="stay-photo-gallery-close" accessibilityRole="button" accessibilityLabel="Close stay photos" onPress={() => router.back()} style={({ pressed }) => [styles.close, { borderColor: colors.border, backgroundColor: colors.card }, pressed && styles.pressed]}>
+          <Ionicons name="close" size={21} color={colors.foreground} />
+        </Pressable>
+        <View style={styles.heading}>
+          <Text style={[styles.eyebrow, { color: colors.goldDeep }]}>PANDA STAYS</Text>
+          <Text numberOfLines={1} style={[styles.title, { color: colors.foreground }]}>{venue?.name ?? 'Stay photos'}</Text>
+        </View>
+      </View>
+      {venue ? (
+        <View style={[styles.gallery, { height: galleryHeight }]}>
+          <VenuePhoto venue={venue} venueId={venue.id} venueName={venue.name} height={galleryHeight} maxDimension={1600} prefetchAdjacentPhotos showPagination={false} />
+        </View>
+      ) : (
+        <View style={styles.unavailable}><Text style={[styles.unavailableText, { color: colors.mutedForeground }]}>Photos are unavailable for this stay.</Text></View>
+      )}
+      <View style={{ height: insets.bottom }} />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, justifyContent: 'center' },
+  header: { alignItems: 'center', flexDirection: 'row', gap: 12, paddingHorizontal: 16, paddingBottom: 12 },
+  close: { alignItems: 'center', borderRadius: 999, borderWidth: 1, height: 42, justifyContent: 'center', width: 42 },
+  heading: { flex: 1, gap: 3 },
+  eyebrow: { fontFamily: 'Inter_700Bold', fontSize: 9, letterSpacing: 1.5 },
+  title: { fontFamily: 'Inter_700Bold', fontSize: 17 },
+  gallery: { width: '100%' },
+  unavailable: { alignItems: 'center', flex: 1, justifyContent: 'center', padding: 24 },
+  unavailableText: { fontFamily: 'Inter_500Medium', fontSize: 15, textAlign: 'center' },
+  pressed: { opacity: 0.72 },
+});

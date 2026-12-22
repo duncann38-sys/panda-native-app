@@ -34,7 +34,12 @@ export function stayBookingDestination(venue: Pick<Venue, 'id' | 'name' | 'fullA
   return { url: expediaSearchUrl(place || venue.name, venue.stayAvailability), source: 'expedia_search' };
 }
 
-export function airbnbSearchUrl(area: string): string {
+export function airbnbSearchUrl(area: string, dates?: StayDates): string {
   const location = area.trim() || 'London';
-  return 'https://www.airbnb.com/s/' + encodeURIComponent(location) + '/homes';
+  const url = new URL('https://www.airbnb.com/s/' + encodeURIComponent(location) + '/homes');
+  if (dates?.checkin && /^\d{4}-\d{2}-\d{2}$/.test(dates.checkin)) url.searchParams.set('checkin', dates.checkin);
+  if (dates?.checkout && /^\d{4}-\d{2}-\d{2}$/.test(dates.checkout)) url.searchParams.set('checkout', dates.checkout);
+  const adults = Number(dates?.adults ?? 2);
+  url.searchParams.set('adults', String(Number.isInteger(adults) ? Math.max(1, Math.min(8, adults)) : 2));
+  return url.toString();
 }
