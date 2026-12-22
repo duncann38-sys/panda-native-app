@@ -1,9 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Pressable, StatusBar, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { VenuePhoto } from '@/components/VenuePhoto';
+import { VenuePhoto, venuePhotosFor } from '@/components/VenuePhoto';
 import { getVenue, type Venue } from '@/data/venues';
 import { useColors } from '@/hooks/useColors';
 
@@ -12,6 +12,7 @@ export default function StayPhotosScreen() {
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   const router = useRouter();
+  const [currentIndex, setCurrentIndex] = useState(0);
   const { id, venueData } = useLocalSearchParams<{ id?: string; venueData?: string | string[] }>();
   const venue = useMemo<Venue | null>(() => {
     const raw = Array.isArray(venueData) ? venueData[0] : venueData;
@@ -21,6 +22,7 @@ export default function StayPhotosScreen() {
     } catch { /* use the local venue record if the route payload is invalid */ }
     return getVenue(String(id ?? '')) ?? null;
   }, [id, venueData]);
+  const photoCount = useMemo(() => venue ? venuePhotosFor(venue, false, 1600).length : 0, [venue]);
   const galleryHeight = Math.max(280, height - insets.top - insets.bottom - 62);
 
   return (
@@ -37,7 +39,25 @@ export default function StayPhotosScreen() {
       </View>
       {venue ? (
         <View style={[styles.gallery, { height: galleryHeight }]}>
-          <VenuePhoto venue={venue} venueId={venue.id} venueName={venue.name} height={galleryHeight} maxDimension={1600} prefetchAdjacentPhotos showPagination={false} />
+          <VenuePhoto
+            venue={venue}
+            venueId={venue.id}
+            venueName={venue.name}
+            height={galleryHeight}
+            maxDimension={1600}
+            prefetchAdjacentPhotos
+            showPagination={false}
+            onIndexChange={setCurrentIndex}
+          />
+          {photoCount > 1 ? (
+            <View
+              testID="stay-photo-counter"
+              accessibilityLabel={`Photo ${currentIndex + 1} of ${photoCount}`}
+              style={[styles.counter, { backgroundColor: colors.photoOverlay }]}
+            >
+              <Text style={[styles.counterText, { color: colors.photoCredit }]}>{currentIndex + 1} / {photoCount}</Text>
+            </View>
+          ) : null}
         </View>
       ) : (
         <View style={styles.unavailable}><Text style={[styles.unavailableText, { color: colors.mutedForeground }]}>Photos are unavailable for this stay.</Text></View>
@@ -54,7 +74,9 @@ const styles = StyleSheet.create({
   heading: { flex: 1, gap: 3 },
   eyebrow: { fontFamily: 'Inter_700Bold', fontSize: 9, letterSpacing: 1.5 },
   title: { fontFamily: 'Inter_700Bold', fontSize: 17 },
-  gallery: { width: '100%' },
+  gallery: { overflow: 'hidden', position: 'relative', width: '100%' },
+  counter: { borderRadius: 999, bottom: 16, paddingHorizontal: 11, paddingVertical: 7, position: 'absolute', right: 16 },
+  counterText: { fontFamily: 'Inter_700Bold', fontSize: 11 },
   unavailable: { alignItems: 'center', flex: 1, justifyContent: 'center', padding: 24 },
   unavailableText: { fontFamily: 'Inter_500Medium', fontSize: 15, textAlign: 'center' },
   pressed: { opacity: 0.72 },

@@ -1,7 +1,7 @@
 import { Feather, Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import type { GestureResponderEvent } from 'react-native';
 import { useColors } from '@/hooks/useColors';
 import type { Venue } from '@/data/venues';
@@ -14,6 +14,7 @@ import {
   verifiedVisitInfo,
 } from '@/utils/non-hospitality-actions';
 import { venuePresentationCategory } from '@/utils/venue-presentation-category';
+import { retailOpeningTimeLabel } from '@/utils/retail-opening-hours';
 import { VenuePhoto } from '@/components/VenuePhoto';
 import { PandaIcon } from '@/components/PandaIcon';
 import type { PandaIconName } from '@/components/PandaIcon';
@@ -89,12 +90,22 @@ export function NonHospitalityCard({
   activitySurface,
 }: NonHospitalityCardProps) {
   const colors = useColors();
+  const { width: windowWidth } = useWindowDimensions();
   const isShop = venuePresentationCategory(venue) === 'Shop';
   const isRetail = isShop && isRetailShop(venue);
   const [busy, setBusy] = useState<Action['kind'] | null>(null);
   const actions = nonHospitalityActions(venue);
   const status = statusFor(venue);
   const addressLine = addressLineFor(venue);
+  const photoCardWidth = Math.min(
+    compact ? 320 : 640,
+    Math.max(compact ? 220 : 280, windowWidth - (compact ? 72 : 40)),
+  );
+  const photoHeight = Math.min(
+    compact ? 168 : 216,
+    Math.round(photoCardWidth / 1.9),
+  );
+  const photoMaxDimension = Math.min(1400, Math.round(photoCardWidth * 3));
 
   const statusColor = status.tone === 'muted'
     ? colors.mutedForeground
@@ -127,8 +138,8 @@ export function NonHospitalityCard({
 
   if (isRetail) {
     const shopActions = actions.filter((action) => action.kind === 'directions' || action.kind === 'website');
-    const photoHeight = compact ? 108 : 148;
-    const meta = [venue.type || 'Retail', addressLine, venue.rating ? `${venue.rating} rating` : '', status.label]
+    const openingLabel = retailOpeningTimeLabel(venue.openingHours, venue.openNow);
+    const meta = [venue.type || 'Retail', addressLine, venue.rating ? `${venue.rating} rating` : '', status.label, openingLabel]
       .filter(Boolean)
       .join(', ');
 
@@ -151,7 +162,7 @@ export function NonHospitalityCard({
             venueId={venue.id}
             venueName={venue.name}
             height={photoHeight}
-            maxDimension={400}
+            maxDimension={photoMaxDimension}
             photoVisibilitySurface={activitySurface === 'discovery' ? 'discovery' : undefined}
             showPagination={false}
           />
@@ -186,15 +197,19 @@ export function NonHospitalityCard({
             </Pressable>
           </View>
 
-          {(venue.rating || venue.walkingTime) ? (
+          {(venue.rating || venue.ratingCount > 0 || venue.walkingTime || venue.distance) ? (
             <View style={retailStyles.heroBottom}>
               {venue.rating ? (
                 <View style={[retailStyles.heroPill, { backgroundColor: colors.photoOverlay }]}>
                   <PandaIcon name="star" size={12} color={colors.honey} strokeWidth={2.2} />
                   <Text style={[retailStyles.heroPillText, { color: colors.photoCredit }]}>
                     {venue.rating}
-                    {venue.ratingCount > 0 ? ` (${venue.ratingCount.toLocaleString()})` : ''}
                   </Text>
+                </View>
+              ) : null}
+              {venue.ratingCount > 0 ? (
+                <View style={[retailStyles.heroPill, { backgroundColor: colors.photoOverlay }]}>
+                  <Text style={[retailStyles.heroPillText, { color: colors.photoCredit }]}>{venue.ratingCount.toLocaleString()} reviews</Text>
                 </View>
               ) : null}
               {venue.walkingTime ? (
@@ -203,6 +218,12 @@ export function NonHospitalityCard({
                   <Text numberOfLines={1} style={[retailStyles.heroPillText, { color: colors.photoCredit }]}>
                     {venue.walkingTime}
                   </Text>
+                </View>
+              ) : null}
+              {venue.distance ? (
+                <View style={[retailStyles.heroPill, { backgroundColor: colors.photoOverlay }]}>
+                  <PandaIcon name="map-pin" size={11} color={colors.photoCredit} strokeWidth={2} />
+                  <Text style={[retailStyles.heroPillText, { color: colors.photoCredit }]}>{venue.distance}</Text>
                 </View>
               ) : null}
             </View>
@@ -229,13 +250,18 @@ export function NonHospitalityCard({
             </View>
           </View>
 
-          {addressLine ? (
+          {(addressLine || venue.distance) ? (
             <View style={retailStyles.addressRow}>
-              <PandaIcon name="map-pin" size={12} color={colors.mutedForeground} strokeWidth={2} />
-              <Text numberOfLines={1} style={[retailStyles.addressText, { color: colors.mutedForeground }]}>
-                {addressLine}
-                {venue.distance ? ` · ${venue.distance}` : ''}
-              </Text>
+              {addressLine ? <PandaIcon name="map-pin" size={12} color={colors.mutedForeground} strokeWidth={2} /> : null}
+              {addressLine ? <Text numberOfLines={1} style={[retailStyles.addressText, { color: colors.mutedForeground }]}>{addressLine}</Text> : null}
+              {venue.distance ? <Text numberOfLines={1} style={[retailStyles.distanceText, { color: colors.mutedForeground }]}>{venue.distance}</Text> : null}
+            </View>
+          ) : null}
+
+          {!compact && openingLabel ? (
+            <View testID={`retail-opening-hours-${venue.id}`} accessibilityLabel={openingLabel} style={retailStyles.openingHours}>
+              <Ionicons name="time-outline" size={14} color={colors.green800} />
+              <Text style={[retailStyles.openingHoursText, { color: colors.green800 }]}>{openingLabel}</Text>
             </View>
           ) : null}
 
@@ -304,7 +330,7 @@ export function NonHospitalityCard({
               venueId={venue.id}
               venueName={venue.name}
               height={thumb}
-              maxDimension={400}
+               maxDimension={Math.max(600, Math.round(thumb * 3))}
               photoVisibilitySurface={activitySurface === 'discovery' ? 'discovery' : undefined}
               showPagination={false}
             />
@@ -319,7 +345,6 @@ export function NonHospitalityCard({
           <View style={shopStyles.info}>
             <View style={shopStyles.eyebrowRow}>
               <View style={[shopStyles.eyebrowPill, { backgroundColor: colors.honeySoft }]}>
-                <View style={[shopStyles.eyebrowDot, { backgroundColor: colors.honey }]} />
                 <Text numberOfLines={1} style={[shopStyles.eyebrow, { color: colors.honeyInk }]}>
                   {eyebrow}
                 </Text>
@@ -411,7 +436,6 @@ export function NonHospitalityCard({
     );
   }
 
-  const photoHeight = compact ? 116 : 176;
   const badge = poiBadgeLabel(venue);
   const verifiedAdmission = verifiedVisitInfo(venue)?.admission ? admissionLabel(venue) : null;
   const attractionMeta = [
@@ -440,7 +464,7 @@ export function NonHospitalityCard({
           venueId={venue.id}
           venueName={venue.name}
           height={photoHeight}
-          maxDimension={400}
+          maxDimension={photoMaxDimension}
           photoVisibilitySurface={activitySurface === 'discovery' ? 'discovery' : undefined}
           showPagination={false}
         />
@@ -478,23 +502,31 @@ export function NonHospitalityCard({
           </Pressable>
         </View>
 
-        {(venue.rating || venue.walkingTime || venue.distance) ? (
+        {(venue.rating || venue.ratingCount > 0 || venue.walkingTime || venue.distance) ? (
           <View style={poiStyles.heroBottom}>
             {venue.rating ? (
               <View style={[poiStyles.heroPill, { backgroundColor: colors.photoOverlay }]}>
                 <PandaIcon name="star" size={12} color={colors.honey} strokeWidth={2.2} />
                 <Text style={[poiStyles.heroPillText, { color: colors.photoCredit }]}>
                   {venue.rating}
-                  {venue.ratingCount > 0 ? ` · ${venue.ratingCount.toLocaleString()}` : ''}
                 </Text>
               </View>
             ) : null}
-            {(venue.walkingTime || venue.distance) ? (
+            {venue.ratingCount > 0 ? (
+              <View style={[poiStyles.heroPill, { backgroundColor: colors.photoOverlay }]}>
+                <Text numberOfLines={1} style={[poiStyles.heroPillText, { color: colors.photoCredit }]}>{venue.ratingCount.toLocaleString()} reviews</Text>
+              </View>
+            ) : null}
+            {venue.walkingTime ? (
               <View style={[poiStyles.heroPill, { backgroundColor: colors.photoOverlay }]}>
                 <PandaIcon name="walk" size={12} color={colors.photoCredit} strokeWidth={2} />
-                <Text numberOfLines={1} style={[poiStyles.heroPillText, { color: colors.photoCredit }]}>
-                  {[venue.walkingTime, venue.distance].filter(Boolean).join(' · ')}
-                </Text>
+                <Text numberOfLines={1} style={[poiStyles.heroPillText, { color: colors.photoCredit }]}>{venue.walkingTime}</Text>
+              </View>
+            ) : null}
+            {venue.distance ? (
+              <View style={[poiStyles.heroPill, { backgroundColor: colors.photoOverlay }]}>
+                <PandaIcon name="map-pin" size={11} color={colors.photoCredit} strokeWidth={2} />
+                <Text numberOfLines={1} style={[poiStyles.heroPillText, { color: colors.photoCredit }]}>{venue.distance}</Text>
               </View>
             ) : null}
           </View>
@@ -619,11 +651,11 @@ const retailStyles = StyleSheet.create({
   card: {
     borderRadius: 22,
     borderWidth: 1,
-    elevation: 3,
+    elevation: 2,
     overflow: 'hidden',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.1,
-    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.07,
+    shadowRadius: 10,
     width: '100%',
   },
   compactCard: { borderRadius: 18 },
@@ -671,8 +703,8 @@ const retailStyles = StyleSheet.create({
     paddingVertical: 5,
   },
   heroPillText: { fontFamily: 'Inter_600SemiBold', fontSize: 11 },
-  body: { gap: 8, padding: 14 },
-  compactBody: { gap: 6, padding: 11 },
+  body: { gap: 7, padding: 13 },
+  compactBody: { gap: 6, padding: 10 },
   headerRow: { alignItems: 'flex-start', flexDirection: 'row', gap: 10 },
   titleBlock: { flex: 1, minWidth: 0 },
   name: { fontFamily: 'Inter_700Bold', fontSize: 18, letterSpacing: -0.4, lineHeight: 22 },
@@ -688,8 +720,11 @@ const retailStyles = StyleSheet.create({
   },
   statusDot: { borderRadius: 3.5, height: 6.5, width: 6.5 },
   statusText: { fontFamily: 'Inter_600SemiBold', fontSize: 10.5 },
-  addressRow: { alignItems: 'center', flexDirection: 'row', gap: 5 },
+  addressRow: { alignItems: 'center', flexDirection: 'row', gap: 6 },
   addressText: { flex: 1, fontFamily: 'Inter_500Medium', fontSize: 12 },
+  distanceText: { fontFamily: 'Inter_600SemiBold', fontSize: 10.5 },
+  openingHours: { alignItems: 'center', flexDirection: 'row', gap: 6, paddingTop: 1 },
+  openingHoursText: { fontFamily: 'Inter_600SemiBold', fontSize: 11.5 },
   actions: {
     borderTopWidth: StyleSheet.hairlineWidth,
     flexDirection: 'row',
@@ -712,17 +747,17 @@ const retailStyles = StyleSheet.create({
 
 const shopStyles = StyleSheet.create({
   card: {
-    borderRadius: 20,
+    borderRadius: 19,
     borderWidth: 1,
     elevation: 2,
     padding: 12,
-    shadowOffset: { width: 0, height: 5 },
-    shadowOpacity: 0.08,
-    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.07,
+    shadowRadius: 10,
     width: '100%',
   },
   compactCard: { borderRadius: 16, padding: 10 },
-  top: { alignItems: 'flex-start', flexDirection: 'row', gap: 12 },
+  top: { alignItems: 'flex-start', flexDirection: 'row', gap: 10 },
   thumb: { borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden', position: 'relative' },
   ratingBadge: {
     alignItems: 'center',
@@ -742,11 +777,9 @@ const shopStyles = StyleSheet.create({
     alignItems: 'center',
     borderRadius: 999,
     flexDirection: 'row',
-    gap: 5,
     paddingHorizontal: 8,
     paddingVertical: 3,
   },
-  eyebrowDot: { borderRadius: 3, height: 5, width: 5 },
   eyebrow: { flexShrink: 1, fontFamily: 'Inter_700Bold', fontSize: 9, letterSpacing: 1 },
   name: { fontFamily: 'Inter_700Bold', fontSize: 16.5, letterSpacing: -0.25, lineHeight: 20.5 },
   compactName: { fontSize: 14.5, lineHeight: 18 },
@@ -779,16 +812,16 @@ const shopStyles = StyleSheet.create({
 
 const poiStyles = StyleSheet.create({
   card: {
-    borderRadius: 24,
+    borderRadius: 22,
     borderWidth: 1,
-    elevation: 4,
+    elevation: 3,
     overflow: 'hidden',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.11,
-    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.08,
+    shadowRadius: 12,
     width: '100%',
   },
-  compactCard: { borderRadius: 18, shadowOpacity: 0.08, shadowRadius: 10 },
+  compactCard: { borderRadius: 18, shadowOpacity: 0.06, shadowRadius: 9 },
   hero: { overflow: 'hidden', position: 'relative', width: '100%' },
   heroTop: {
     alignItems: 'center',
@@ -817,7 +850,7 @@ const poiStyles = StyleSheet.create({
     bottom: 11,
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 7,
+    gap: 6,
     left: 12,
     position: 'absolute',
     right: 12,
@@ -832,11 +865,11 @@ const poiStyles = StyleSheet.create({
     paddingVertical: 5,
   },
   heroPillText: { fontFamily: 'Inter_600SemiBold', fontSize: 11 },
-  body: { gap: 9, padding: 15 },
-  compactBody: { gap: 7, padding: 11 },
+  body: { gap: 8, padding: 13 },
+  compactBody: { gap: 7, padding: 10 },
   headerRow: { alignItems: 'flex-start', flexDirection: 'row', gap: 10 },
   titleBlock: { flex: 1, minWidth: 0 },
-  name: { fontFamily: 'Inter_700Bold', fontSize: 19, letterSpacing: -0.45, lineHeight: 24 },
+  name: { fontFamily: 'Inter_700Bold', fontSize: 18, letterSpacing: -0.35, lineHeight: 22 },
   compactName: { fontSize: 16, lineHeight: 20 },
   typeText: { fontFamily: 'Inter_600SemiBold', fontSize: 11.5, letterSpacing: 0.25, marginTop: 2 },
   compactTypeText: { fontSize: 10.5 },

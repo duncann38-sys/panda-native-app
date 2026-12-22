@@ -49,14 +49,46 @@ test('Stays show swipeable property photos and retain up to ten provider images'
   const mapping = read('../utils/stay-search.ts');
   assert.match(row, /maxDimension=\{500\}[^>]*showPagination=\{false\}/);
   assert.doesNotMatch(row, /prefetchAdjacentPhotos/);
-  assert.match(row, /stay-photos-/);
+  assert.match(row, /stay-photo-open-/);
+  assert.doesNotMatch(row, />Photos</);
+  assert.match(row, /stay-nightly-price-/);
+  assert.match(row, /nightlyLabel/);
   assert.match(row, /stay-book-/);
   assert.match(mapping, /slice\(0, 10\)/);
+  const detail = read('../app/stay/[id].tsx');
+  assert.match(detail, /stay-detail-open-photos/);
+  assert.match(detail, /stay-detail-nightly-price/);
+  assert.match(detail, /\/night/);
   const gallery = read('../app/stay/photos/[id].tsx');
   assert.match(gallery, /maxDimension=\{1600\}/);
   assert.match(gallery, /showPagination=\{false\}/);
   assert.match(gallery, /prefetchAdjacentPhotos/);
   assert.match(gallery, /stay-photo-gallery-close/);
+  assert.match(gallery, /stay-photo-counter/);
+  assert.match(gallery, /onIndexChange=\{setCurrentIndex\}/);
+});
+
+test('Directions expose a visible Back action and a location-aware Uber ride button', () => {
+  const directions = read('../components/PandaRouteSheet.tsx');
+  assert.match(directions, /route-sheet-close/);
+  assert.match(directions, /arrow-back/);
+  assert.match(directions, />Back</);
+  assert.match(directions, /directions-uber-ride/);
+  assert.match(directions, /buildUberRideLink/);
+  const uberLink = read('../utils/uber-ride-link.ts');
+  assert.match(uberLink, /pickup=my_location/);
+  assert.match(uberLink, /dropoff\[latitude\]/);
+});
+
+test('Retail and POI discovery cards use verified hours and remove price-source labels', () => {
+  const retail = read('../components/NonHospitalityCard.tsx');
+  assert.match(retail, /retailOpeningTimeLabel\(venue\.openingHours, venue\.openNow\)/);
+  assert.match(retail, /retail-opening-hours-/);
+  assert.doesNotMatch(retail, /ratingCount\.toLocaleString\(\)\}\s*·/);
+  assert.match(retail, /maxDimension=\{photoMaxDimension\}/);
+  const prices = read('../utils/google-price-display.ts');
+  assert.doesNotMatch(prices, /Google price range|Google price level/);
+  assert.match(prices, /£'\.repeat\(symbolCount\)/);
 });
 
 test('Stay booking fallback never opens a browser outside Panda', () => {

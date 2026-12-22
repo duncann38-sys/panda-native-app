@@ -1,8 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useState } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Alert, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import type { Venue } from '@/data/venues';
 import { useColors } from '@/hooks/useColors';
+import { buildUberRideLink } from '@/utils/uber-ride-link';
 
 export type WalkingStep = {
   instruction: string;
@@ -195,6 +196,23 @@ export default function PandaRouteSheet({
   const transitDistance = distance(transitRoute?.distanceMeters);
   const summaryTime = showingTransit ? transitTime : walkTime;
   const summaryDistance = showingTransit ? transitDistance : walkDistance;
+  const openUberRide = async () => {
+    const url = buildUberRideLink({
+      name: venue.name,
+      formattedAddress: venue.fullAddress || venue.neighborhood,
+      lat: venue.lat,
+      lng: venue.lng,
+    });
+    if (!url) {
+      Alert.alert('Uber destination unavailable', 'Panda could not find an address for this destination.');
+      return;
+    }
+    try {
+      await Linking.openURL(url);
+    } catch {
+      Alert.alert('Uber could not open', `Use this destination in Uber: ${venue.fullAddress || venue.name}`);
+    }
+  };
   const routeStatus = walkingOverLimit
     ? transitAvailable
       ? `This Planner walk exceeds ${walkingLimitMinutes} minutes. Transit is selected; Uber is available in Planner.`
@@ -241,7 +259,8 @@ export default function PandaRouteSheet({
           onPress={onClose}
           style={[styles.closeButton, { backgroundColor: colors.secondary }]}
         >
-          <Ionicons name="close" size={21} color={colors.green800} />
+          <Ionicons name="arrow-back" size={18} color={colors.green800} />
+          <Text style={[styles.backButtonText, { color: colors.green800 }]}>Back</Text>
         </Pressable>
       </View>
 
@@ -299,6 +318,27 @@ export default function PandaRouteSheet({
           </Text>
         </View>
       </View>
+
+      <Pressable
+        testID="directions-uber-ride"
+        accessibilityRole="link"
+        accessibilityLabel={`Get an Uber to ${venue.name}`}
+        onPress={() => { void openUberRide(); }}
+        style={({ pressed }) => [
+          styles.uberRideButton,
+          { backgroundColor: colors.green950, borderColor: colors.green950 },
+          pressed && styles.uberRidePressed,
+        ]}
+      >
+        <View style={[styles.uberRideIcon, { backgroundColor: colors.honey }]}>
+          <Ionicons name="car-outline" size={20} color={colors.green950} />
+        </View>
+        <View style={styles.uberRideCopy}>
+          <Text style={[styles.uberRideTitle, { color: colors.primaryForeground }]}>Get an Uber</Text>
+          <Text style={[styles.uberRideSubtitle, { color: colors.mint300 }]}>Pickup at your location</Text>
+        </View>
+        <Ionicons name="arrow-up-right" size={18} color={colors.honey} />
+      </Pressable>
 
       {showingTransit ? (
         <View style={[styles.quickestBanner, { backgroundColor: colors.goldSoft }]}>
@@ -642,7 +682,23 @@ const styles = StyleSheet.create({
   headerCopy: { flex: 1, paddingTop: 2 },
   eyebrow: { fontSize: 10, fontWeight: '800', letterSpacing: 1.45, marginBottom: 5 },
   title: { fontSize: 20, lineHeight: 25, fontWeight: '700', letterSpacing: -0.5 },
-  closeButton: { width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  closeButton: { minHeight: 36, borderRadius: 12, alignItems: 'center', flexDirection: 'row', gap: 6, justifyContent: 'center', paddingHorizontal: 10 },
+  backButtonText: { fontFamily: 'Inter_700Bold', fontSize: 11 },
+  uberRideButton: {
+    alignItems: 'center',
+    borderRadius: 16,
+    borderWidth: 1,
+    flexDirection: 'row',
+    gap: 11,
+    marginTop: 10,
+    minHeight: 64,
+    paddingHorizontal: 12,
+  },
+  uberRideIcon: { alignItems: 'center', borderRadius: 12, height: 40, justifyContent: 'center', width: 40 },
+  uberRideCopy: { flex: 1, gap: 3 },
+  uberRideTitle: { fontFamily: 'Inter_700Bold', fontSize: 14 },
+  uberRideSubtitle: { fontFamily: 'Inter_500Medium', fontSize: 10.5 },
+  uberRidePressed: { opacity: 0.82, transform: [{ scale: 0.99 }] },
   modes: { flexDirection: 'row', borderRadius: 14, padding: 4, marginBottom: 13 },
   modeButton: { flex: 1, minHeight: 38, borderRadius: 11, flexDirection: 'row', gap: 7, alignItems: 'center', justifyContent: 'center' },
   disabledModeButton: { opacity: 0.5 },

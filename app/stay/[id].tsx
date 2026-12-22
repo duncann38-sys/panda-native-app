@@ -12,7 +12,6 @@ import { useColors } from '@/hooks/useColors';
 import { useVenueCardDesign } from '@/hooks/useVenueCardDesign';
 import { pandaRatingMarks } from '@/utils/panda-rating';
 import { recordVenueActivity } from '@/utils/record-venue-activity';
-import { googlePriceEstimateLabel } from '@/utils/google-price-display';
 
 const PANDA_RATING_ADULT = require('../../assets/images/panda-rating-adult.png');
 const PANDA_RATING_BABY = require('../../assets/images/panda-rating-baby.png');
@@ -30,8 +29,9 @@ function parseVenuePayload(raw: string | string[] | undefined, id: string | unde
 }
 
 function formatStayMoney(value: string, currency: string) {
+  if (!value.trim()) return '';
   const amount = Number(value);
-  if (!Number.isFinite(amount)) return '';
+  if (!Number.isFinite(amount) || amount <= 0) return '';
   try { return new Intl.NumberFormat('en-GB', { style: 'currency', currency, maximumFractionDigits: 2 }).format(amount); }
   catch { return currency + ' ' + amount.toFixed(2); }
 }
@@ -92,12 +92,16 @@ export default function StayDetailScreen() {
   const rating = Number(venue.rating);
   const hasRating = Number.isFinite(rating) && rating > 0 && rating <= 5;
   const stayType = venue.type || 'Hotel or guest house';
-  const googlePrice = venue.source === 'google_places'
-    ? googlePriceEstimateLabel(venue.price, venue.googlePriceRange)
-    : null;
   const hasExpediaOffer = venue.source === 'expedia' && Boolean(venue.stayAvailability?.bookingUrl);
   const bookingLabel = hasExpediaOffer ? 'View live room offer' : 'Book direct';
   const bookingSource = hasExpediaOffer ? 'Live Expedia room offer' : 'Open the property booking link in Panda';
+  const nightlyAmount = venue.stayAvailability
+    ? formatStayMoney(venue.stayAvailability.nightlyAmount, venue.stayAvailability.currency)
+    : '';
+  const nightlyPriceLabel = nightlyAmount ? `${nightlyAmount}/night` : '';
+  const totalAmount = venue.stayAvailability
+    ? formatStayMoney(venue.stayAvailability.totalAmount, venue.stayAvailability.currency)
+    : '';
   const onBook = () => {
     if (hasExpediaOffer && venue.stayAvailability?.bookingUrl) {
       router.push({ pathname: '/stay/search', params: { provider: 'expedia', url: venue.stayAvailability.bookingUrl, title: 'View live room offer' } });
@@ -122,13 +126,25 @@ export default function StayDetailScreen() {
     });
   };
   const onShare = () => router.push({ pathname: '/panda-me', params: { shareVenueData: JSON.stringify(venue) } });
+  const onOpenPhotos = () => router.push({
+    pathname: '/stay/photos/[id]',
+    params: { id: venue.id, venueData: JSON.stringify(venue) },
+  });
 
   return (
     <View style={[styles.screen, { backgroundColor: colors.background }]}>
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
         <View style={[styles.hero, { height: 330 }]}>
-          <VenuePhoto venue={venue} venueId={venue.id} venueName={venue.name} height={330} maxDimension={1200} showPagination={false} />
-          <LinearGradient colors={['rgba(8,25,19,0.46)', 'transparent', 'rgba(8,25,19,0.70)']} locations={[0, 0.36, 1]} style={StyleSheet.absoluteFill} />
+          <Pressable
+            testID="stay-detail-open-photos"
+            accessibilityRole="button"
+            accessibilityLabel={`View photos of ${venue.name}`}
+            onPress={onOpenPhotos}
+            style={StyleSheet.absoluteFillObject}
+          >
+            <VenuePhoto venue={venue} venueId={venue.id} venueName={venue.name} height={330} maxDimension={1200} showPagination={false} />
+          </Pressable>
+          <LinearGradient pointerEvents="none" colors={['rgba(8,25,19,0.46)', 'transparent', 'rgba(8,25,19,0.70)']} locations={[0, 0.36, 1]} style={StyleSheet.absoluteFill} />
           <View style={[styles.heroTop, { paddingTop: insets.top + 8 }]}>
             <Pressable accessibilityRole="button" accessibilityLabel="Go back" onPress={() => router.back()} style={styles.heroIcon}>
               <Ionicons name="arrow-back" size={20} color="#173B30" />
@@ -155,6 +171,12 @@ export default function StayDetailScreen() {
                 <Text style={[styles.ratingText, { color: cardColors.goldInk, fontFamily: fonts.bold }]}>{hasRating ? rating.toFixed(1) : 'New'}</Text>
                 {venue.ratingCount > 0 ? <Text style={[styles.reviewText, { color: cardColors.muted, fontFamily: fonts.medium }]}>({venue.ratingCount.toLocaleString()})</Text> : null}
               </View>
+              {nightlyPriceLabel ? (
+                <View testID="stay-detail-nightly-price" accessibilityLabel={nightlyPriceLabel} style={[styles.infoChip, { backgroundColor: cardColors.goldSoft }]}>
+                  <Ionicons name="moon-outline" size={14} color={cardColors.goldInk} />
+                  <Text style={[styles.infoText, { color: cardColors.goldInk, fontFamily: fonts.bold }]}>{nightlyPriceLabel}</Text>
+                </View>
+              ) : null}
               {venue.walkingTime ? (
                 <View style={[styles.infoChip, { backgroundColor: cardColors.soft }]}>
                   <Ionicons name="walk-outline" size={14} color={colors.green800} />
@@ -167,19 +189,12 @@ export default function StayDetailScreen() {
               </View>
             </View>
           </View>
-          {googlePrice ? (
-            <View testID="stay-google-price" style={[styles.googlePrice, { backgroundColor: cardColors.goldSoft, borderColor: cardColors.gold }]}>
-              <Ionicons name="pricetag-outline" size={14} color={cardColors.goldInk} />
-              <Text style={[styles.googlePriceText, { color: cardColors.goldInk, fontFamily: fonts.bold }]}>{googlePrice}</Text>
-            </View>
-          ) : null}
-
-          {venue.stayAvailability ? (
+          {venue.stayAvailability && (totalAmount || nightlyPriceLabel) ? (
             <View testID="stay-live-price" style={[styles.priceCard, { backgroundColor: cardColors.goldSoft, borderColor: cardColors.gold }]}>
               <View style={styles.priceCopy}>
                 <Text style={[styles.priceEyebrow, { color: colors.green800, fontFamily: fonts.bold }]}>LIVE ROOM RATE</Text>
-                <Text style={[styles.priceTotal, { color: cardColors.ink, fontFamily: fonts.display }]}>{formatStayMoney(venue.stayAvailability.totalAmount, venue.stayAvailability.currency)}</Text>
-                <Text style={[styles.priceDetail, { color: cardColors.muted, fontFamily: fonts.medium }]}>{formatStayMoney(venue.stayAvailability.nightlyAmount, venue.stayAvailability.currency)} average per night · {venue.stayAvailability.nights} nights</Text>
+                <Text style={[styles.priceTotal, { color: cardColors.ink, fontFamily: fonts.display }]}>{totalAmount || nightlyPriceLabel}</Text>
+                {nightlyPriceLabel ? <Text testID="stay-detail-nightly-price-line" style={[styles.priceDetail, { color: cardColors.muted, fontFamily: fonts.medium }]}>{nightlyPriceLabel} for {venue.stayAvailability.nights} {venue.stayAvailability.nights === 1 ? 'night' : 'nights'}</Text> : null}
                 <Text style={[styles.priceDates, { color: cardColors.muted, fontFamily: fonts.medium }]}>{stayDateLabel(venue.stayAvailability.checkin)} – {stayDateLabel(venue.stayAvailability.checkout)} · {venue.stayAvailability.adults} adults</Text>
                 {venue.stayAvailability.roomName ? <Text numberOfLines={1} style={[styles.priceRoom, { color: cardColors.ink, fontFamily: fonts.bold }]}>{venue.stayAvailability.roomName}</Text> : null}
               </View>
@@ -254,8 +269,6 @@ const styles = StyleSheet.create({
   title: { fontSize: 29, lineHeight: 35 },
   subtitle: { fontSize: 13 },
   metaRow: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 7, marginTop: 5 },
-  googlePrice: { alignItems: 'center', alignSelf: 'flex-start', borderRadius: 999, borderWidth: 1, flexDirection: 'row', gap: 6, paddingHorizontal: 10, paddingVertical: 7 },
-  googlePriceText: { fontSize: 10 },
   ratingChip: { alignItems: 'center', borderRadius: 999, flexDirection: 'row', gap: 5, paddingHorizontal: 10, paddingVertical: 7 },
   ratingText: { fontSize: 12 },
   reviewText: { fontSize: 10 },

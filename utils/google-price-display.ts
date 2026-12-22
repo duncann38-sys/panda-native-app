@@ -47,6 +47,7 @@ function formattedMoney(value: GoogleMoney): string | null {
     return new Intl.NumberFormat('en-GB', {
       style: 'currency',
       currency: value.currencyCode,
+      minimumFractionDigits: 0,
       maximumFractionDigits: 2,
     }).format(amount);
   } catch {
@@ -59,17 +60,16 @@ function priceLevelLabel(value: unknown): string | null {
   const normalized = value.trim().toUpperCase();
   const enumLabels: Record<string, string> = {
     PRICE_LEVEL_FREE: 'Free',
-    PRICE_LEVEL_INEXPENSIVE: 'Inexpensive',
-    PRICE_LEVEL_MODERATE: 'Moderate',
-    PRICE_LEVEL_EXPENSIVE: 'Expensive',
-    PRICE_LEVEL_VERY_EXPENSIVE: 'Very expensive',
+    PRICE_LEVEL_INEXPENSIVE: '£',
+    PRICE_LEVEL_MODERATE: '££',
+    PRICE_LEVEL_EXPENSIVE: '£££',
+    PRICE_LEVEL_VERY_EXPENSIVE: '££££',
   };
   if (enumLabels[normalized]) return enumLabels[normalized];
   const symbolCount = (value.match(/[£$€¥]/g) ?? []).length;
-  return symbolCount === 1 ? 'Inexpensive'
-    : symbolCount === 2 ? 'Moderate'
-      : symbolCount === 3 ? 'Expensive'
-        : symbolCount === 4 ? 'Very expensive' : null;
+  return symbolCount >= 1 && symbolCount <= 4
+    ? '£'.repeat(symbolCount)
+    : null;
 }
 
 export function googlePriceEstimateLabel(
@@ -80,16 +80,16 @@ export function googlePriceEstimateLabel(
   if (range?.startPrice && range?.endPrice) {
     const start = formattedMoney(range.startPrice);
     const end = formattedMoney(range.endPrice);
-    if (start && end) return start === end ? `Google price range · ${start}` : `Google price range · ${start}–${end}`;
+    if (start && end) return start === end ? start : `${start}–${end}`;
   }
   if (range?.startPrice) {
     const start = formattedMoney(range.startPrice);
-    if (start) return `Google price range · from ${start}`;
+    if (start) return `From ${start}`;
   }
   if (range?.endPrice) {
     const end = formattedMoney(range.endPrice);
-    if (end) return `Google price range · up to ${end}`;
+    if (end) return `Up to ${end}`;
   }
   const level = priceLevelLabel(priceLevel);
-  return level ? `Google price level · ${level}` : null;
+  return level;
 }

@@ -3,7 +3,6 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { VenuePhoto } from '@/components/VenuePhoto';
 import type { Venue } from '@/data/venues';
 import { useVenueCardDesign } from '@/hooks/useVenueCardDesign';
-import { googlePriceEstimateLabel } from '@/utils/google-price-display';
 
 type StaySuggestionRowProps = {
   venue: Venue;
@@ -16,8 +15,9 @@ type StaySuggestionRowProps = {
 };
 
 function money(value: string, currency: string) {
+  if (!value.trim()) return '';
   const amount = Number(value);
-  if (!Number.isFinite(amount)) return '';
+  if (!Number.isFinite(amount) || amount <= 0) return '';
   try { return new Intl.NumberFormat('en-GB', { style: 'currency', currency, maximumFractionDigits: 2 }).format(amount); }
   catch { return currency + ' ' + amount.toFixed(2); }
 }
@@ -28,10 +28,12 @@ export function StaySuggestionRow({ venue, saved, onPress, onToggleSaved, onShar
   const hasRating = Number.isFinite(rating) && rating > 0 && rating <= 5;
   const reviewCount = venue.ratingCount > 0 ? venue.ratingCount.toLocaleString() + ' reviews' : venue.source === 'expedia' ? 'Guest rating' : 'Google rating';
   const offer = venue.stayAvailability;
-  const priceLabel = offer ? money(offer.totalAmount, offer.currency) + ' total · ' + money(offer.nightlyAmount, offer.currency) + '/night' : '';
-  const googlePrice = venue.source === 'google_places'
-    ? googlePriceEstimateLabel(venue.price, venue.googlePriceRange)
-    : null;
+  const nightlyAmount = offer ? money(offer.nightlyAmount, offer.currency) : '';
+  const nightlyLabel = nightlyAmount ? `${nightlyAmount}/night` : '';
+  const totalAmount = offer ? money(offer.totalAmount, offer.currency) : '';
+  const totalLabel = totalAmount
+    ? `${totalAmount} total for ${offer?.nights ?? 1} ${(offer?.nights ?? 1) === 1 ? 'night' : 'nights'}`
+    : '';
 
   return (
     <View style={[styles.card, { backgroundColor: cardColors.row, borderColor: cardColors.border, shadowColor: cardColors.ink }]}>
@@ -42,16 +44,18 @@ export function StaySuggestionRow({ venue, saved, onPress, onToggleSaved, onShar
         onPress={onPress}
         style={({ pressed }) => [styles.open, pressed && styles.pressed]}
       >
-        <View style={[styles.photo, { backgroundColor: cardColors.soft }]}>
+        <Pressable
+          testID={'stay-photo-open-' + venue.id}
+          accessibilityRole="button"
+          accessibilityLabel={'View photos of ' + venue.name}
+          onPress={event => { event.stopPropagation?.(); onOpenPhotos(); }}
+          style={[styles.photo, { backgroundColor: cardColors.soft }]}
+        >
           <VenuePhoto venue={venue} venueId={venue.id} venueName={venue.name} height={104} maxDimension={500} photoVisibilitySurface="discovery" showPagination={false} />
-          <Pressable testID={'stay-photos-' + venue.id} accessibilityRole="button" accessibilityLabel={'View photos of ' + venue.name} onPress={event => { event.stopPropagation?.(); onOpenPhotos(); }} style={[styles.photoAction, { backgroundColor: cardColors.surface }]}>
-            <Ionicons name="images-outline" size={12} color={cardColors.ink} />
-            <Text style={[styles.photoActionText, { color: cardColors.ink, fontFamily: fonts.bold }]}>Photos</Text>
-          </Pressable>
           <View style={[styles.photoLabel, { backgroundColor: cardColors.surface }]}>
             <Text style={[styles.photoLabelText, { color: cardColors.ink, fontFamily: fonts.bold }]}>STAY</Text>
           </View>
-        </View>
+        </Pressable>
         <View style={styles.copy}>
           <Text numberOfLines={2} style={[styles.name, { color: cardColors.ink, fontFamily: fonts.display }]}>{venue.name}</Text>
           <Text numberOfLines={1} style={[styles.location, { color: cardColors.muted, fontFamily: fonts.medium }]}>
@@ -71,18 +75,19 @@ export function StaySuggestionRow({ venue, saved, onPress, onToggleSaved, onShar
               </Text>
             ) : null}
             <Text numberOfLines={1} style={[styles.reviews, { color: cardColors.muted, fontFamily: fonts.medium }]}>{reviewCount}</Text>
+            {nightlyLabel ? (
+              <Text
+                testID={'stay-nightly-price-' + venue.id}
+                accessibilityLabel={`${nightlyLabel} live nightly rate`}
+                numberOfLines={1}
+                style={[styles.nightlyPrice, { color: cardColors.greenAction, fontFamily: fonts.bold }]}
+              >
+                {nightlyLabel}
+              </Text>
+            ) : null}
           </View>
-          {googlePrice ? (
-            <Text
-              testID={`stay-google-price-${venue.id}`}
-              numberOfLines={1}
-              style={[styles.price, { color: cardColors.goldInk, fontFamily: fonts.bold }]}
-            >
-              {googlePrice}
-            </Text>
-          ) : null}
-          {offer ? (
-            <Text numberOfLines={1} style={[styles.price, { color: cardColors.ink, fontFamily: fonts.bold }]}>{priceLabel}</Text>
+          {totalLabel ? (
+            <Text testID={'stay-total-price-' + venue.id} numberOfLines={1} style={[styles.price, { color: cardColors.ink, fontFamily: fonts.bold }]}>{totalLabel}</Text>
           ) : null}
           <View style={styles.actionRow}>
       <Pressable testID={'stay-book-' + venue.id} accessibilityRole="button" accessibilityLabel={venue.source === 'google_places' ? 'Book direct at ' + venue.name : offer ? 'Book ' + venue.name : 'See booking options for ' + venue.name} onPress={event => { event.stopPropagation?.(); onBook(); }} style={({ pressed }) => [styles.bookStay, { backgroundColor: cardColors.greenAction }, pressed && styles.pressed]}>
@@ -123,17 +128,16 @@ const styles = StyleSheet.create({
   photo: { borderRadius: 15, height: 104, overflow: 'hidden', width: 104 },
   photoLabel: { borderRadius: 8, bottom: 7, left: 7, paddingHorizontal: 7, paddingVertical: 4, position: 'absolute' },
   photoLabelText: { fontSize: 8, letterSpacing: 1 },
-  photoAction: { alignItems: 'center', borderRadius: 8, flexDirection: 'row', gap: 4, paddingHorizontal: 6, paddingVertical: 5, position: 'absolute', right: 6, top: 6 },
-  photoActionText: { fontSize: 8 },
   copy: { flex: 1, gap: 5, justifyContent: 'center', minWidth: 0 },
   name: { fontSize: 16, lineHeight: 20 },
   location: { fontSize: 11, lineHeight: 15 },
-  ratingLine: { alignItems: 'center', flexDirection: 'row', gap: 7 },
+  ratingLine: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   ratingPill: { alignItems: 'center', borderRadius: 999, flexDirection: 'row', gap: 4, paddingHorizontal: 8, paddingVertical: 4 },
   rating: { fontSize: 11 },
   hotelClass: { fontSize: 9 },
-  reviews: { flex: 1, fontSize: 10 },
+  reviews: { flexShrink: 1, fontSize: 10 },
   price: { fontSize: 11, lineHeight: 15 },
+  nightlyPrice: { fontSize: 10, lineHeight: 14 },
   actionRow: { alignItems: 'center', flexDirection: 'row', gap: 11 },
   bookStay: { alignItems: 'center', alignSelf: 'flex-start', borderRadius: 999, flexDirection: 'row', gap: 5, marginTop: 1, paddingHorizontal: 9, paddingVertical: 7 },
   viewStayText: { fontSize: 10.5 },

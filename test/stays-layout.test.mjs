@@ -38,5 +38,5 @@ test('Stays search panel renders below the horizontal category heading', () => {
   assert.match(screen, /airbnbSearchUrl\(stayProviderArea, staySearchInput\)/);
 
   const appConfig = readFileSync(new URL('../app.json', import.meta.url), 'utf8');
-  assert.match(appConfig, /"versionCode":\s*171/);
+  assert.match(appConfig, /"versionCode":\s*172/);
 });

@@ -364,9 +364,6 @@ export default function VenueDetailScreen() {
       venue.neighborhood,
     ].find((candidate): candidate is string => typeof candidate === 'string' && candidate.trim().length > 0)?.trim()
       || 'Address unavailable';
-  const travelDistanceLabel = [venue.distance, venue.walkingTime]
-    .filter((part) => typeof part === 'string' && part.trim().length > 0)
-    .join(' · ');
   const hasDisplayedRating = Boolean(displayedRating.trim());
 
   const retryTransit = () => setTransitRetryKey((current) => current + 1);
@@ -624,38 +621,58 @@ export default function VenueDetailScreen() {
             </View>
           ) : null}
 
-          <View style={styles.chips}>
-            {hasDisplayedRating ? (
+          <View style={styles.chipGroups}>
+            <View style={styles.chipRow}>
+              {hasDisplayedRating ? (
+                <MetaChip
+                  refined
+                  fontFamily={fonts.medium}
+                  ratingMark
+                  label={ratingCountLabel}
+                  background={cardColors.goldSoft}
+                  foreground={paidPremium ? cardColors.premiumInk : cardColors.goldInk}
+                />
+              ) : null}
+              {venue.source !== 'openstreetmap' ? (
+                <MetaChip
+                  refined
+                  fontFamily={fonts.medium}
+                  icon="clock"
+                  label={displayedOpenNow === null ? (profilePending ? 'Checking hours' : 'Hours unavailable') : displayedOpenNow ? 'Open now' : 'Closed'}
+                  background={displayedOpenNow === null ? colors.muted : displayedOpenNow ? colors.openBackground : colors.closedBackground}
+                  foreground={paidPremium ? cardColors.premiumInk : displayedOpenNow === null ? colors.mutedForeground : displayedOpenNow ? colors.openForeground : colors.closedForeground}
+                />
+              ) : null}
+            </View>
+            <View style={styles.chipRow}>
               <MetaChip
                 refined
                 fontFamily={fonts.medium}
-                ratingMark
-                label={ratingCountLabel}
-                background={cardColors.goldSoft}
-                foreground={paidPremium ? cardColors.premiumInk : cardColors.goldInk}
+                label={displayedType}
+                background={venueDetailsSoft}
+                foreground={paidPremium ? cardColors.premiumInk : cardColors.ink}
               />
-            ) : null}
-            <MetaChip refined fontFamily={fonts.medium} label={displayedType} background={venueDetailsSoft} foreground={paidPremium ? cardColors.premiumInk : cardColors.ink} />
-            {venue.source !== 'openstreetmap' ? (
-              <MetaChip
-                refined
-                fontFamily={fonts.medium}
-                icon="clock"
-                label={displayedOpenNow === null ? (profilePending ? 'Checking hours' : 'Hours unavailable') : displayedOpenNow ? 'Open now' : 'Closed'}
-                background={displayedOpenNow === null ? colors.muted : displayedOpenNow ? colors.openBackground : colors.closedBackground}
-                foreground={paidPremium ? cardColors.premiumInk : displayedOpenNow === null ? colors.mutedForeground : displayedOpenNow ? colors.openForeground : colors.closedForeground}
-              />
-            ) : null}
-            {travelDistanceLabel ? (
-              <MetaChip
-                refined
-                fontFamily={fonts.medium}
-                icon="map"
-                label={travelDistanceLabel}
-                background={paidPremium ? cardColors.goldSoft : colors.muted}
-                foreground={paidPremium ? cardColors.premiumInk : colors.green800}
-              />
-            ) : null}
+              {venue.distance ? (
+                <MetaChip
+                  refined
+                  fontFamily={fonts.medium}
+                  icon="map"
+                  label={venue.distance}
+                  background={paidPremium ? cardColors.goldSoft : colors.muted}
+                  foreground={paidPremium ? cardColors.premiumInk : colors.green800}
+                />
+              ) : null}
+              {venue.walkingTime ? (
+                <MetaChip
+                  refined
+                  fontFamily={fonts.medium}
+                  icon="walk"
+                  label={venue.walkingTime}
+                  background={paidPremium ? cardColors.goldSoft : colors.muted}
+                  foreground={paidPremium ? cardColors.premiumInk : colors.green800}
+                />
+              ) : null}
+            </View>
           </View>
         </View>
 
@@ -2182,11 +2199,15 @@ const styles = StyleSheet.create({
     includeFontPadding: true,
     marginBottom: 0,
   },
-  chips: {
+  chipGroups: {
+    gap: 7,
+    marginBottom: 16,
+  },
+  chipRow: {
+    alignItems: 'center',
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 6,
-    marginBottom: 16,
   },
   chip: {
     borderRadius: 999,

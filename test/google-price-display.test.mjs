@@ -16,13 +16,14 @@ test('Google price ranges display only validated provider amounts and currencies
   });
   assert.equal(
     googlePriceEstimateLabel(undefined, range),
-    'Google price range · £120.00–£180.00',
+    '£120–£180',
   );
   assert.equal(normalizeGooglePriceRange({ startPrice: { currencyCode: 'G1P', units: '120' } }), undefined);
 });
 
 test('Google price levels render as tiers and missing data is omitted', () => {
-  assert.equal(googlePriceEstimateLabel('££', undefined), 'Google price level · Moderate');
-  assert.equal(googlePriceEstimateLabel('PRICE_LEVEL_VERY_EXPENSIVE', null), 'Google price level · Very expensive');
+  assert.equal(googlePriceEstimateLabel('££', undefined), '££');
+  assert.equal(googlePriceEstimateLabel('PRICE_LEVEL_VERY_EXPENSIVE', null), '££££');
   assert.equal(googlePriceEstimateLabel('', null), null);
+  assert.doesNotMatch(googlePriceEstimateLabel('££', undefined) ?? '', /Google/i);
 });
