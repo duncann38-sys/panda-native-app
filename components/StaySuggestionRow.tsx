@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { VenuePhoto } from '@/components/VenuePhoto';
 import type { Venue } from '@/data/venues';
 import { useVenueCardDesign } from '@/hooks/useVenueCardDesign';
+import { googlePriceEstimateLabel } from '@/utils/google-price-display';
 
 type StaySuggestionRowProps = {
   venue: Venue;
@@ -28,6 +29,9 @@ export function StaySuggestionRow({ venue, saved, onPress, onToggleSaved, onShar
   const reviewCount = venue.ratingCount > 0 ? venue.ratingCount.toLocaleString() + ' reviews' : venue.source === 'expedia' ? 'Guest rating' : 'Google rating';
   const offer = venue.stayAvailability;
   const priceLabel = offer ? money(offer.totalAmount, offer.currency) + ' total · ' + money(offer.nightlyAmount, offer.currency) + '/night' : '';
+  const googlePrice = venue.source === 'google_places'
+    ? googlePriceEstimateLabel(venue.price, venue.googlePriceRange)
+    : null;
 
   return (
     <View style={[styles.card, { backgroundColor: cardColors.row, borderColor: cardColors.border, shadowColor: cardColors.ink }]}>
@@ -68,13 +72,22 @@ export function StaySuggestionRow({ venue, saved, onPress, onToggleSaved, onShar
             ) : null}
             <Text numberOfLines={1} style={[styles.reviews, { color: cardColors.muted, fontFamily: fonts.medium }]}>{reviewCount}</Text>
           </View>
+          {googlePrice ? (
+            <Text
+              testID={`stay-google-price-${venue.id}`}
+              numberOfLines={1}
+              style={[styles.price, { color: cardColors.goldInk, fontFamily: fonts.bold }]}
+            >
+              {googlePrice}
+            </Text>
+          ) : null}
           {offer ? (
             <Text numberOfLines={1} style={[styles.price, { color: cardColors.ink, fontFamily: fonts.bold }]}>{priceLabel}</Text>
           ) : null}
           <View style={styles.actionRow}>
-            <Pressable testID={'stay-book-' + venue.id} accessibilityRole="button" accessibilityLabel={offer ? 'Book ' + venue.name : 'See booking options for ' + venue.name} onPress={event => { event.stopPropagation?.(); onBook(); }} style={({ pressed }) => [styles.bookStay, { backgroundColor: cardColors.greenAction }, pressed && styles.pressed]}>
+      <Pressable testID={'stay-book-' + venue.id} accessibilityRole="button" accessibilityLabel={venue.source === 'google_places' ? 'Book direct at ' + venue.name : offer ? 'Book ' + venue.name : 'See booking options for ' + venue.name} onPress={event => { event.stopPropagation?.(); onBook(); }} style={({ pressed }) => [styles.bookStay, { backgroundColor: cardColors.greenAction }, pressed && styles.pressed]}>
               <Ionicons name="calendar-outline" size={12} color={cardColors.surface} />
-              <Text style={[styles.viewStayText, { color: cardColors.surface, fontFamily: fonts.bold }]}>{offer ? 'Book' : 'Find booking'}</Text>
+        <Text style={[styles.viewStayText, { color: cardColors.surface, fontFamily: fonts.bold }]}>{venue.source === 'google_places' ? 'Book direct' : offer ? 'Book' : 'Find booking'}</Text>
               <Ionicons name="arrow-forward" size={12} color={cardColors.surface} />
             </Pressable>
             <Pressable

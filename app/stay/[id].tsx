@@ -12,7 +12,7 @@ import { useColors } from '@/hooks/useColors';
 import { useVenueCardDesign } from '@/hooks/useVenueCardDesign';
 import { pandaRatingMarks } from '@/utils/panda-rating';
 import { recordVenueActivity } from '@/utils/record-venue-activity';
-import { stayBookingDestination } from '@/utils/stay-booking';
+import { googlePriceEstimateLabel } from '@/utils/google-price-display';
 
 const PANDA_RATING_ADULT = require('../../assets/images/panda-rating-adult.png');
 const PANDA_RATING_BABY = require('../../assets/images/panda-rating-baby.png');
@@ -76,7 +76,6 @@ export default function StayDetailScreen() {
   const { cardColors, fonts } = useVenueCardDesign();
   const venue = useMemo(() => parseVenuePayload(params.venueData, id) || (id ? getVenue(id) : undefined), [id, params.venueData]);
 
-  const booking = useMemo(() => venue ? stayBookingDestination(venue) : null, [venue]);
   if (!venue) {
     return (
       <View style={[styles.missing, { backgroundColor: colors.background, paddingTop: insets.top + 18 }]}>
@@ -93,19 +92,18 @@ export default function StayDetailScreen() {
   const rating = Number(venue.rating);
   const hasRating = Number.isFinite(rating) && rating > 0 && rating <= 5;
   const stayType = venue.type || 'Hotel or guest house';
-  const bookingLabel = booking?.source === 'expedia_rate' ? 'Continue to Expedia' : 'Search Expedia';
-  const bookingSource = booking?.source === 'expedia_rate' ? 'Live room rate · checkout opens in Panda' : 'Search room availability inside Panda';
-  const directionsDestination = typeof venue.latitude === 'number' && Number.isFinite(venue.latitude)
-    && typeof venue.longitude === 'number' && Number.isFinite(venue.longitude)
-    ? venue.latitude + ',' + venue.longitude
-    : [venue.name, venue.fullAddress || venue.neighborhood].filter(Boolean).join(', ');
-  const directionsUrl = new URL('https://www.google.com/maps/dir/');
-  directionsUrl.searchParams.set('api', '1');
-  directionsUrl.searchParams.set('destination', directionsDestination);
-  directionsUrl.searchParams.set('travelmode', 'walking');
+  const googlePrice = venue.source === 'google_places'
+    ? googlePriceEstimateLabel(venue.price, venue.googlePriceRange)
+    : null;
+  const hasExpediaOffer = venue.source === 'expedia' && Boolean(venue.stayAvailability?.bookingUrl);
+  const bookingLabel = hasExpediaOffer ? 'View live room offer' : 'Book direct';
+  const bookingSource = hasExpediaOffer ? 'Live Expedia room offer' : 'Open the property booking link in Panda';
   const onBook = () => {
-    if (!booking) return;
-    router.push({ pathname: '/stay/search', params: { provider: 'expedia', url: booking.url, title: booking.source === 'expedia_rate' ? 'Complete your room booking' : 'Search hotel availability' } });
+    if (hasExpediaOffer && venue.stayAvailability?.bookingUrl) {
+      router.push({ pathname: '/stay/search', params: { provider: 'expedia', url: venue.stayAvailability.bookingUrl, title: 'View live room offer' } });
+      return;
+    }
+    onDirectBooking();
   };
   const onDirectBooking = () => router.push({
     pathname: '/venue/[id]/reservation',
@@ -113,7 +111,15 @@ export default function StayDetailScreen() {
   });
   const onDirections = () => {
     recordVenueActivity('directions_click', venue, 'discovery');
-    router.push({ pathname: '/stay/search', params: { provider: 'maps', url: directionsUrl.toString(), title: 'Directions to ' + venue.name } });
+    router.push({
+      pathname: '/map',
+      params: {
+        directionsVenueId: venue.id,
+        directionsVenueData: JSON.stringify(venue),
+        directionsReturn: 'back',
+        plannerLocation: venue.neighborhood || 'Current location',
+      },
+    });
   };
   const onShare = () => router.push({ pathname: '/panda-me', params: { shareVenueData: JSON.stringify(venue) } });
 
@@ -161,6 +167,12 @@ export default function StayDetailScreen() {
               </View>
             </View>
           </View>
+          {googlePrice ? (
+            <View testID="stay-google-price" style={[styles.googlePrice, { backgroundColor: cardColors.goldSoft, borderColor: cardColors.gold }]}>
+              <Ionicons name="pricetag-outline" size={14} color={cardColors.goldInk} />
+              <Text style={[styles.googlePriceText, { color: cardColors.goldInk, fontFamily: fonts.bold }]}>{googlePrice}</Text>
+            </View>
+          ) : null}
 
           {venue.stayAvailability ? (
             <View testID="stay-live-price" style={[styles.priceCard, { backgroundColor: cardColors.goldSoft, borderColor: cardColors.gold }]}>
@@ -184,7 +196,7 @@ export default function StayDetailScreen() {
               </View>
               <View style={styles.bookingCopy}>
                 <Text style={[styles.bookingTitle, { color: cardColors.ink, fontFamily: fonts.bold }]}>Make it your stay</Text>
-                <Text style={[styles.bookingSubtitle, { color: cardColors.muted, fontFamily: fonts.medium }]}>{bookingSource}</Text>
+            <Text style={[styles.bookingSubtitle, { color: cardColors.muted, fontFamily: fonts.medium }]}>{bookingSource}</Text>
               </View>
             </View>
             <Pressable testID="stay-book-room" accessibilityRole="button" onPress={onBook} style={({ pressed }) => [styles.bookButton, { backgroundColor: colors.green800 }, pressed && styles.pressed]}>
@@ -192,7 +204,6 @@ export default function StayDetailScreen() {
               <Text style={styles.bookButtonText}>{bookingLabel}</Text>
               <Ionicons name="arrow-up-right" size={16} color="#FFFFFF" />
             </Pressable>
-            <Text style={[styles.bookingNote, { color: cardColors.muted, fontFamily: fonts.medium }]}>Expedia confirms the room, final price, and payment in the in-app checkout.</Text>
           </View>
 
           <View style={[styles.addressCard, { backgroundColor: cardColors.surface, borderColor: cardColors.border }]}>
@@ -204,19 +215,6 @@ export default function StayDetailScreen() {
               <Text style={[styles.addressText, { color: cardColors.muted, fontFamily: fonts.medium }]}>{venue.fullAddress || venue.neighborhood}</Text>
             </View>
           </View>
-
-          {venue.source !== 'expedia' ? (
-            <Pressable
-              testID="stay-direct-booking-link"
-              accessibilityRole="button"
-              onPress={onDirectBooking}
-              style={({ pressed }) => [styles.directionsButton, { borderColor: colors.goldLine }, pressed && styles.pressed]}
-            >
-              <Ionicons name="calendar-outline" size={18} color={colors.goldDeep} />
-              <Text style={[styles.directionsText, { color: colors.goldDeep, fontFamily: fonts.bold }]}>Check direct booking link</Text>
-              <Ionicons name="arrow-forward" size={15} color={colors.goldDeep} />
-            </Pressable>
-          ) : null}
 
           <Pressable testID="stay-directions" accessibilityRole="button" onPress={onDirections} style={({ pressed }) => [styles.directionsButton, { borderColor: colors.green800 }, pressed && styles.pressed]}>
             <Ionicons name="navigate-outline" size={19} color={colors.green800} />
@@ -231,7 +229,7 @@ export default function StayDetailScreen() {
 
           <View style={[styles.trustNote, { backgroundColor: colors.mint100 }]}>
             <Ionicons name="shield-checkmark-outline" size={18} color={colors.green800} />
-            <Text style={[styles.trustText, { color: colors.green900, fontFamily: fonts.medium }]}>Panda keeps your stay search and details here. Expedia confirms the room rules, final price, and payment inside Panda.</Text>
+            <Text style={[styles.trustText, { color: colors.green900, fontFamily: fonts.medium }]}>Panda keeps your property details, booking link, and directions together in one place.</Text>
           </View>
         </View>
       </ScrollView>
@@ -256,6 +254,8 @@ const styles = StyleSheet.create({
   title: { fontSize: 29, lineHeight: 35 },
   subtitle: { fontSize: 13 },
   metaRow: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 7, marginTop: 5 },
+  googlePrice: { alignItems: 'center', alignSelf: 'flex-start', borderRadius: 999, borderWidth: 1, flexDirection: 'row', gap: 6, paddingHorizontal: 10, paddingVertical: 7 },
+  googlePriceText: { fontSize: 10 },
   ratingChip: { alignItems: 'center', borderRadius: 999, flexDirection: 'row', gap: 5, paddingHorizontal: 10, paddingVertical: 7 },
   ratingText: { fontSize: 12 },
   reviewText: { fontSize: 10 },
@@ -286,7 +286,6 @@ const styles = StyleSheet.create({
   bookingSubtitle: { fontSize: 11 },
   bookButton: { alignItems: 'center', borderRadius: 14, flexDirection: 'row', gap: 9, justifyContent: 'center', minHeight: 51, paddingHorizontal: 15 },
   bookButtonText: { color: '#FFFFFF', flex: 1, fontFamily: 'Inter_700Bold', fontSize: 14, textAlign: 'center' },
-  bookingNote: { fontSize: 10, lineHeight: 15, textAlign: 'center' },
   addressCard: { alignItems: 'center', borderRadius: 18, borderWidth: 1, flexDirection: 'row', gap: 11, padding: 14 },
   addressIcon: { alignItems: 'center', borderRadius: 12, height: 39, justifyContent: 'center', width: 39 },
   addressCopy: { flex: 1, gap: 4 },

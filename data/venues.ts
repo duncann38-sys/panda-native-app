@@ -15,6 +15,10 @@ export type Venue = {
   hotelStarRating?: number;
   staySearchRelevance?: number;
   price: string;
+  googlePriceRange?: {
+    startPrice?: { currencyCode: string; units?: string; nanos?: number };
+    endPrice?: { currencyCode: string; units?: string; nanos?: number };
+  };
   distanceMeters: number;
   description: string;
   hours: string;

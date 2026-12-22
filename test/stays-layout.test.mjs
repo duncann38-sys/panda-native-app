@@ -30,7 +30,13 @@ test('Stays search panel renders below the horizontal category heading', () => {
   const panel = readFileSync(new URL('../components/StaySearchPanel.tsx', import.meta.url), 'utf8');
   assert.match(panel, /stay-location-input/);
   assert.match(panel, /global: true/);
+  assert.doesNotMatch(panel, /checkout with Expedia|Check dates on Expedia/);
+  assert.match(screen, /testID="expedia-stays-search"/);
+  assert.match(screen, /testID="airbnb-stays-search"/);
+  assert.match(screen, /stayProviderRow/);
+  assert.match(screen, /expediaSearchUrl\(stayProviderArea, staySearchInput\)/);
+  assert.match(screen, /airbnbSearchUrl\(stayProviderArea, staySearchInput\)/);
 
   const appConfig = readFileSync(new URL('../app.json', import.meta.url), 'utf8');
-  assert.match(appConfig, /"versionCode":\s*168/);
+  assert.match(appConfig, /"versionCode":\s*171/);
 });

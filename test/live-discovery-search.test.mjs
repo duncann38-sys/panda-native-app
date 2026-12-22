@@ -119,7 +119,7 @@ test('discovery loads in 100-result scroll batches up to a safe 500-result cap',
   assert.doesNotMatch(screen, /warming categories/);
 
   const appConfig = readFileSync(new URL('../app.json', import.meta.url), 'utf8');
-  assert.match(appConfig, /"versionCode":\s*170/);
+  assert.match(appConfig, /"versionCode":\s*171/);
 });
 
 test('scroll batches append unique results without exceeding the safety cap', () => {
@@ -200,9 +200,11 @@ test('retail contains commercial fashion and shoe stores while Shops contains su
   assert.ok(classify('store', ['store'], 'Off Licence').includes('Shops'));
   assert.ok(classify('grocery_store', ['grocery_store'], 'Corner Shop').includes('Shops'));
   assert.equal(classify('restaurant', ['restaurant'], 'Market Kitchen').includes('Shops'), false);
-  // Inns and pubs that offer rooms stay in Pubs; standalone B&Bs do not.
-  assert.ok(classify('inn', ['inn', 'lodging'], 'The Windmill on the Common').includes('Pubs'));
-  assert.ok(classify('bed_and_breakfast', ['bed_and_breakfast', 'pub'], 'The Crown Pub & Rooms').includes('Pubs'));
+  // Lodging is isolated in Stays, even when Google also tags it as a pub.
+  const innWithRooms = classify('inn', ['inn', 'lodging'], 'The Windmill on the Common');
+  assert.deepEqual(innWithRooms, ['Stays']);
+  const pubWithRooms = classify('bed_and_breakfast', ['bed_and_breakfast', 'pub'], 'The Crown Pub & Rooms');
+  assert.deepEqual(pubWithRooms, ['Stays']);
   const pubsSearch = liveDiscoverySearchQuery('Pubs');
   assert.ok(pubsSearch.includes('pubs with rooms'));
   assert.ok(pubsSearch.includes('pub accommodation'));
@@ -216,6 +218,7 @@ test('retail contains commercial fashion and shoe stores while Shops contains su
     types: ['bed_and_breakfast', 'lodging'], sourceQueries: [liveDiscoverySearchQuery('All')],
   });
   assert.equal(standaloneStay.categories.includes('Pubs'), false);
+  assert.deepEqual(standaloneStay.categories, ['Stays']);
   assert.equal(standaloneStay.categories.includes('Stays'), true);
   assert.equal(standaloneStay.primary, 'Stay');
   const duchessBelle = classifyGooglePlace({

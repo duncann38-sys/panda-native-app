@@ -27,9 +27,7 @@ import React, { useEffect, useRef, useState } from 'react';
       onSearchContextChange?: (search: StaySearchInput) => void;
       loading: boolean;
       message: string | null;
-      fallbackUrl: string | null;
       onSearch: (search: StaySearchInput) => void;
-      onOpenFallback: () => void;
     };
 
     function toDateInput(date: Date) {
@@ -65,9 +63,7 @@ import React, { useEffect, useRef, useState } from 'react';
       onSearchContextChange,
       loading,
       message,
-      fallbackUrl,
       onSearch,
-      onOpenFallback,
     }: StaySearchPanelProps) {
       const colors = useColors();
       const dates = useRef(initialDates());
@@ -371,17 +367,7 @@ import React, { useEffect, useRef, useState } from 'react';
             </Pressable>
           </View>
 
-          <View style={styles.footer}>
-            <Ionicons name="shield-checkmark-outline" size={13} color={colors.goldDeep} />
-            <Text style={[styles.footerText, { color: colors.goldDeep }]}>Search in Panda · checkout with Expedia</Text>
-          </View>
           {message ? <Text style={[styles.message, { color: colors.ink }]}>{message}</Text> : null}
-          {message && fallbackUrl ? (
-            <Pressable onPress={onOpenFallback} accessibilityRole="button" style={[styles.fallbackButton, { borderColor: colors.goldLine }]}>
-              <Text style={[styles.fallbackText, { color: colors.goldDeep }]}>Check dates on Expedia</Text>
-              <Ionicons name="open-outline" size={14} color={colors.goldDeep} />
-            </Pressable>
-          ) : null}
           {picker ? (
             <DateTimePicker
               value={fromDateInput(picker === 'checkin' ? checkin : checkout)}
@@ -420,9 +406,5 @@ import React, { useEffect, useRef, useState } from 'react';
       searchText: { color: '#FFFFFF', fontFamily: 'Inter_700Bold', fontSize: 11 },
       disabled: { opacity: 0.7 },
       pressed: { opacity: 0.82 },
-      footer: { alignItems: 'center' as const, flexDirection: 'row' as const, gap: 5, marginTop: 1 },
-      footerText: { fontFamily: 'Inter_500Medium', fontSize: 9 },
       message: { fontFamily: 'Inter_500Medium', fontSize: 10, lineHeight: 14 },
-      fallbackButton: { alignItems: 'center' as const, borderRadius: 10, borderWidth: 1, flexDirection: 'row' as const, justifyContent: 'space-between' as const, paddingHorizontal: 10, paddingVertical: 7 },
-      fallbackText: { fontFamily: 'Inter_600SemiBold', fontSize: 10 },
     };

@@ -395,14 +395,12 @@ export default function VenueDetailScreen() {
       },
     });
   };
-  const officialVenueUrl = googleProfile?.website || venue.website;
   const openVenuePage = (kind: 'menu' | 'reservation') => {
     router.push({
       pathname: kind === 'menu' ? '/venue/[id]/menu' : '/venue/[id]/reservation',
       params: {
         id: venue.id,
         venueData: JSON.stringify(venue),
-        pageUrl: kind === 'menu' ? officialVenueUrl : '',
       },
     });
   };

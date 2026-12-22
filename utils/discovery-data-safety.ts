@@ -8,6 +8,7 @@ const VENUE_CATEGORIES = new Set<VenueCategory>([
   'Bar',
   'Coffee',
   'Pub',
+  'Stay',
   'Shop',
   'Place of Interest',
 ]);
@@ -80,6 +81,31 @@ function safeStrings(value: unknown): string[] {
     ? value.filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
       .map((item) => item.trim())
     : [];
+}
+
+function safeGoogleMoney(value: unknown): NonNullable<Venue['googlePriceRange']>['startPrice'] | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const item = value as Record<string, unknown>;
+  const currencyCode = text(item.currencyCode).toUpperCase();
+  if (!/^[A-Z]{3}$/.test(currencyCode)) return undefined;
+  const units = typeof item.units === 'number' && Number.isFinite(item.units)
+    ? String(item.units)
+    : typeof item.units === 'string' && /^-?\d+(?:\.\d+)?$/.test(item.units)
+      ? item.units
+      : undefined;
+  const nanos = finiteNumberOrUndefined(item.nanos);
+  if (units === undefined && nanos === undefined) return undefined;
+  if (nanos !== undefined && Math.abs(nanos) >= 1_000_000_000) return undefined;
+  return { currencyCode, ...(units !== undefined ? { units } : {}), ...(nanos !== undefined ? { nanos } : {}) };
+}
+
+function safeGooglePriceRange(value: unknown): Venue['googlePriceRange'] {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const item = value as Record<string, unknown>;
+  const startPrice = safeGoogleMoney(item.startPrice);
+  const endPrice = safeGoogleMoney(item.endPrice);
+  if (!startPrice && !endPrice) return undefined;
+  return { ...(startPrice ? { startPrice } : {}), ...(endPrice ? { endPrice } : {}) };
 }
 
 function safePhotoNames(value: unknown): NonNullable<Venue['photoNames']> {
@@ -168,6 +194,7 @@ function normalizeVenue(value: unknown, allowMissingLocation: boolean): Venue | 
     rating: ratingValue,
     ratingCount: Math.max(0, finiteNumberOrUndefined(item.ratingCount) ?? 0),
     price: text(item.price),
+    googlePriceRange: safeGooglePriceRange(item.googlePriceRange),
     distanceMeters: distanceMeters !== undefined && distanceMeters >= 0 ? distanceMeters : 0,
     description: text(item.description),
     hours: text(item.hours),

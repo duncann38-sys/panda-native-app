@@ -204,14 +204,16 @@ export function classifyGooglePlace(input: GooglePlaceCategoryInput): {
   if (primaryType) placeTypes.add(primaryType);
   const typeText = input.type.toLowerCase();
   const normalized = `${input.name} ${typeText} ${(input.types ?? []).join(' ')}`.toLowerCase();
+  const hasFoodServiceType = hasAny(placeTypes, FOOD_SERVICE_TYPES)
+    || /(?:restaurant|cafe|coffee|bar|pub|night club|food court|takeaway)/.test(typeText);
+  const hasPubAccommodationName = /\b(?:pubs? with rooms|pub accommodation)\b/.test(normalized);
   const isStay = hasAny(placeTypes, STAY_TYPES)
-    || /\b(?:hotel|motel|hostel|lodging|guest house|bed and breakfast|b\s*&\s*b|inn)\b/.test(normalized);
+    || hasPubAccommodationName
+    || (!hasFoodServiceType && /\b(?:hotel|motel|hostel|lodging|guest house|bed and breakfast|b\s*&\s*b|inn)\b/.test(normalized));
   const hasShopTextSignal = SHOP_TEXT_SIGNAL.test(`${input.name} ${typeText}`);
   const isFashionRetail = hasAny(placeTypes, FASHION_RETAIL_TYPES)
     || FASHION_RETAIL_TEXT_SIGNAL.test(`${input.name} ${typeText}`);
   const sourceText = (input.sourceQueries ?? []).join(' ').toLowerCase();
-  const hasFoodServiceType = hasAny(placeTypes, FOOD_SERVICE_TYPES)
-    || /(?:restaurant|cafe|coffee|bar|pub|night club|food court|takeaway)/.test(typeText);
   const isGenericRestaurantType = primaryType === 'restaurant'
     || (!primaryType && placeTypes.has('restaurant'));
   const conflictingCuisineType = OTHER_SPECIFIC_CUISINE_TYPES.test(typeText)
@@ -242,6 +244,7 @@ export function classifyGooglePlace(input: GooglePlaceCategoryInput): {
   if (!primaryIsHospitality && primaryIsShop) {
     return { primary: 'Shop', categories: [isFashionRetail ? 'Retail' : 'Shops'] };
   }
+  if (isStay) return { primary: 'Stay', categories: ['Stays'] };
   if (!hasFoodServiceType && !hasAny(placeTypes, PUB_TYPES) && !knownPubWithRooms && !isStay) {
     if (hasAny(placeTypes, INTEREST_TYPES)) {
       return { primary: 'Place of Interest', categories: ['Places of Interest'] };
@@ -358,4 +361,42 @@ export function classifyGooglePlace(input: GooglePlaceCategoryInput): {
 
   const primary = isCoffee ? 'Coffee' : isPub ? 'Pub' : isStay ? 'Stay' : isBar || isNightlife ? 'Bar' : 'Restaurant';
   return { primary, categories: [...categories] };
+}
+
+export type IsolatedDiscoveryCategory = 'Shops' | 'Retail' | 'Stays';
+type DiscoveryIsolationInput = {
+  id?: string;
+  name?: string;
+  type?: string;
+  category?: string;
+  discoveryCategories?: readonly string[];
+};
+
+export function isolatedDiscoveryCategory(venue: DiscoveryIsolationInput): IsolatedDiscoveryCategory | null {
+  const labels = new Set(venue.discoveryCategories ?? []);
+  if (venue.category === 'Stay' || labels.has('Stays')) return 'Stays';
+
+  const classification = classifyGooglePlace({
+    id: venue.id,
+    name: venue.name ?? '',
+    type: venue.type ?? '',
+    primaryType: venue.type ?? '',
+  });
+  if (classification.primary === 'Stay' || classification.categories.includes('Stays')) return 'Stays';
+  if (labels.has('Retail') || classification.categories.includes('Retail')) return 'Retail';
+  if (labels.has('Shops') || venue.category === 'Shop' || classification.primary === 'Shop') return 'Shops';
+  return null;
+}
+
+export function isIsolatedDiscoveryVenue(venue: DiscoveryIsolationInput): boolean {
+  return isolatedDiscoveryCategory(venue) !== null;
+}
+
+export function matchesDiscoveryCategoryIsolation(
+  venue: DiscoveryIsolationInput,
+  category: string,
+): boolean {
+  const isolatedCategory = isolatedDiscoveryCategory(venue);
+  if (isolatedCategory) return isolatedCategory === category;
+  return !['Shops', 'Retail', 'Stays'].includes(category);
 }

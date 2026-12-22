@@ -12,6 +12,7 @@ import type { Venue } from '@/data/venues';
 import { recordVenueActivity } from '@/utils/record-venue-activity';
 import { useColors } from '@/hooks/useColors';
 import { useVenueCardDesign } from '@/hooks/useVenueCardDesign';
+import { googlePriceEstimateLabel } from '@/utils/google-price-display';
 
 export function SuggestionRow({
   venue,
@@ -46,6 +47,9 @@ export function SuggestionRow({
   const rating = Number(venue.rating);
   const hasRating = Number.isFinite(rating) && rating > 0 && rating <= 5;
   const dealBadge = venueDealBadge(venue);
+  const googlePrice = activitySurface === 'discovery' && venue.source === 'google_places'
+    ? googlePriceEstimateLabel(venue.price, venue.googlePriceRange)
+    : null;
   if (isNonHospitalityVenue(venue)) return <NonHospitalityCard venue={venue} saved={saved} onPress={onPress} onToggleSaved={onToggleSaved} activitySurface={activitySurface} />;
 
   return (
@@ -87,6 +91,15 @@ export function SuggestionRow({
           )}
           <Text numberOfLines={2} style={[styles.name, { color: cardColors.ink, fontFamily: fonts.display }]}>{venue.name}</Text>
           {cardMeta ? <Text numberOfLines={1} style={[styles.meta, { color: cardColors.muted, fontFamily: fonts.medium }]}>{cardMeta}</Text> : null}
+          {googlePrice ? (
+            <Text
+              testID={`google-price-${venue.id}`}
+              numberOfLines={1}
+              style={[styles.googlePrice, { color: cardColors.goldInk, fontFamily: fonts.bold }]}
+            >
+              {googlePrice}
+            </Text>
+          ) : null}
           {dealBadge ? (
             <View
               testID={`suggestion-deal-${venue.id}`}
@@ -183,6 +196,7 @@ const styles = StyleSheet.create({
   promotedLabel: { alignSelf: 'flex-start', borderRadius: 999, borderWidth: 1, marginBottom: 4, paddingHorizontal: 6, paddingVertical: 2 },
   promotedLabelText: { fontSize: 7, letterSpacing: 0.65 },
   meta: { fontSize: 10, marginTop: 5 },
+  googlePrice: { fontSize: 9, marginTop: 4 },
   dealPill: {
     alignItems: 'center',
     alignSelf: 'flex-start',

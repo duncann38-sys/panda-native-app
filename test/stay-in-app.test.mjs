@@ -31,13 +31,15 @@ test('Expedia booking, Airbnb search, and directions stay inside Panda', () => {
   const detail = read('../app/stay/[id].tsx');
   const browser = read('../app/stay/search.tsx');
   assert.doesNotMatch(screen, /WebBrowser\.openBrowserAsync/);
-  assert.ok(screen.includes("pathname: '/stay/search', params: { provider: 'airbnb'"));
+  assert.match(screen, /pathname: '\/stay\/search',\s*params: \{\s*provider: 'airbnb'/);
+  assert.match(screen, /pathname: '\/stay\/search',\s*params: \{\s*provider: 'expedia'/);
   assert.ok(screen.includes('radiusKm: STAY_SEARCH_RADIUS_METERS / 1000'));
   assert.ok(screen.includes('onBook={() =>'));
   assert.ok(screen.includes('onOpenPhotos={() =>'));
   assert.ok(detail.includes("pathname: '/stay/search', params: { provider: 'expedia'"));
-  assert.match(detail, /provider: 'maps'/);
-  assert.match(detail, /stay-direct-booking-link/);
+  assert.match(detail, /pathname: '\/map'/);
+  assert.match(detail, /Book direct/);
+  assert.doesNotMatch(detail, /Search Expedia|checkout with Expedia|stay-direct-booking-link|provider: 'maps'/);
   assert.match(browser, /<WebView/);
   assert.match(browser, /allowedProviderUrl\(url, provider\)/);
 });

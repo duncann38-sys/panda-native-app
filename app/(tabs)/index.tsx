@@ -37,7 +37,7 @@ import { PandaPlannerSheet, venueFromSearchResult } from '@/components/PandaPlan
 import { PandaWordmark } from '@/components/PandaWordmark';
 import { SuggestionRow } from '@/components/SuggestionRow';
 import { StaySuggestionRow } from '@/components/StaySuggestionRow';
-import { StaySearchPanel } from '@/components/StaySearchPanel';
+import { StaySearchPanel, type StaySearchInput } from '@/components/StaySearchPanel';
 import { airbnbSearchUrl, expediaSearchUrl } from '@/utils/stay-booking';
 import {
   collectStayPropertyPages,
@@ -46,14 +46,18 @@ import {
   mergeStaySearchResults,
   stayCurrencyForCountry,
   stayPropertySearchQueries,
-  type StaySearchInput,
 } from '@/utils/stay-search';
 import { getPandaTimeEmoji, getPandaTimeLabel, getPandaTimeMode } from '@/constants/panda-time';
 import { PANDA_DISCOVERY_API, PANDA_RUNTIME_API } from '@/constants/services';
 import { useLiveVenues } from '@/context/live-venues';
 import { useSavedVenues } from '@/context/saved-venues';
 import { venues, type Venue } from '@/data/venues';
-import { classifyGooglePlace, type DiscoveryCategory } from '@/data/venue-categories';
+import {
+  classifyGooglePlace,
+  isIsolatedDiscoveryVenue,
+  matchesDiscoveryCategoryIsolation,
+  type DiscoveryCategory,
+} from '@/data/venue-categories';
 import { useColors } from '@/hooks/useColors';
 import {
   finiteNumberOrUndefined as finiteNumber,
@@ -85,6 +89,7 @@ import { interleavePromotions, distanceBetween } from '@/utils/venue-actions';
 import { bangingClock, isOrganicBangingVenue, rotateBanging } from '@/utils/banging-rotation';
 import { getBangingAreaResults } from '@/utils/banging-area-search';
 import { withoutCachedGooglePhotoReferences } from '@/utils/venue-photo-data';
+import { normalizeGooglePriceRange } from '@/utils/google-price-display';
 import {
   buildBangingFallbackCandidates,
   mergeBangingOrganicResults,
@@ -144,6 +149,7 @@ type LiveVenueResult = {
   rating?: number;
   ratingCount?: number;
   price?: string;
+  priceRange?: unknown;
   openNow?: boolean;
   openingHours?: string[];
   lat: number;
@@ -211,6 +217,7 @@ function normalizeLiveVenueResult(raw: unknown, query: string): LiveVenueResult 
     rating,
     ratingCount,
     price: stringValue(record.price) || undefined,
+    priceRange: record.priceRange,
     openNow: record.openNow === true,
     openingHours,
     lat: coordinate.latitude,
@@ -521,12 +528,14 @@ function liveVenueFromResult(
     rating: Number.isFinite(result.rating) ? result.rating!.toFixed(1) : '',
     ratingCount: Number.isFinite(result.ratingCount) ? result.ratingCount! : 0,
     price: poundPrice(result.price),
+    googlePriceRange: normalizeGooglePriceRange(result.priceRange),
     distanceMeters,
     description: `${result.type} · ${venueArea}.`,
     hours: result.cachedAt ? 'Saved place · hours may have changed' : todayHours ?? 'Live hours unavailable',
     openingHours: result.openingHours,
     feature: result.type,
     fullAddress: result.fullAddress || result.address,
+    source: 'google_places',
     latitude: result.lat,
     longitude: result.lng,
     sourceAttribution: ['Google Maps', result.photoAttribution].filter(Boolean).join(' · '),
@@ -556,8 +565,9 @@ function eligibleSearchPageVenues(
   return results.flatMap((result) => {
     if (!hasUsableSearchPageIdentity(result)) return [];
     const venue = liveVenueFromResult(result, origin, area);
+    if (!matchesDiscoveryCategoryIsolation(venue, category)) return [];
     if (category === 'All') {
-      return venue.category !== 'Shop' && venue.category !== 'Place of Interest' ? [venue] : [];
+      return venue.category !== 'Place of Interest' ? [venue] : [];
     }
     if (category === 'Pubs' && !venue.discoveryCategories?.includes('Pubs')) return [];
     if (category === 'Stays' && !venue.discoveryCategories?.includes('Stays')) return [];
@@ -773,10 +783,10 @@ export default function DiscoverScreen() {
   }, []);
   const bangingFallbackCandidates = useMemo(() => buildBangingFallbackCandidates(
     liveVenues,
-    venues.filter(venue => venue.banging && !venue.premium && !venue.promoted),
+    venues.filter(venue => venue.banging && !venue.premium && !venue.promoted && !isIsolatedDiscoveryVenue(venue)),
     coordinates,
     new Set(Object.keys(partners.tiers)),
-  ), [liveVenues, coordinates?.latitude, coordinates?.longitude, partners.tiers]);
+  ).filter(venue => !isIsolatedDiscoveryVenue(venue)), [liveVenues, coordinates?.latitude, coordinates?.longitude, partners.tiers]);
   const bangingFallbackRef = useRef(bangingFallbackCandidates);
   bangingFallbackRef.current = bangingFallbackCandidates;
 
@@ -1652,7 +1662,7 @@ export default function DiscoverScreen() {
           premium: false,
           banging: true,
         }];
-      }).filter(venue => !partners.tiers[venue.id] && isOrganicBangingVenue(venue)
+      }).filter(venue => !partners.tiers[venue.id] && !isIsolatedDiscoveryVenue(venue) && isOrganicBangingVenue(venue)
         && Number.isFinite(venue.distanceMeters));
       const combined = mergeBangingOrganicResults(additional, bangingFallbackRef.current, 40);
       setBangingSupplement(combined);
@@ -1692,7 +1702,8 @@ export default function DiscoverScreen() {
     const partnerPageVenues = safePartnerVenues.filter(venue => {
       if (!Number.isFinite(venue.distanceMeters)
         || Number(venue.distanceMeters) > MAX_LOCAL_PARTNER_DISTANCE_METERS) return false;
-      if (category === 'All') return !['Shop', 'Place of Interest'].includes(venue.category);
+      if (!matchesDiscoveryCategoryIsolation(venue, category)) return false;
+      if (category === 'All') return venue.category !== 'Place of Interest';
       const classification = classifyGooglePlace({
         id: venue.id,
         name: venue.name,
@@ -1705,8 +1716,15 @@ export default function DiscoverScreen() {
     const result = categoryPageVenues.filter((venue) => {
       const matchesCategory =
         category === 'All'
-          ? venue.category !== 'Shop' && venue.category !== 'Place of Interest'
-          : venue.discoveryCategories?.includes(category) === true;
+          ? matchesDiscoveryCategoryIsolation(venue, category) && venue.category !== 'Place of Interest'
+          : matchesDiscoveryCategoryIsolation(venue, category)
+            && (venue.discoveryCategories?.includes(category) === true
+              || classifyGooglePlace({
+                id: venue.id,
+                name: venue.name,
+                type: venue.type,
+                primaryType: venue.type,
+              }).categories.includes(category));
       const matchesPrice = hasDeferredListings || priceFilter === 'Any price' || poundPrice(venue.price) === priceFilter;
       return matchesCategory && matchesPrice;
     });
@@ -1733,6 +1751,12 @@ export default function DiscoverScreen() {
         : (Number.parseFloat(b.rating) || 0) - (Number.parseFloat(a.rating) || 0);
     });
   }, [category, filteredVenues, sortBy, staySearchLocation, staySearchResults]);
+  const stayProviderArea = staySearchLocation.trim()
+    || (liveArea && !/^(nearby|your location)$/i.test(liveArea)
+      ? liveArea
+      : coordinates
+        ? `${coordinates.latitude}, ${coordinates.longitude}`
+        : 'London');
 
   const isLiveCategoryLoading = category !== 'All'
     && (categoryLoading === category || feedPageLoading === category);
@@ -1783,11 +1807,11 @@ export default function DiscoverScreen() {
 
   const bangingRotationIdentity = `${coordinates?.latitude.toFixed(4) ?? 'unlocated'}:${coordinates?.longitude.toFixed(4) ?? 'unlocated'}:${bangingOpenCycle}`;
   const bangingVenues = useMemo(() => rotateBanging([
-    ...partners.venues.filter(venue => venue.banging).map(venue => ({
+    ...partners.venues.filter(venue => venue.banging && !isIsolatedDiscoveryVenue(venue)).map(venue => ({
       ...venue,
       ...bangingPremiumJourneys[venue.id],
     })),
-    ...bangingSupplement.filter(venue => !partners.tiers[venue.id]).map(venue => ({
+    ...bangingSupplement.filter(venue => !partners.tiers[venue.id] && !isIsolatedDiscoveryVenue(venue)).map(venue => ({
       ...venue,
       promoted: false,
       premium: false,
@@ -2078,36 +2102,62 @@ export default function DiscoverScreen() {
                   onSearchContextChange={setStaySearchInput}
                   loading={staySearchLoading}
                   message={staySearchMessage}
-                  fallbackUrl={staySearchFallbackUrl}
                   onSearch={searchStayAvailability}
-                  onOpenFallback={() => {
-                    if (!staySearchFallbackUrl) return;
-                    router.push({ pathname: '/stay/search', params: { provider: 'expedia', url: staySearchFallbackUrl, title: 'Search stays with Expedia' } });
-                  }}
                 />
-                <Pressable
-                  testID="airbnb-stays-search"
-                  accessibilityRole="button"
-                  accessibilityLabel={`Browse Airbnb stays near ${staySearchLocation.trim() || liveArea}`}
-                  onPress={() => {
-                    const airbnbArea = staySearchLocation.trim()
-                      || (liveArea && !/^(nearby|your location)$/i.test(liveArea)
-                        ? liveArea
-                        : coordinates
-                          ? String(coordinates.latitude) + ', ' + String(coordinates.longitude)
-                          : 'London');
-                    router.push({ pathname: '/stay/search', params: { provider: 'airbnb', url: airbnbSearchUrl(airbnbArea, staySearchInput), title: 'Search Airbnb stays' } });
-                  }}
-                  style={({ pressed }) => [styles.airbnbPromo, pressed && styles.pressed]}
-                >
-                  <View style={styles.airbnbIcon}><Ionicons name="bed-outline" size={20} color="#FFFFFF" /></View>
-                  <View style={styles.airbnbCopy}>
-                    <Text style={styles.airbnbEyebrow}>STAYS ON AIRBNB</Text>
-                    <Text style={styles.airbnbTitle}>Homes and rooms nearby</Text>
-                    <Text style={styles.airbnbBody}>Search Airbnb around {staySearchLocation.trim() || liveArea}</Text>
-                  </View>
-                  <Ionicons name="open-outline" size={17} color="#FFFFFF" />
-                </Pressable>
+                <View style={styles.stayProviderRow}>
+                  <Pressable
+                    testID="expedia-stays-search"
+                    accessibilityRole="button"
+                    accessibilityLabel={`Browse Expedia hotels and stays near ${stayProviderArea}`}
+                    onPress={() => router.push({
+                      pathname: '/stay/search',
+                      params: {
+                        provider: 'expedia',
+                        url: staySearchFallbackUrl || expediaSearchUrl(stayProviderArea, staySearchInput),
+                        title: 'Search Expedia stays',
+                      },
+                    })}
+                    style={({ pressed }) => [
+                      styles.stayProviderCard,
+                      { backgroundColor: colors.green800 },
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <Ionicons name="bed-outline" size={17} color="#FFFFFF" />
+                    <View style={styles.stayProviderCopy}>
+                      <Text style={styles.stayProviderEyebrow}>EXPEDIA</Text>
+                      <Text numberOfLines={1} style={styles.stayProviderTitle}>Hotels and stays</Text>
+                      <Text numberOfLines={1} style={styles.stayProviderArea}>{stayProviderArea}</Text>
+                    </View>
+                    <Ionicons name="arrow-forward" size={15} color="#FFFFFF" />
+                  </Pressable>
+                  <Pressable
+                    testID="airbnb-stays-search"
+                    accessibilityRole="button"
+                    accessibilityLabel={`Browse Airbnb homes and rooms near ${stayProviderArea}`}
+                    onPress={() => router.push({
+                      pathname: '/stay/search',
+                      params: {
+                        provider: 'airbnb',
+                        url: airbnbSearchUrl(stayProviderArea, staySearchInput),
+                        title: 'Search Airbnb stays',
+                      },
+                    })}
+                    style={({ pressed }) => [
+                      styles.stayProviderCard,
+                      { backgroundColor: colors.goldSoft },
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <Ionicons name="home-outline" size={17} color={colors.goldDeep} />
+                    <View style={styles.stayProviderCopy}>
+                      <Text style={[styles.stayProviderEyebrow, { color: colors.goldDeep }]}>AIRBNB</Text>
+                      <Text numberOfLines={1} style={[styles.stayProviderTitle, { color: colors.ink }]}>Homes and rooms</Text>
+                      <Text numberOfLines={1} style={[styles.stayProviderArea, { color: colors.muted }]}>{stayProviderArea}</Text>
+                    </View>
+                    <Ionicons name="arrow-forward" size={15} color={colors.goldDeep} />
+                  </Pressable>
+                </View>
               </View>
             ) : null}
           </View>
@@ -2121,12 +2171,12 @@ export default function DiscoverScreen() {
                 onToggleSaved={() => toggleSaved(item)}
                 onShare={() => router.push({ pathname: '/panda-me', params: { shareVenueData: JSON.stringify(item) } })}
                 onBook={() => {
-                  if (item.stayAvailability?.bookingUrl) {
-                    router.push({ pathname: '/stay/search', params: { provider: 'expedia', url: item.stayAvailability.bookingUrl, title: 'Book ' + item.name } });
-                    return;
-                  }
                   if (item.source === 'google_places') {
                     router.push({ pathname: '/venue/[id]/reservation', params: { id: item.id, venueData: JSON.stringify(item), stayMode: '1' } });
+                    return;
+                  }
+                  if (item.stayAvailability?.bookingUrl) {
+                    router.push({ pathname: '/stay/search', params: { provider: 'expedia', url: item.stayAvailability.bookingUrl, title: 'Book ' + item.name } });
                     return;
                   }
                   const destination = [item.name, item.fullAddress || item.neighborhood].filter(Boolean).join(', ');
@@ -2382,12 +2432,12 @@ const styles = StyleSheet.create({
   suggestionsHeader: {
     zIndex: 10,
   },
-  airbnbPromo: { alignItems: 'center', backgroundColor: '#163E32', borderColor: '#D9BC71', borderRadius: 16, borderWidth: 1, flexDirection: 'row', gap: 9, marginTop: 8, paddingHorizontal: 10, paddingVertical: 8 },
-  airbnbIcon: { alignItems: 'center', backgroundColor: '#E16F6C', borderRadius: 12, height: 38, justifyContent: 'center', width: 38 },
-  airbnbCopy: { flex: 1, gap: 2 },
-  airbnbEyebrow: { color: '#F2DFA8', fontFamily: 'Inter_700Bold', fontSize: 9, letterSpacing: 1.1 },
-  airbnbTitle: { color: '#FFFFFF', fontFamily: 'Inter_700Bold', fontSize: 13 },
-  airbnbBody: { color: '#DCE8E1', fontFamily: 'Inter_500Medium', fontSize: 11 },
+  stayProviderRow: { flexDirection: 'row', gap: 8, marginTop: 8, width: '100%' },
+  stayProviderCard: { alignItems: 'center', borderRadius: 14, flex: 1, flexDirection: 'row', gap: 7, minHeight: 62, paddingHorizontal: 9, paddingVertical: 8 },
+  stayProviderCopy: { flex: 1, minWidth: 0 },
+  stayProviderEyebrow: { color: '#F2DFA8', fontFamily: 'Inter_700Bold', fontSize: 8, letterSpacing: 0.8 },
+  stayProviderTitle: { color: '#FFFFFF', fontFamily: 'Inter_700Bold', fontSize: 11 },
+  stayProviderArea: { color: '#DCE8E1', fontFamily: 'Inter_500Medium', fontSize: 9, marginTop: 1 },
   headerRow: {
     alignItems: 'center',
     flexDirection: 'row',
