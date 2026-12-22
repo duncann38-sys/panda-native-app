@@ -18,6 +18,7 @@ export function SuggestionRow({
   venue,
   saved,
   onPress,
+  onPressIn,
   onToggleSaved,
   activitySurface = 'discovery',
   onPlan,
@@ -26,6 +27,7 @@ export function SuggestionRow({
   venue: Venue;
   saved: boolean;
   onPress: () => void;
+  onPressIn?: () => void;
   onToggleSaved: () => void;
   activitySurface?: 'discovery' | 'saved';
   onPlan?: () => void;
@@ -50,7 +52,7 @@ export function SuggestionRow({
   const googlePrice = activitySurface === 'discovery' && venue.source === 'google_places'
     ? googlePriceEstimateLabel(venue.price, venue.googlePriceRange)
     : null;
-  if (isNonHospitalityVenue(venue)) return <NonHospitalityCard venue={venue} saved={saved} onPress={onPress} onToggleSaved={onToggleSaved} activitySurface={activitySurface} />;
+  if (isNonHospitalityVenue(venue)) return <NonHospitalityCard venue={venue} saved={saved} onPress={onPress} onPressIn={onPressIn} onToggleSaved={onToggleSaved} activitySurface={activitySurface} />;
 
   return (
     <Animated.View style={[
@@ -68,7 +70,10 @@ export function SuggestionRow({
         accessibilityRole="button"
         accessibilityLabel={`Open ${venue.name}${cardMeta ? `, ${cardMeta}` : ''}`}
         onPress={onPress}
-        onPressIn={() => setPressed(true)}
+        onPressIn={() => {
+          setPressed(true);
+          onPressIn?.();
+        }}
         onPressOut={() => setPressed(false)}
         style={styles.open}
       >

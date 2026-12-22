@@ -906,9 +906,26 @@ export default function MapScreen() {
     routeWatchDisruption.current = '';
     setRouteWatchEnabled(false);
     setFreshTransit(null);
-    if (directionsReturn === 'back' && router.canGoBack()) {
-      router.back();
-      return;
+    if (directionsReturn === 'back') {
+      if (router.canGoBack()) {
+        router.back();
+        return;
+      }
+      if (plannerContextAvailable) {
+        backToPlanner();
+        return;
+      }
+      const returnVenue = directionsVenue ?? dynamicDirectionsVenue;
+      if (returnVenue) {
+        router.replace({
+          pathname: '/venue/[id]',
+          params: {
+            id: returnVenue.id,
+            venueData: JSON.stringify(returnVenue),
+          },
+        });
+        return;
+      }
     }
     setDirectionsVenue(null);
     clearRouteParams();

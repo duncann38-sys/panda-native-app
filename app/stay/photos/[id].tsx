@@ -44,6 +44,7 @@ export default function StayPhotosScreen() {
             venueId={venue.id}
             venueName={venue.name}
             height={galleryHeight}
+            contentFit="contain"
             maxDimension={1600}
             prefetchAdjacentPhotos
             showPagination={false}

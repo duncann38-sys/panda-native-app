@@ -6,7 +6,11 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { discoveryDayPart, orderDiscoveryCategories } from '@/utils/discovery-category-order';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DiscoveryRequestLane, discoveryDeadline } from '@/utils/discovery-request';
-import { shouldFillDiscovery, shouldLoadMoreDiscoveryPage } from '@/utils/discovery-continuity';
+import {
+  LatestDiscoverySelection,
+  shouldFillDiscovery,
+  shouldLoadMoreDiscoveryPage,
+} from '@/utils/discovery-continuity';
 import {
   hasUsableSearchPageIdentity,
   mergeLimitedSearchResults,
@@ -739,6 +743,21 @@ export default function DiscoverScreen() {
   const discoveryGeneration = useRef(0);
   const liveVenuesRef = useRef(liveVenues);
   liveVenuesRef.current = liveVenues;
+  const pendingCategorySelection = useRef(new LatestDiscoverySelection<DiscoveryCategory>());
+  const discoveryMounted = useRef(true);
+  const loadExpandedCategoryRef = useRef<
+    ((selectedCategory: DiscoveryCategory) => Promise<CategoryLoadResult>) | null
+  >(null);
+  const resumePendingCategoryLoad = useCallback(() => {
+    if (!discoveryMounted.current || categoryLoadInFlight.current || liveLoadInFlight.current) return;
+    const nextCategory = pendingCategorySelection.current.take(false);
+    if (!nextCategory || activeCategoryRef.current !== nextCategory) return;
+    setTimeout(() => {
+      if (discoveryMounted.current && activeCategoryRef.current === nextCategory) {
+        void loadExpandedCategoryRef.current?.(nextCategory);
+      }
+    }, 0);
+  }, []);
   const discoveryRequestTimes = useRef<Array<{ timestamp: number; background: boolean }>>([]);
   const reserveDiscoveryRequest = useCallback(async (signal?: AbortSignal, background = false) => {
     while (!signal?.aborted) {
@@ -1031,8 +1050,9 @@ export default function DiscoverScreen() {
       if (requestController.signal.aborted && located && discoveryGeneration.current === generation) {
         setLiveDiscoveryState('ready');
       }
+      resumePendingCategoryLoad();
     }
-  }, [coordinates, refreshLocation, reserveDiscoveryRequest, setLiveArea, setLiveVenues]);
+  }, [coordinates, refreshLocation, reserveDiscoveryRequest, resumePendingCategoryLoad, setLiveArea, setLiveVenues]);
 
   const loadExpandedCategory = useCallback(async (
     selectedCategory: DiscoveryCategory,
@@ -1062,13 +1082,9 @@ export default function DiscoverScreen() {
     if (loadedCategories.current.has(selectedCategory) && !cursor) return 'complete';
     if (categoryLoadInFlight.current || liveLoadInFlight.current) {
       if (background) return 'busy';
-      let waitedMs = 0;
-      while ((categoryLoadInFlight.current || liveLoadInFlight.current) && waitedMs < 5_000) {
-        await new Promise((resolve) => setTimeout(resolve, 100));
-        waitedMs += 100;
-        if (activeCategoryRef.current !== selectedCategory) return 'busy';
-      }
-      if (categoryLoadInFlight.current || liveLoadInFlight.current) return 'busy';
+      pendingCategorySelection.current.request(selectedCategory);
+      if (activeCategoryRef.current === selectedCategory) setCategoryLoading(selectedCategory);
+      return 'busy';
     }
 
     categoryLoadInFlight.current = true;
@@ -1240,8 +1256,11 @@ export default function DiscoverScreen() {
       if (!background) foregroundDiscovery.current.finish(requestController);
       categoryLoadInFlight.current = false;
       if (activeCategoryRef.current === selectedCategory) setCategoryLoading(null);
+      if (!background) resumePendingCategoryLoad();
     }
-  }, [coordinates, liveArea, reserveDiscoveryRequest, setLiveVenues]);
+  }, [coordinates, liveArea, reserveDiscoveryRequest, resumePendingCategoryLoad, setLiveVenues]);
+
+  loadExpandedCategoryRef.current = loadExpandedCategory;
 
   const loadMoreFeed = useCallback(async () => {
     const selectedCategory = category;
@@ -1354,8 +1373,9 @@ export default function DiscoverScreen() {
       foregroundDiscovery.current.finish(requestController);
       categoryLoadInFlight.current = false;
       setFeedPageLoading((current) => current === selectedCategory ? null : current);
+      resumePendingCategoryLoad();
     }
-  }, [category, coordinates, liveArea, reserveDiscoveryRequest, setLiveVenues]);
+  }, [category, coordinates, liveArea, reserveDiscoveryRequest, resumePendingCategoryLoad, setLiveVenues]);
 
   const requestMoreDiscoveryAtEnd = useCallback(() => {
     const selectedCategory = category;
@@ -1384,6 +1404,7 @@ export default function DiscoverScreen() {
       foregroundDiscovery.current.cancel();
       if (nextCategory !== 'All') initialDiscovery.current.cancel();
     }
+    if (nextCategory === 'All') pendingCategorySelection.current.clear();
     if (nextCategory !== 'All') {
       const warmed = preloadedCategoryVenues.current.get(nextCategory);
       if (warmed?.length) {
@@ -1567,10 +1588,15 @@ export default function DiscoverScreen() {
     void loadMoreFeed();
   }, [category, liveDiscoveryState, categoryLoading, feedPageLoading, liveVenues, feedPageFailure, loadMoreFeed]);
 
-  useEffect(() => () => {
-    foregroundDiscovery.current.cancel();
-    initialDiscovery.current.cancel();
-    staySearchAbortController.current?.abort();
+  useEffect(() => {
+    discoveryMounted.current = true;
+    return () => {
+      discoveryMounted.current = false;
+      pendingCategorySelection.current.clear();
+      foregroundDiscovery.current.cancel();
+      initialDiscovery.current.cancel();
+      staySearchAbortController.current?.abort();
+    };
   }, []);
 
   useEffect(() => {
@@ -2192,6 +2218,10 @@ export default function DiscoverScreen() {
               <SuggestionRow
                 venue={item}
                 saved={isSaved(item.id)}
+                onPressIn={() => router.prefetch({
+                  pathname: '/venue/[id]',
+                  params: { id: item.id },
+                })}
                 onToggleSaved={() => toggleSaved(item)}
                 onShare={() => router.push({
                   pathname: '/panda-me',

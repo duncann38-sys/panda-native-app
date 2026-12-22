@@ -30,6 +30,7 @@ function PhotoSlide({
   index,
   photoCount,
   active,
+  contentFit,
   transition,
   cachePolicy,
   onLoad,
@@ -41,6 +42,7 @@ function PhotoSlide({
   index: number;
   photoCount: number;
   active: boolean;
+  contentFit: 'cover' | 'contain';
   transition: number;
   cachePolicy: 'none' | 'memory';
   onLoad: () => void;
@@ -120,7 +122,7 @@ function PhotoSlide({
         source={{ uri }}
         cachePolicy={cachePolicy}
         priority="high"
-        contentFit="cover"
+        contentFit={contentFit}
         transition={transition}
         recyclingKey={venueName + '-' + index}
         accessibilityLabel={venueName + ' photo ' + (index + 1) + ' of ' + photoCount}
@@ -176,6 +178,7 @@ export function VenuePhotoCarousel({
   venueName,
   photos,
   height,
+  contentFit = 'cover',
   transition = 160,
   prefetchAdjacentPhotos = false,
   showPagination = true,
@@ -186,6 +189,7 @@ export function VenuePhotoCarousel({
   venueName: string;
   photos: VenuePhotoItem[];
   height: number;
+  contentFit?: 'cover' | 'contain';
   transition?: number;
   prefetchAdjacentPhotos?: boolean;
   showPagination?: boolean;
@@ -293,7 +297,7 @@ export function VenuePhotoCarousel({
           source={{ uri: photos[underlayIndex].uri }}
           cachePolicy="memory"
           priority="high"
-          contentFit="cover"
+          contentFit={contentFit}
           transition={0}
           accessible={false}
           pointerEvents="none"
@@ -328,6 +332,7 @@ export function VenuePhotoCarousel({
                   index={index}
                   photoCount={photos.length}
                   active={index === selectedIndex}
+                  contentFit={contentFit}
                   transition={transition}
                   cachePolicy="memory"
                   onLoad={() => handlePhotoLoad(index)}

@@ -84,6 +84,7 @@ export function VenuePhoto({
   venueName,
   venue,
   height,
+  contentFit = 'cover',
   transition = 160,
   placeholderMode = 'initial',
   preferDirectPhotoNames = false,
@@ -98,6 +99,7 @@ export function VenuePhoto({
   venueName: string;
   venue?: Venue;
   height: number;
+  contentFit?: 'cover' | 'contain';
   transition?: number;
   placeholderMode?: 'initial' | 'clean';
   preferDirectPhotoNames?: boolean;
@@ -162,6 +164,7 @@ export function VenuePhoto({
         venueName={venueName}
         photos={carouselPhotos}
         height={height}
+        contentFit={contentFit}
         transition={transition}
         prefetchAdjacentPhotos={prefetchAdjacentPhotos}
         showPagination={showPagination}

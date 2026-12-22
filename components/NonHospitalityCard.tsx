@@ -23,6 +23,7 @@ type NonHospitalityCardProps = {
   venue: Venue;
   saved: boolean;
   onPress: () => void;
+  onPressIn?: () => void;
   onToggleSaved: () => void;
   compact?: boolean;
   activitySurface?: 'banging' | 'discovery' | 'saved';
@@ -85,6 +86,7 @@ export function NonHospitalityCard({
   venue,
   saved,
   onPress,
+  onPressIn,
   onToggleSaved,
   compact = false,
   activitySurface,
@@ -149,6 +151,7 @@ export function NonHospitalityCard({
         accessibilityRole="button"
         accessibilityLabel={`${venue.name}, retail${meta ? `, ${meta}` : ''}`}
         onPress={onPress}
+        onPressIn={onPressIn}
         style={({ pressed }) => [
           retailStyles.card,
           compact && retailStyles.compactCard,
@@ -316,6 +319,7 @@ export function NonHospitalityCard({
         accessibilityRole="button"
         accessibilityLabel={`${venue.name}, shop${meta ? `, ${meta}` : ''}`}
         onPress={onPress}
+        onPressIn={onPressIn}
         style={({ pressed }) => [
           shopStyles.card,
           compact && shopStyles.compactCard,
@@ -451,6 +455,7 @@ export function NonHospitalityCard({
       accessibilityRole="button"
       accessibilityLabel={`${venue.name}, place of interest${attractionMeta ? `, ${attractionMeta}` : ''}`}
       onPress={onPress}
+      onPressIn={onPressIn}
       style={({ pressed }) => [
         poiStyles.card,
         compact && poiStyles.compactCard,

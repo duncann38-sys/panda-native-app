@@ -68,6 +68,18 @@ test('Stays show swipeable property photos and retain up to ten provider images'
   assert.match(gallery, /onIndexChange=\{setCurrentIndex\}/);
 });
 
+test('full-size Stay photos preserve their natural aspect ratio without changing photo loading', () => {
+  const gallery = read('../app/stay/photos/[id].tsx');
+  const photo = read('../components/VenuePhoto.tsx');
+  const carousel = read('../components/VenuePhotoCarousel.tsx');
+  assert.match(gallery, /contentFit="contain"/);
+  assert.match(photo, /contentFit = 'cover'/);
+  assert.match(carousel, /contentFit = 'cover'/);
+  assert.match(carousel, /cachePolicy="memory"/);
+  assert.match(carousel, /Image\.prefetch\(uri, 'memory'\)/);
+  assert.match(gallery, /prefetchAdjacentPhotos/);
+});
+
 test('Directions expose a visible Back action and a location-aware Uber ride button', () => {
   const directions = read('../components/PandaRouteSheet.tsx');
   assert.match(directions, /route-sheet-close/);
