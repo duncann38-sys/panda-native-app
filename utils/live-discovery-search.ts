@@ -75,9 +75,15 @@ export const LIVE_DISCOVERY_RING_CENTER_COUNT = 6;
 export const LIVE_DISCOVERY_INITIAL_BATCH_TARGET = 100;
 export const LIVE_DISCOVERY_CATEGORY_LIMIT = 100;
 export const LIVE_DISCOVERY_BATCH_SIZE = LIVE_DISCOVERY_CATEGORY_LIMIT;
+export const LIVE_DISCOVERY_MAX_CATEGORY_RESULTS = 500;
 // Two provider pages at most, then six centre searches for each WAP ring.
 export const LIVE_DISCOVERY_MAX_PAGES_PER_BATCH =
   2 + LIVE_DISCOVERY_EXPANSION_RINGS_KM.length * LIVE_DISCOVERY_RING_CENTER_COUNT;
+
+export function nextLiveDiscoveryBatchTarget(currentCount: number): number {
+  const count = Number.isFinite(currentCount) ? Math.max(0, Math.floor(currentCount)) : 0;
+  return Math.min(LIVE_DISCOVERY_MAX_CATEGORY_RESULTS, count + LIVE_DISCOVERY_BATCH_SIZE);
+}
 
 export type LiveSearchCursor = {
   pageToken?: string;

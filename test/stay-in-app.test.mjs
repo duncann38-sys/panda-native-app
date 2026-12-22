@@ -4,15 +4,18 @@ import { readFileSync } from 'node:fs';
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
 
-test('Discovery loads at the visible end and keeps the 100-result category cap', () => {
+test('Discovery automatically loads bounded pages after the first 100 results', () => {
   const screen = read('../app/(tabs)/index.tsx');
   const continuity = read('../utils/discovery-continuity.ts');
   const search = read('../utils/live-discovery-search.ts');
   assert.match(screen, /onScroll=\{\(event\)/);
   assert.match(screen, /removeClippedSubviews=\{false\}[\s\S]{0,80}windowSize=\{9\}/);
+  assert.match(screen, /onEndReached=\{requestMoreDiscoveryAtEnd\}/);
+  assert.match(screen, /nextLiveDiscoveryBatchTarget\(categoryIds\.size\)/);
   assert.match(screen, /FEED_BOTTOM_CLEARANCE/);
   assert.match(continuity, /shouldLoadMoreDiscoveryPage/);
   assert.match(search, /LIVE_DISCOVERY_CATEGORY_LIMIT = 100/);
+  assert.match(search, /LIVE_DISCOVERY_MAX_CATEGORY_RESULTS = 500/);
 });
 
 test('Stays never shows phone-area cards after another location is selected', () => {

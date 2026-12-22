@@ -73,7 +73,9 @@ import {
   LIVE_DISCOVERY_CATEGORY_LIMIT,
   LIVE_DISCOVERY_EXPANSION_RINGS_KM,
   LIVE_DISCOVERY_INITIAL_BATCH_TARGET,
+  LIVE_DISCOVERY_MAX_CATEGORY_RESULTS,
   LIVE_DISCOVERY_SEARCH_QUERIES,
+  nextLiveDiscoveryBatchTarget,
   shouldContinueLiveDiscoveryBatch,
   type LiveSearchCursor,
 } from '@/utils/live-discovery-search';
@@ -983,7 +985,7 @@ export default function DiscoverScreen() {
         setLiveDiscoveryState('error');
         return;
       }
-      if (allVenueIds.size >= LIVE_DISCOVERY_CATEGORY_LIMIT || !hasMoreLiveSearch(cursor)) {
+      if (allVenueIds.size >= LIVE_DISCOVERY_MAX_CATEGORY_RESULTS || !hasMoreLiveSearch(cursor)) {
         feedCursors.current.delete('All');
         feedExhausted.current.add('All');
       } else {
@@ -1235,7 +1237,8 @@ export default function DiscoverScreen() {
     const selectedCategory = category;
     const cursor = feedCursors.current.get(selectedCategory);
     const categoryIds = feedVenueIds.current.get(selectedCategory) ?? new Set<string>();
-    if (categoryIds.size >= LIVE_DISCOVERY_CATEGORY_LIMIT) {
+    const targetCount = nextLiveDiscoveryBatchTarget(categoryIds.size);
+    if (categoryIds.size >= LIVE_DISCOVERY_MAX_CATEGORY_RESULTS || targetCount <= categoryIds.size) {
       feedCursors.current.delete(selectedCategory);
       feedExhausted.current.add(selectedCategory);
       return;
@@ -1259,11 +1262,11 @@ export default function DiscoverScreen() {
       let eligible: Venue[] = [];
       let failure: DiscoveryPageFailure | undefined;
       let pagesLoaded = 0;
-      while (pagesLoaded < 1 && shouldContinueLiveDiscoveryBatch(
+      while (shouldContinueLiveDiscoveryBatch(
         categoryIds.size,
         pagesLoaded,
         nextCursor,
-        LIVE_DISCOVERY_CATEGORY_LIMIT,
+        targetCount,
       )) {
         const usedExpansionRing = nextCursor!.ringIndex >= 0 && !nextCursor!.pageToken;
         const pageBatch = await fetchLiveSearchBatch(
@@ -1297,7 +1300,7 @@ export default function DiscoverScreen() {
           eligible,
           pageVenues,
           categoryIds,
-          LIVE_DISCOVERY_CATEGORY_LIMIT,
+          targetCount,
         );
         if (stopFailure) {
           failure = stopFailure;
@@ -1315,7 +1318,7 @@ export default function DiscoverScreen() {
         }
       }
       feedVenueIds.current.set(selectedCategory, new Set(categoryIds));
-      if (categoryIds.size >= LIVE_DISCOVERY_CATEGORY_LIMIT || !hasMoreLiveSearch(nextCursor)) {
+      if (categoryIds.size >= LIVE_DISCOVERY_MAX_CATEGORY_RESULTS || !hasMoreLiveSearch(nextCursor)) {
         feedCursors.current.delete(selectedCategory);
         feedExhausted.current.add(selectedCategory);
       } else {

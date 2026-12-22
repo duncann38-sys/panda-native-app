@@ -14,10 +14,13 @@ import {
   LIVE_DISCOVERY_INITIAL_BATCH_TARGET,
   LIVE_DISCOVERY_CATEGORY_LIMIT,
   LIVE_DISCOVERY_BATCH_SIZE,
+  LIVE_DISCOVERY_MAX_CATEGORY_RESULTS,
   LIVE_DISCOVERY_MAX_PAGES_PER_BATCH,
+  nextLiveDiscoveryBatchTarget,
   shouldContinueLiveDiscoveryBatch,
 } from '../utils/live-discovery-search.ts';
 import { classifyGooglePlace } from '../data/venue-categories.ts';
+import { mergeLimitedSearchResults } from '../utils/discovery-feed.ts';
 
 test('category searches use their WAP-style names and specific discovery queries', () => {
   assert.equal(
@@ -72,23 +75,38 @@ test('live search follows WAP pages with six wider ring-centre searches', () => 
   assert.equal(hasMoreLiveSearch(undefined), false);
 });
 
-test('active discovery category progressively loads up to one hundred unique places', () => {
+test('discovery loads in 100-result scroll batches up to a safe 500-result cap', () => {
   assert.equal(LIVE_DISCOVERY_INITIAL_BATCH_TARGET, 100);
   assert.equal(LIVE_DISCOVERY_CATEGORY_LIMIT, 100);
   assert.equal(LIVE_DISCOVERY_BATCH_SIZE, 100);
+  assert.equal(LIVE_DISCOVERY_MAX_CATEGORY_RESULTS, 500);
   assert.equal(LIVE_DISCOVERY_MAX_PAGES_PER_BATCH, 32);
+  assert.equal(nextLiveDiscoveryBatchTarget(0), 100);
+  assert.equal(nextLiveDiscoveryBatchTarget(100), 200);
+  assert.equal(nextLiveDiscoveryBatchTarget(450), 500);
+  assert.equal(nextLiveDiscoveryBatchTarget(500), 500);
+  assert.equal(nextLiveDiscoveryBatchTarget(Number.NaN), 100);
   assert.equal(shouldContinueLiveDiscoveryBatch(5, 1, { ringIndex: 0 }), true);
   assert.equal(shouldContinueLiveDiscoveryBatch(99, 19, { ringIndex: 2 }), true);
   assert.equal(shouldContinueLiveDiscoveryBatch(99, 1, { ringIndex: 0 }), true);
   assert.equal(shouldContinueLiveDiscoveryBatch(100, 1, { ringIndex: 0 }), false);
+  assert.equal(shouldContinueLiveDiscoveryBatch(100, 1, { ringIndex: 0 }, 200), true);
+  assert.equal(shouldContinueLiveDiscoveryBatch(199, 1, { ringIndex: 0 }, 200), true);
+  assert.equal(shouldContinueLiveDiscoveryBatch(200, 1, { ringIndex: 0 }, 200), false);
+  assert.equal(shouldContinueLiveDiscoveryBatch(500, 1, { ringIndex: 0 }, 500), false);
   assert.equal(shouldContinueLiveDiscoveryBatch(5, 32, { ringIndex: 0 }), false);
   assert.equal(shouldContinueLiveDiscoveryBatch(5, 1, undefined), false);
 
   const screen = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
   assert.match(screen, /while \(shouldContinueLiveDiscoveryBatch\([\s\S]{0,120}LIVE_DISCOVERY_INITIAL_BATCH_TARGET/);
+  assert.match(screen, /const targetCount = nextLiveDiscoveryBatchTarget\(categoryIds\.size\)/);
+  assert.match(screen, /while \(shouldContinueLiveDiscoveryBatch\([\s\S]{0,120}targetCount/);
+  assert.match(screen, /LIVE_DISCOVERY_MAX_CATEGORY_RESULTS/);
+  const loadMore = screen.slice(screen.indexOf('const loadMoreFeed = useCallback'), screen.indexOf('const requestMoreDiscoveryAtEnd = useCallback'));
+  assert.doesNotMatch(loadMore, /categoryIds\.size >= LIVE_DISCOVERY_CATEGORY_LIMIT/);
+  assert.match(screen, /allVenueIds\.size >= LIVE_DISCOVERY_MAX_CATEGORY_RESULTS \|\| !hasMoreLiveSearch\(cursor\)/);
   assert.match(screen, /setInitialBatchLoading\(true\)/);
   assert.match(screen, /discovery-initial-batch-loading/);
-  assert.match(screen, /while \(pagesLoaded < 1 && shouldContinueLiveDiscoveryBatch\([\s\S]{0,120}LIVE_DISCOVERY_CATEGORY_LIMIT/);
   assert.match(screen, /fetchLiveSearchBatch/);
   assert.match(screen, /RING_CONCURRENCY = 2/);
   assert.match(screen, /tagSearchResultForCategory\(venue, category\)/);
@@ -102,6 +120,22 @@ test('active discovery category progressively loads up to one hundred unique pla
 
   const appConfig = readFileSync(new URL('../app.json', import.meta.url), 'utf8');
   assert.match(appConfig, /"versionCode":\s*170/);
+});
+
+test('scroll batches append unique results without exceeding the safety cap', () => {
+  let venues = Array.from({ length: 100 }, (_, index) => ({ id: `place-${index}`, distanceMeters: index }));
+  const includedIds = new Set(venues.map(venue => venue.id));
+  for (const expectedCount of [200, 300, 400, 500]) {
+    const target = nextLiveDiscoveryBatchTarget(venues.length);
+    const incoming = Array.from({ length: 150 }, (_, index) => ({
+      id: `place-${venues.length + index}`,
+      distanceMeters: index,
+    }));
+    venues = mergeLimitedSearchResults(venues, incoming, includedIds, target);
+    assert.equal(venues.length, expectedCount);
+    assert.equal(includedIds.size, expectedCount);
+  }
+  assert.equal(nextLiveDiscoveryBatchTarget(venues.length), 500);
 });
 
 test('Stays results classify lodging separately and Duchess Belle remains a pub', () => {
