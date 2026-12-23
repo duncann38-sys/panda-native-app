@@ -45,6 +45,7 @@ test('Expedia booking, Airbnb search, and directions stay inside Panda', () => {
 });
 
 test('Stays show swipeable property photos and retain up to ten provider images', () => {
+  const screen = read('../app/(tabs)/index.tsx');
   const row = read('../components/StaySuggestionRow.tsx');
   const mapping = read('../utils/stay-search.ts');
   assert.match(row, /maxDimension=\{500\}[^>]*showPagination=\{false\}/);
@@ -66,6 +67,10 @@ test('Stays show swipeable property photos and retain up to ten provider images'
   assert.match(gallery, /stay-photo-gallery-close/);
   assert.match(gallery, /stay-photo-counter/);
   assert.match(gallery, /onIndexChange=\{setCurrentIndex\}/);
+  assert.match(gallery, /showPreview/);
+  assert.match(screen, /rememberStayPhotoVenue\(item\)/);
+  assert.match(screen, /pathname: '\/stay\/photos\/\[id\]', params: \{ id: item\.id \}/);
+  assert.doesNotMatch(screen, /pathname: '\/stay\/photos\/\[id\]', params: \{ id: item\.id, venueData:/);
 });
 
 test('full-size Stay photos preserve their natural aspect ratio without changing photo loading', () => {
@@ -77,7 +82,16 @@ test('full-size Stay photos preserve their natural aspect ratio without changing
   assert.match(carousel, /contentFit = 'cover'/);
   assert.match(carousel, /cachePolicy="memory"/);
   assert.match(carousel, /Image\.prefetch\(uri, 'memory'\)/);
+  assert.match(gallery, /showPreview/);
   assert.match(gallery, /prefetchAdjacentPhotos/);
+});
+
+test('category changes show the first page without waiting for the full 100-result batch', () => {
+  const screen = read('../app/(tabs)/index.tsx');
+  assert.match(screen, /loadExpandedCategory\(nextCategory, false, undefined, true\)/);
+  assert.match(screen, /!categoryLoadInFlight\.current[\s\S]{0,80}!liveLoadInFlight\.current/);
+  assert.match(screen, /loadExpandedCategoryRef\.current\?\.\(nextCategory, false, undefined, true\)/);
+  assert.match(screen, /loadExpandedCategory\(category, false, undefined, true\)/);
 });
 
 test('Directions expose a visible Back action and a location-aware Uber ride button', () => {

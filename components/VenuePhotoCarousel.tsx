@@ -31,6 +31,7 @@ function PhotoSlide({
   photoCount,
   active,
   contentFit,
+  showPreview,
   transition,
   cachePolicy,
   onLoad,
@@ -43,6 +44,7 @@ function PhotoSlide({
   photoCount: number;
   active: boolean;
   contentFit: 'cover' | 'contain';
+  showPreview: boolean;
   transition: number;
   cachePolicy: 'none' | 'memory';
   onLoad: () => void;
@@ -58,6 +60,9 @@ function PhotoSlide({
   const loadTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onFailureRef = useRef(onFailure);
   const uri = usingFallback && photo.fallbackUri ? photo.fallbackUri : photo.uri;
+  const previewUri = showPreview && photo.previewUri && photo.previewUri !== uri
+    ? photo.previewUri
+    : undefined;
 
   useEffect(() => {
     onFailureRef.current = onFailure;
@@ -116,6 +121,20 @@ function PhotoSlide({
 
   return (
     <View style={[styles.page, { backgroundColor: 'transparent' }]}>
+      {previewUri ? (
+        <Image
+          testID={'venue-photo-preview-' + venueId + '-' + index}
+          source={{ uri: previewUri }}
+          cachePolicy={cachePolicy}
+          priority="high"
+          contentFit={contentFit}
+          transition={0}
+          recyclingKey={venueName + '-preview-' + index}
+          accessible={false}
+          pointerEvents="none"
+          style={StyleSheet.absoluteFillObject}
+        />
+      ) : null}
       <Image
         key={uri + '-' + retryKey}
         testID={'venue-photo-image-' + venueId + '-' + index}
@@ -179,6 +198,7 @@ export function VenuePhotoCarousel({
   photos,
   height,
   contentFit = 'cover',
+  showPreview = false,
   transition = 160,
   prefetchAdjacentPhotos = false,
   showPagination = true,
@@ -190,6 +210,7 @@ export function VenuePhotoCarousel({
   photos: VenuePhotoItem[];
   height: number;
   contentFit?: 'cover' | 'contain';
+  showPreview?: boolean;
   transition?: number;
   prefetchAdjacentPhotos?: boolean;
   showPagination?: boolean;
@@ -333,6 +354,7 @@ export function VenuePhotoCarousel({
                   photoCount={photos.length}
                   active={index === selectedIndex}
                   contentFit={contentFit}
+                  showPreview={showPreview}
                   transition={transition}
                   cachePolicy="memory"
                   onLoad={() => handlePhotoLoad(index)}

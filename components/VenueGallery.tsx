@@ -282,7 +282,7 @@ export function VenueGallery({
     for (const adjacentIndex of [photoIndex - 1, photoIndex + 1]) {
       const photo = photos[adjacentIndex];
       if (!photo) continue;
-      const uri = photoUriAtSize(photo.uri, 1200);
+      const uri = photo.uri;
       if (prefetchedPhotoUris.current.has(uri)) continue;
       prefetchedPhotoUris.current.add(uri);
       void Image.prefetch(uri, 'memory').then((loaded) => {

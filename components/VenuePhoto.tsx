@@ -86,6 +86,7 @@ export function VenuePhoto({
   height,
   contentFit = 'cover',
   transition = 160,
+  showPreview = false,
   placeholderMode = 'initial',
   preferDirectPhotoNames = false,
   maxDimension = 900,
@@ -101,6 +102,7 @@ export function VenuePhoto({
   height: number;
   contentFit?: 'cover' | 'contain';
   transition?: number;
+  showPreview?: boolean;
   placeholderMode?: 'initial' | 'clean';
   preferDirectPhotoNames?: boolean;
   maxDimension?: number;
@@ -166,6 +168,7 @@ export function VenuePhoto({
         height={height}
         contentFit={contentFit}
         transition={transition}
+        showPreview={showPreview}
         prefetchAdjacentPhotos={prefetchAdjacentPhotos}
         showPagination={showPagination}
         onFirstPhotoLoad={onFirstPhotoLoad}

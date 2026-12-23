@@ -51,6 +51,7 @@ import {
   stayCurrencyForCountry,
   stayPropertySearchQueries,
 } from '@/utils/stay-search';
+import { rememberStayPhotoVenue } from '@/utils/stay-photo-session';
 import { getPandaTimeEmoji, getPandaTimeLabel, getPandaTimeMode } from '@/constants/panda-time';
 import { PANDA_DISCOVERY_API, PANDA_RUNTIME_API } from '@/constants/services';
 import { useLiveVenues } from '@/context/live-venues';
@@ -746,7 +747,12 @@ export default function DiscoverScreen() {
   const pendingCategorySelection = useRef(new LatestDiscoverySelection<DiscoveryCategory>());
   const discoveryMounted = useRef(true);
   const loadExpandedCategoryRef = useRef<
-    ((selectedCategory: DiscoveryCategory) => Promise<CategoryLoadResult>) | null
+    ((
+      selectedCategory: DiscoveryCategory,
+      background?: boolean,
+      backgroundRequest?: AbortController,
+      firstPageOnly?: boolean,
+    ) => Promise<CategoryLoadResult>) | null
   >(null);
   const resumePendingCategoryLoad = useCallback(() => {
     if (!discoveryMounted.current || categoryLoadInFlight.current || liveLoadInFlight.current) return;
@@ -754,7 +760,7 @@ export default function DiscoverScreen() {
     if (!nextCategory || activeCategoryRef.current !== nextCategory) return;
     setTimeout(() => {
       if (discoveryMounted.current && activeCategoryRef.current === nextCategory) {
-        void loadExpandedCategoryRef.current?.(nextCategory);
+        void loadExpandedCategoryRef.current?.(nextCategory, false, undefined, true);
       }
     }, 0);
   }, []);
@@ -1060,7 +1066,10 @@ export default function DiscoverScreen() {
     backgroundRequest?: AbortController,
     firstPageOnly = false,
   ): Promise<CategoryLoadResult> => {
-    if (!coordinates) return 'failed';
+    if (!coordinates) {
+      if (!background && activeCategoryRef.current === selectedCategory) setCategoryLoading(null);
+      return 'failed';
+    }
     if (background && activeCategoryRef.current !== 'All') return 'partial';
     if (!background) backgroundDiscovery.current.cancel();
 
@@ -1077,9 +1086,13 @@ export default function DiscoverScreen() {
     let cursor = feedCursors.current.get(selectedCategory);
     if (categoryIds.size >= LIVE_DISCOVERY_CATEGORY_LIMIT || feedExhausted.current.has(selectedCategory)) {
       loadedCategories.current.add(selectedCategory);
+      if (!background && activeCategoryRef.current === selectedCategory) setCategoryLoading(null);
       return 'complete';
     }
-    if (loadedCategories.current.has(selectedCategory) && !cursor) return 'complete';
+    if (loadedCategories.current.has(selectedCategory) && !cursor) {
+      if (!background && activeCategoryRef.current === selectedCategory) setCategoryLoading(null);
+      return 'complete';
+    }
     if (categoryLoadInFlight.current || liveLoadInFlight.current) {
       if (background) return 'busy';
       pendingCategorySelection.current.request(selectedCategory);
@@ -1431,10 +1444,14 @@ export default function DiscoverScreen() {
       setStaySearchFailure(null);
       setStaySearchLoading(false);
     }
+    activeCategoryRef.current = nextCategory;
     setCategory(nextCategory);
     if (nextCategory !== 'All') {
       setFeedPageFailure(null);
-      void loadExpandedCategory(nextCategory);
+      setCategoryLoading(nextCategory);
+      void loadExpandedCategory(nextCategory, false, undefined, true);
+    } else {
+      setCategoryLoading(null);
     }
   }, [category, loadExpandedCategory, setLiveVenues]);
 
@@ -1567,8 +1584,14 @@ export default function DiscoverScreen() {
   useEffect(() => {
     if (category === 'All' && liveDiscoveryState === 'ready' && !loadedCategories.current.has('All')) {
       void loadLiveVenues(false);
-    } else if (category !== 'All' && liveDiscoveryState === 'ready' && !loadedCategories.current.has(category)) {
-      void loadExpandedCategory(category);
+    } else if (
+      category !== 'All'
+      && liveDiscoveryState === 'ready'
+      && !loadedCategories.current.has(category)
+      && !categoryLoadInFlight.current
+      && !liveLoadInFlight.current
+    ) {
+      void loadExpandedCategory(category, false, undefined, true);
     }
   }, [category, liveDiscoveryState, loadExpandedCategory, loadLiveVenues]);
 
@@ -2208,11 +2231,14 @@ export default function DiscoverScreen() {
                   const destination = [item.name, item.fullAddress || item.neighborhood].filter(Boolean).join(', ');
                   router.push({ pathname: '/stay/search', params: { provider: 'expedia', url: expediaSearchUrl(destination, staySearchInput), title: 'Find booking options' } });
                 }}
-                onOpenPhotos={() => router.push({ pathname: '/stay/photos/[id]', params: { id: item.id, venueData: JSON.stringify(item) } })}
-                onPress={() => router.push({
-                  pathname: '/stay/[id]',
-                  params: { id: item.id, venueData: JSON.stringify(item) },
-                })}
+                onOpenPhotos={() => {
+                  rememberStayPhotoVenue(item);
+                  router.push({ pathname: '/stay/photos/[id]', params: { id: item.id } });
+                }}
+                onPress={() => {
+                  rememberStayPhotoVenue(item);
+                  router.push({ pathname: '/stay/[id]', params: { id: item.id } });
+                }}
               />
             ) : (
               <SuggestionRow

@@ -222,7 +222,7 @@ export default function VenueDetailScreen() {
   }, [venue]);
   
   const photos = useMemo(
-    () => (venue ? venuePhotosFor(venue, true, 1200) : []),
+    () => (venue ? venuePhotosFor(venue, true, 900) : []),
     [venue],
   );
 

@@ -12,6 +12,7 @@ import { useColors } from '@/hooks/useColors';
 import { useVenueCardDesign } from '@/hooks/useVenueCardDesign';
 import { pandaRatingMarks } from '@/utils/panda-rating';
 import { recordVenueActivity } from '@/utils/record-venue-activity';
+import { getStayPhotoVenue, rememberStayPhotoVenue } from '@/utils/stay-photo-session';
 
 const PANDA_RATING_ADULT = require('../../assets/images/panda-rating-adult.png');
 const PANDA_RATING_BABY = require('../../assets/images/panda-rating-baby.png');
@@ -74,7 +75,10 @@ export default function StayDetailScreen() {
   const insets = useSafeAreaInsets();
   const colors = useColors();
   const { cardColors, fonts } = useVenueCardDesign();
-  const venue = useMemo(() => parseVenuePayload(params.venueData, id) || (id ? getVenue(id) : undefined), [id, params.venueData]);
+  const venue = useMemo(
+    () => (id ? getStayPhotoVenue(id) : undefined) || parseVenuePayload(params.venueData, id) || (id ? getVenue(id) : undefined),
+    [id, params.venueData],
+  );
 
   if (!venue) {
     return (
@@ -126,10 +130,10 @@ export default function StayDetailScreen() {
     });
   };
   const onShare = () => router.push({ pathname: '/panda-me', params: { shareVenueData: JSON.stringify(venue) } });
-  const onOpenPhotos = () => router.push({
-    pathname: '/stay/photos/[id]',
-    params: { id: venue.id, venueData: JSON.stringify(venue) },
-  });
+  const onOpenPhotos = () => {
+    rememberStayPhotoVenue(venue);
+    router.push({ pathname: '/stay/photos/[id]', params: { id: venue.id } });
+  };
 
   return (
     <View style={[styles.screen, { backgroundColor: colors.background }]}>
@@ -142,7 +146,7 @@ export default function StayDetailScreen() {
             onPress={onOpenPhotos}
             style={StyleSheet.absoluteFillObject}
           >
-            <VenuePhoto venue={venue} venueId={venue.id} venueName={venue.name} height={330} maxDimension={1200} showPagination={false} />
+            <VenuePhoto venue={venue} venueId={venue.id} venueName={venue.name} height={330} maxDimension={1200} showPreview showPagination={false} />
           </Pressable>
           <LinearGradient pointerEvents="none" colors={['rgba(8,25,19,0.46)', 'transparent', 'rgba(8,25,19,0.70)']} locations={[0, 0.36, 1]} style={StyleSheet.absoluteFill} />
           <View style={[styles.heroTop, { paddingTop: insets.top + 8 }]}>

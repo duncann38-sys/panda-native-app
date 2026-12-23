@@ -119,7 +119,7 @@ test('discovery loads in 100-result scroll batches up to a safe 500-result cap',
   assert.doesNotMatch(screen, /warming categories/);
 
   const appConfig = readFileSync(new URL('../app.json', import.meta.url), 'utf8');
-  assert.match(appConfig, /"versionCode":\s*173/);
+  assert.match(appConfig, /"versionCode":\s*174/);
 });
 
 test('scroll batches append unique results without exceeding the safety cap', () => {

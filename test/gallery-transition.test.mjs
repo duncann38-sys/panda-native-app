@@ -25,13 +25,13 @@ test('the detail hero and clean viewer share the same swipe track without zoom a
   assert.match(gallery, /transition=\{160\}/);
 });
 
-test('cached 400px card photos stay visible beneath the high-resolution detail image', () => {
+test('cached 400px previews stay visible beneath the detail image', () => {
   const photo = readFileSync(new URL('../components/VenuePhoto.tsx', import.meta.url), 'utf8');
   assert.match(gallery, /const previewUri = photo\.previewUri \|\| photoUriAtSize\(photo\.uri, 400\)/);
   assert.match(gallery, /previewUri !== uri/);
   assert.match(gallery, /cachePolicy="memory"/);
   assert.match(gallery, /transition=\{0\}/);
-  assert.match(gallery, /photoUriAtSize\(photo\.uri, 1200\)/);
+  assert.match(gallery, /const uri = photo\.uri/);
   assert.match(photo, /previewUri,/);
   assert.match(photo, /getBangingPhotoUri\(PANDA_PRODUCTION_API, venueId, index, photoName, true, 400\)/);
 });
@@ -45,8 +45,9 @@ test('visible and neighboring photos are prepared in memory before the next swip
   assert.match(gallery, /Image\.prefetch\(uri, 'memory'\)/);
   assert.match(carousel, /Math\.abs\(index - selectedIndex\) <= 1/);
   assert.match(gallery, /Math\.abs\(index - activeIndex\) <= 1/);
-  assert.doesNotMatch(carousel, /ActivityIndicator/);
-  assert.doesNotMatch(gallery, /ActivityIndicator|Loading next photo/);
+  assert.match(carousel, /ActivityIndicator/);
+  assert.match(gallery, /ActivityIndicator/);
+  assert.doesNotMatch(gallery, /Loading next photo/);
 });
 
 test('the viewer keeps photo dots, close control and required Google credit', () => {

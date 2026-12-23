@@ -23,11 +23,11 @@ test('Banging hides its dots in Discover and the Banging panel', () => {
   assert.match(carousel, /horizontal\s+ pagingEnabled/);
 });
 
-test('venue-card photos use memory cache and prefetch adjacent slides only', () => {
+test('venue-card photos keep loading feedback, memory cache, and adjacent-only prefetch', () => {
   assert.match(carousel, /cachePolicy="memory"/);
   assert.match(carousel, /Image\.prefetch\(uri, 'memory'\)/);
   assert.match(carousel, /prefetchAdjacentPhotos = false/);
-  assert.doesNotMatch(carousel, /ActivityIndicator/);
+  assert.match(carousel, /ActivityIndicator/);
   assert.match(carousel, /prefetchedPhotoUris\.current\.clear\(\)/);
   assert.match(carousel, /loadedPhotoUris\.current\.has\(currentUri\)/);
   assert.match(carousel, /if \(index === selectedIndex\) preloadAdjacentPhotos\(index\)/);
@@ -41,9 +41,11 @@ test('venue-card photos use memory cache and prefetch adjacent slides only', () 
 
 test('the detail hero shows the cached preview while full-resolution photos are ready', () => {
   const gallery = readFileSync(new URL('../components/VenueGallery.tsx', import.meta.url), 'utf8');
+  const venue = readFileSync(new URL('../app/venue/[id].tsx', import.meta.url), 'utf8');
   assert.match(gallery, /cachePolicy="memory"/);
   assert.match(gallery, /Image\.prefetch\(uri, 'memory'\)/);
-  assert.match(gallery, /photoUriAtSize\(photo\.uri, 1200\)/);
+  assert.match(venue, /venuePhotosFor\(venue, true, 900\)/);
+  assert.match(gallery, /const uri = photo\.uri/);
   assert.match(gallery, /photoUriAtSize\(photo\.uri, 400\)/);
   assert.match(gallery, /horizontal\s+ pagingEnabled/);
   assert.match(gallery, /contentFit=\{contentFit\}/);

@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { VenuePhoto, venuePhotosFor } from '@/components/VenuePhoto';
 import { getVenue, type Venue } from '@/data/venues';
 import { useColors } from '@/hooks/useColors';
+import { getStayPhotoVenue } from '@/utils/stay-photo-session';
 
 export default function StayPhotosScreen() {
   const colors = useColors();
@@ -15,12 +16,15 @@ export default function StayPhotosScreen() {
   const [currentIndex, setCurrentIndex] = useState(0);
   const { id, venueData } = useLocalSearchParams<{ id?: string; venueData?: string | string[] }>();
   const venue = useMemo<Venue | null>(() => {
+    const stayId = String(id ?? '');
+    const rememberedVenue = getStayPhotoVenue(stayId);
+    if (rememberedVenue) return rememberedVenue;
     const raw = Array.isArray(venueData) ? venueData[0] : venueData;
     try {
       const parsed = raw ? JSON.parse(raw) as Venue : null;
-      if (parsed && parsed.id === id && typeof parsed.name === 'string') return parsed;
+      if (parsed && parsed.id === stayId && typeof parsed.name === 'string') return parsed;
     } catch { /* use the local venue record if the route payload is invalid */ }
-    return getVenue(String(id ?? '')) ?? null;
+    return getVenue(stayId) ?? null;
   }, [id, venueData]);
   const photoCount = useMemo(() => venue ? venuePhotosFor(venue, false, 1600).length : 0, [venue]);
   const galleryHeight = Math.max(280, height - insets.top - insets.bottom - 62);
@@ -46,6 +50,7 @@ export default function StayPhotosScreen() {
             height={galleryHeight}
             contentFit="contain"
             maxDimension={1600}
+            showPreview
             prefetchAdjacentPhotos
             showPagination={false}
             onIndexChange={setCurrentIndex}
