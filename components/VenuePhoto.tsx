@@ -7,7 +7,7 @@ import { useColors } from '@/hooks/useColors';
 import { useVenuePhotoVisibility, type VenuePhotoVisibilitySurface } from '@/hooks/useVenuePhotoVisibility';
 import { getBangingPhotoFallbackUris, getBangingPhotoUri } from '@/utils/banging-photo-urls';
 import { PHOTO_VISIBILITY_START_FALLBACK_MS } from '@/utils/photo-load-recovery';
-import { safeVenuePhotoData, safeVenuePhotoLimit, safeVenuePhotoRequestLimit } from '@/utils/venue-photo-data';
+import { safeStayPhotoSources, safeVenuePhotoData, safeVenuePhotoLimit, safeVenuePhotoRequestLimit } from '@/utils/venue-photo-data';
 import { VenuePhotoCarousel } from './VenuePhotoCarousel';
 
 export type VenuePhotoItem = {
@@ -34,6 +34,17 @@ export function venuePhotosFor(
   if (!venue) return [];
   if (venue.source === 'openstreetmap' || venue.id.startsWith('osm:')) return [];
   const photoData = safeVenuePhotoData(venue);
+  if (venue.category === 'Stay' && photoData.photoUris.length) {
+    return safeStayPhotoSources(venue).map(photo => {
+      if (photo.kind === 'uri') return { uri: photo.uri, previewUri: photo.uri, attribution: photo.attribution || venue.name };
+      return {
+        uri: getBangingPhotoUri(PANDA_PRODUCTION_API, venue.id, photo.index, photo.name, true, maxDimension),
+        previewUri: getBangingPhotoUri(PANDA_PRODUCTION_API, venue.id, photo.index, photo.name, true, 400),
+        fallbackUri: getBangingPhotoUri(PANDA_PRODUCTION_API, venue.id, photo.index, photo.name, true, Math.min(maxDimension, 320)),
+        attribution: photo.attribution || venue.name,
+      };
+    });
+  }
   if (photoData.photoUris.length && !photoData.photoNames.length && !photoData.photoName) {
     return photoData.photoUris.slice(0, MAX_VENUE_PHOTOS).map(photo => ({
       ...photo,

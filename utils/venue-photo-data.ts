@@ -59,6 +59,33 @@ export function safeVenuePhotoLimit(data: SafeVenuePhotoData): number {
   return Math.min(MAX_VENUE_PHOTOS, knownPhotoCount);
 }
 
+export type StayPhotoSource =
+  | { kind: 'uri'; uri: string; attribution: string }
+  | { kind: 'google'; name: string; index: number; attribution: string };
+
+export function safeStayPhotoSources(venue: Partial<Venue>): StayPhotoSource[] {
+  const data = safeVenuePhotoData(venue);
+  if (venue.category !== 'Stay' || !data.photoUris.length) return [];
+
+  const uriPhotos = [...new Map(
+    data.photoUris.map(photo => [photo.uri, {
+      kind: 'uri' as const,
+      uri: photo.uri,
+      attribution: photo.attribution,
+    }]),
+  ).values()];
+  const namedPhotos = data.photoNames.filter(photo => photo.name.trim());
+  if (data.photoName?.trim() && !namedPhotos.some(photo => photo.name === data.photoName)) {
+    namedPhotos.unshift({ name: data.photoName, attribution: data.photoAttributions[0] || '' });
+  }
+  const seenNames = new Set<string>();
+  const googlePhotos = namedPhotos.flatMap(photo => {
+    if (seenNames.has(photo.name)) return [];
+    seenNames.add(photo.name);
+    return [{ kind: 'google' as const, name: photo.name, index: seenNames.size - 1, attribution: photo.attribution }];
+  });
+  return [...uriPhotos, ...googlePhotos].slice(0, 10);
+}
 /** Google photo references are short-lived; clear them from saved venue records. */
 export function withoutCachedGooglePhotoReferences<T extends object>(value: T): T {
   const safe = { ...value } as unknown as Record<string, unknown>;

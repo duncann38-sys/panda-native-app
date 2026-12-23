@@ -1,18 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { build } from 'esbuild';
-
-const built = await build({
-  entryPoints: [new URL('../utils/venue-photo-data.ts', import.meta.url).pathname],
-  bundle: true,
-  platform: 'node',
-  format: 'esm',
-  write: false,
-});
-const { safeVenuePhotoData, safeVenuePhotoLimit } = await import(
-  `data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString('base64')}`
-);
-
+import { safeStayPhotoSources, safeVenuePhotoData, safeVenuePhotoLimit } from '../utils/venue-photo-data.ts';
 test('legacy venue records without photo collections do not throw or claim photos', () => {
   const safe = safeVenuePhotoData({
     id: 'legacy-place',
@@ -42,4 +30,27 @@ test('malformed photo collections are filtered and photo counts stay capped', ()
   assert.deepEqual(safe.photoNames, [{ name: 'photo-name', attribution: 'Google' }]);
   assert.deepEqual(safe.photoUris, [{ uri: 'https://images.example/photo.jpg', attribution: '' }]);
   assert.equal(safeVenuePhotoLimit(safe), 10);
+});
+
+test('Stay galleries retain Expedia images alongside named Google photos', () => {
+  const sources = safeStayPhotoSources({
+    id: 'expedia:hotel-123', name: 'Hotel example', category: 'Stay',
+    photoUris: [
+      { uri: 'https://images.trvl-media.com/front.jpg', attribution: 'Expedia' },
+      { uri: 'https://images.trvl-media.com/room.jpg', attribution: 'Expedia' },
+    ],
+    photoName: 'places/hotel/photos/cover',
+    photoNames: [
+      { name: 'places/hotel/photos/cover', attribution: 'Google' },
+      { name: 'places/hotel/photos/lobby', attribution: 'Google' },
+    ],
+    photoAttributions: ['Google'], photoCount: 4,
+  });
+  assert.deepEqual(sources, [
+    { kind: 'uri', uri: 'https://images.trvl-media.com/front.jpg', attribution: 'Expedia' },
+    { kind: 'uri', uri: 'https://images.trvl-media.com/room.jpg', attribution: 'Expedia' },
+    { kind: 'google', name: 'places/hotel/photos/cover', index: 0, attribution: 'Google' },
+    { kind: 'google', name: 'places/hotel/photos/lobby', index: 1, attribution: 'Google' },
+  ]);
+  assert.deepEqual(safeStayPhotoSources({ category: 'Restaurant', photoUris: [{ uri: 'https://images.trvl-media.com/not-a-stay.jpg', attribution: 'Expedia' }] }), []);
 });

@@ -8,6 +8,7 @@ import {
   stayCurrencyForCountry,
   stayPropertySearchQueries,
 } from '../utils/stay-search.ts';
+import { safeStayPhotoSources } from '../utils/venue-photo-data.ts';
 
 const request = {
   checkin: '2026-12-21', checkout: '2026-12-23', adults: 2,
@@ -136,5 +137,7 @@ test('Expedia rate data replaces duplicate properties without losing the best ph
   assert.equal(merged[0].hotelStarRating, 5);
   assert.equal(merged[0].stayAvailability?.bookingUrl, offer.bookingUrl);
   assert.equal(merged[0].photoNames?.[0]?.attribution, 'Google');
+  assert.equal(merged[0].photoUris?.length, 1);
+  assert.deepEqual(safeStayPhotoSources(merged[0]).map(photo => photo.kind), ['uri', 'google']);
   assert.equal(merged[0].staySearchRelevance, 0);
 });
