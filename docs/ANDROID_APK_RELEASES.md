@@ -55,8 +55,11 @@ APK 140 artifact downloaded and verified: HTTP 200, 100,734,512 bytes; SHA-256 `
      | 146 | Finished; Panda Me bookings, Circle Pulse, venue sharing and home-address placement | `panda-build-146` · `27650300223fc1e654fd7ff7e03d13ee139ff8d5` | Tue 8 Dec 2026, 09:54:57 | `00b14b38-0e77-44bb-8ba3-cd4f97cccdad` · 09:55:02–10:16:14 Tue 8 Dec | [Panda Native APK 146](https://expo.dev/artifacts/eas/_4Fj8UAOm_PnJZbhr6Jfj7p_ytsm-Oovv7DBfuu-2Ek.apk) |
      | 147 | Finished; Panda Me photo sync, separate bookings, conversation plans and venue cards | `panda-build-147` · `1090af4be79d5af576f0afa23b48c2bee6443288` | Tue 8 Dec 2026, 11:26:47 | `f2dacb15-eacc-4bd9-b06d-03e023841fd5` · 11:27:32–11:49:31 Tue 8 Dec | [Panda Native APK 147](https://expo.dev/artifacts/eas/df85QRwHDd1dVttjP0890ib6CHl0QtT3PJYUlUesuYk.apk) |
      | 173 | Finished; faster Discovery, venue navigation and full-fit Stay photos | `fix/panda-me-plan-guest-replies` · `8c93bb9f29a7b1ae291ccd628201c35bfabde587` | Tue 22 Dec 2026, 23:16:38 | `6981cc5d-7ad7-4dad-8ab6-0b9eca235593` · 23:19:37–23:40:04 Tue 22 Dec | [Panda Native APK 173](https://expo.dev/artifacts/eas/NIAaw9e6incfKJ7vaO5JRcDsiiuUEplvJnhvY4g3Z2c.apk) |
+     | 174 | Finished; faster category switching, cached venue photos and complete Stay galleries | `fix/panda-me-plan-guest-replies` · `850b92898132966a7605395dc3d7292fabd3574f` | Wed 23 Dec 2026, 00:08:44 | `2dc7f0a8-7dfc-47de-b5ce-ba1d19a85018` · 00:10:42–00:31:29 Wed 23 Dec | [Panda Native APK 174](https://expo.dev/artifacts/eas/H6-C4RU4AEHKN_kuVoPElp_Lp8dvRGMjPqX0jkKYWAQ.apk) |
 
 APK 173 artifact downloaded and verified: HTTP 200, 101,028,516 bytes; SHA-256 `75dee1d7844d247d7ff73d22b16561b07a49b0ed0dc13c6fc99917574b3dc4ae`. Python ZIP CRC verification passed for all 1,364 entries. Internal preview only; not installed on a physical device or submitted to a store in this task.
+
+APK 174 artifact downloaded and verified: 101,029,508 bytes; SHA-256 `1fd9c36a2b700b33139959e93c78f159a39e624a1cedeb1464373d397a54ae85`. Python ZIP CRC verification passed for all 1,364 entries. Internal preview only; not installed on a physical device or submitted to a store in this task.
 
     APK 114 was downloaded and verified: HTTP 200, 100,604,948 bytes. SHA-256: `6ef2695dae19d2e6c86d7cd1c440b7164368ddae9b854725c513624ede1b223c`.
 
