@@ -34,7 +34,7 @@ test('malformed photo collections are filtered and photo counts stay capped', ()
 
 test('Stay galleries retain Expedia images alongside named Google photos', () => {
   const sources = safeStayPhotoSources({
-    id: 'expedia:hotel-123', name: 'Hotel example', category: 'Stay',
+    id: 'expedia:hotel-123', name: 'Hotel example', category: 'Stay', source: 'expedia',
     photoUris: [
       { uri: 'https://images.trvl-media.com/front.jpg', attribution: 'Expedia' },
       { uri: 'https://images.trvl-media.com/room.jpg', attribution: 'Expedia' },
@@ -53,4 +53,5 @@ test('Stay galleries retain Expedia images alongside named Google photos', () =>
     { kind: 'google', name: 'places/hotel/photos/lobby', index: 1, attribution: 'Google' },
   ]);
   assert.deepEqual(safeStayPhotoSources({ category: 'Restaurant', photoUris: [{ uri: 'https://images.trvl-media.com/not-a-stay.jpg', attribution: 'Expedia' }] }), []);
+  assert.deepEqual(safeStayPhotoSources({ category: 'Stay', source: 'google_places', photoUris: [{ uri: 'https://panda.example/api/partner/venues/hotel/photos/0/image', attribution: 'Google' }], photoNames: [{ name: 'places/hotel/photos/cover', attribution: 'Google' }] }).map(photo => photo.kind), ['uri']);
 });

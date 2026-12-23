@@ -74,8 +74,8 @@ export function safeStayPhotoSources(venue: Partial<Venue>): StayPhotoSource[] {
       attribution: photo.attribution,
     }]),
   ).values()];
-  const namedPhotos = data.photoNames.filter(photo => photo.name.trim());
-  if (data.photoName?.trim() && !namedPhotos.some(photo => photo.name === data.photoName)) {
+  const namedPhotos = venue.source === 'expedia' ? data.photoNames.filter(photo => photo.name.trim()) : [];
+  if (venue.source === 'expedia' && data.photoName?.trim() && !namedPhotos.some(photo => photo.name === data.photoName)) {
     namedPhotos.unshift({ name: data.photoName, attribution: data.photoAttributions[0] || '' });
   }
   const seenNames = new Set<string>();

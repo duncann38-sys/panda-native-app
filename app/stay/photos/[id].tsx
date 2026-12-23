@@ -1,12 +1,14 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, StatusBar, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { VenuePhoto, venuePhotosFor } from '@/components/VenuePhoto';
+import { PANDA_RUNTIME_API } from '@/constants/services';
 import { getVenue, type Venue } from '@/data/venues';
 import { useColors } from '@/hooks/useColors';
-import { getStayPhotoVenue } from '@/utils/stay-photo-session';
+import { normalizeStayGalleryPhotos } from '@/utils/stay-gallery-photos';
+import { getStayPhotoVenue, rememberStayPhotoVenue } from '@/utils/stay-photo-session';
 
 export default function StayPhotosScreen() {
   const colors = useColors();
@@ -14,6 +16,7 @@ export default function StayPhotosScreen() {
   const { height } = useWindowDimensions();
   const router = useRouter();
   const [currentIndex, setCurrentIndex] = useState(0);
+  const [hydratedVenue, setHydratedVenue] = useState<Venue | null>(null);
   const { id, venueData } = useLocalSearchParams<{ id?: string; venueData?: string | string[] }>();
   const venue = useMemo<Venue | null>(() => {
     const stayId = String(id ?? '');
@@ -26,7 +29,29 @@ export default function StayPhotosScreen() {
     } catch { /* use the local venue record if the route payload is invalid */ }
     return getVenue(stayId) ?? null;
   }, [id, venueData]);
-  const photoCount = useMemo(() => venue ? venuePhotosFor(venue, false, 1600).length : 0, [venue]);
+  const galleryVenue = hydratedVenue?.id === venue?.id ? hydratedVenue : venue;
+
+  useEffect(() => {
+    if (!venue || venue.category !== 'Stay' || venue.source !== 'google_places' || venue.photoUris?.length) return undefined;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15_000);
+    const apiBase = PANDA_RUNTIME_API.replace(/\/+$/, '');
+    void fetch(`${apiBase}/api/partner/venues/${encodeURIComponent(venue.id)}/photos?limit=10`, { signal: controller.signal })
+      .then(async response => response.ok ? response.json() as Promise<unknown> : null)
+      .then(payload => {
+        if (controller.signal.aborted) return;
+        const photos = normalizeStayGalleryPhotos(payload, apiBase, venue.id, venue.name);
+        if (!photos.length) return;
+        const nextVenue: Venue = { ...venue, photoUris: photos, photoCount: Math.max(venue.photoCount ?? 0, photos.length), photoAttributions: photos.map(photo => photo.attribution) };
+        rememberStayPhotoVenue(nextVenue);
+        setHydratedVenue(nextVenue);
+      })
+      .catch(() => { /* Keep the existing Google cover photo if the gallery endpoint is offline. */ })
+      .finally(() => clearTimeout(timeout));
+    return () => { clearTimeout(timeout); controller.abort(); };
+  }, [venue]);
+
+  const photoCount = useMemo(() => galleryVenue ? venuePhotosFor(galleryVenue, false, 1600).length : 0, [galleryVenue]);
   const galleryHeight = Math.max(280, height - insets.top - insets.bottom - 62);
 
   return (
@@ -38,15 +63,15 @@ export default function StayPhotosScreen() {
         </Pressable>
         <View style={styles.heading}>
           <Text style={[styles.eyebrow, { color: colors.goldDeep }]}>PANDA STAYS</Text>
-          <Text numberOfLines={1} style={[styles.title, { color: colors.foreground }]}>{venue?.name ?? 'Stay photos'}</Text>
+          <Text numberOfLines={1} style={[styles.title, { color: colors.foreground }]}>{galleryVenue?.name ?? 'Stay photos'}</Text>
         </View>
       </View>
-      {venue ? (
+      {galleryVenue ? (
         <View style={[styles.gallery, { height: galleryHeight }]}>
           <VenuePhoto
-            venue={venue}
-            venueId={venue.id}
-            venueName={venue.name}
+            venue={galleryVenue}
+            venueId={galleryVenue.id}
+            venueName={galleryVenue.name}
             height={galleryHeight}
             contentFit="contain"
             maxDimension={1600}
