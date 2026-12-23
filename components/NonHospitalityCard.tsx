@@ -166,6 +166,7 @@ export function NonHospitalityCard({
             venueName={venue.name}
             height={photoHeight}
             maxDimension={photoMaxDimension}
+            cachePolicy={activitySurface === 'discovery' ? 'memory-disk' : 'memory'}
             photoVisibilitySurface={activitySurface === 'discovery' ? 'discovery' : undefined}
             showPagination={false}
           />
@@ -335,6 +336,7 @@ export function NonHospitalityCard({
               venueName={venue.name}
               height={thumb}
                maxDimension={Math.max(600, Math.round(thumb * 3))}
+              cachePolicy={activitySurface === 'discovery' ? 'memory-disk' : 'memory'}
               photoVisibilitySurface={activitySurface === 'discovery' ? 'discovery' : undefined}
               showPagination={false}
             />
@@ -470,6 +472,7 @@ export function NonHospitalityCard({
           venueName={venue.name}
           height={photoHeight}
           maxDimension={photoMaxDimension}
+          cachePolicy={activitySurface === 'discovery' ? 'memory-disk' : 'memory'}
           photoVisibilitySurface={activitySurface === 'discovery' ? 'discovery' : undefined}
           showPagination={false}
         />

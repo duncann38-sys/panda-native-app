@@ -4,6 +4,11 @@ import { readFileSync } from 'node:fs';
 
 const discoveryScreen = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
 const mapScreen = readFileSync(new URL('../app/(tabs)/map.tsx', import.meta.url), 'utf8');
+const suggestionRow = readFileSync(new URL('../components/SuggestionRow.tsx', import.meta.url), 'utf8');
+const nonHospitalityCard = readFileSync(new URL('../components/NonHospitalityCard.tsx', import.meta.url), 'utf8');
+const venueDetail = readFileSync(new URL('../app/venue/[id].tsx', import.meta.url), 'utf8');
+const venueGallery = readFileSync(new URL('../components/VenueGallery.tsx', import.meta.url), 'utf8');
+const venuePhotoCarousel = readFileSync(new URL('../components/VenuePhotoCarousel.tsx', import.meta.url), 'utf8');
 
 test('a new category replaces a cancelled request without polling on a five-second lock', () => {
   const categoryLoader = discoveryScreen.slice(
@@ -27,4 +32,47 @@ test('Back from directions restores the originating venue when history is missin
   assert.match(closeDirections, /router\.back\(\)/);
   assert.match(closeDirections, /const returnVenue = directionsVenue \?\? dynamicDirectionsVenue/);
   assert.match(closeDirections, /pathname: '\/venue\/\[id\]'[\s\S]*venueData: JSON\.stringify\(returnVenue\)/);
+});
+
+test('Discovery publishes each nearby search result as soon as its page arrives', () => {
+  const initialLoader = discoveryScreen.slice(
+    discoveryScreen.indexOf('const loadLiveVenues = useCallback'),
+    discoveryScreen.indexOf('const loadExpandedCategory = useCallback'),
+  );
+  const scrollLoader = discoveryScreen.slice(
+    discoveryScreen.indexOf('const loadMoreFeed = useCallback'),
+    discoveryScreen.indexOf('const requestMoreDiscoveryAtEnd = useCallback'),
+  );
+  assert.match(initialLoader, /const publishExpandedPage = \(page: DiscoveryPage\) =>/);
+  assert.match(initialLoader, /requestController\.signal,\s*publishExpandedPage,\s*\)/);
+  assert.match(initialLoader, /feedVenueIds\.current\.set\('All', new Set\(allVenueIds\)\)/);
+  assert.match(initialLoader, /setLiveVenues\(mergeIndexedVenuePages\(baseVenues, firstPageVenues\)\)/);
+  assert.match(scrollLoader, /const publishMorePage = \(page: DiscoveryPage\) =>/);
+  assert.match(scrollLoader, /requestController\.signal,\s*publishMorePage,\s*\)/);
+  assert.match(scrollLoader, /feedVenueIds\.current\.set\(selectedCategory, new Set\(categoryIds\)\)/);
+  assert.match(scrollLoader, /setLiveVenues\(mergeIndexedVenuePages\(liveVenuesRef\.current, eligible\)\)/);
+});
+
+test('Discovery renders ahead of fast scrolling and requests more before the list ends', () => {
+  const discoveryList = discoveryScreen.slice(
+    discoveryScreen.indexOf('<FlatList'),
+    discoveryScreen.indexOf('</FlatList>'),
+  );
+  assert.match(discoveryList, /initialNumToRender=\{8\}/);
+  assert.match(discoveryList, /maxToRenderPerBatch=\{12\}/);
+  assert.match(discoveryList, /updateCellsBatchingPeriod=\{24\}/);
+  assert.match(discoveryList, /windowSize=\{11\}/);
+  assert.match(discoveryList, /scrollEventThrottle=\{64\}/);
+  assert.match(discoveryList, /onEndReachedThreshold=\{1\.1\}/);
+});
+
+test('Discovery card and detail photos use disk-backed caching without changing other surfaces', () => {
+  assert.match(suggestionRow, /cachePolicy=\{activitySurface === 'discovery' \? 'memory-disk' : 'memory'\}/);
+  assert.equal(
+    (nonHospitalityCard.match(/cachePolicy=\{activitySurface === 'discovery' \? 'memory-disk' : 'memory'\}/g) || []).length,
+    3,
+  );
+  assert.match(venueDetail, /activityContext\?\.surface === 'discovery'[\s\S]*?cachePolicy=\{detailPhotoCachePolicy\}/);
+  assert.match(venueGallery, /Image\.prefetch\(uri, cachePolicy\)/);
+  assert.match(venuePhotoCarousel, /Image\.prefetch\(uri, cachePolicy\)/);
 });

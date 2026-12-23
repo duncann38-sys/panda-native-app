@@ -29,7 +29,8 @@ test('cached 400px previews stay visible beneath the detail image', () => {
   const photo = readFileSync(new URL('../components/VenuePhoto.tsx', import.meta.url), 'utf8');
   assert.match(gallery, /const previewUri = photo\.previewUri \|\| photoUriAtSize\(photo\.uri, 400\)/);
   assert.match(gallery, /previewUri !== uri/);
-  assert.match(gallery, /cachePolicy="memory"/);
+  assert.match(gallery, /cachePolicy=\{cachePolicy\}/);
+  assert.match(gallery, /cachePolicy = 'memory'/);
   assert.match(gallery, /transition=\{0\}/);
   assert.match(gallery, /const uri = photo\.uri/);
   assert.match(photo, /previewUri,/);
@@ -41,8 +42,8 @@ test('visible and neighboring photos are prepared in memory before the next swip
   assert.match(gallery, /loadedPhotoUris\.current\.has\(currentUri\)[\s\S]{0,80}preloadAdjacentPhotos\(activeIndex\)/);
   assert.match(carousel, /if \(index === selectedIndex\) preloadAdjacentPhotos\(index\)/);
   assert.match(gallery, /if \(index === activeIndex\) preloadAdjacentPhotos\(index\)/);
-  assert.match(carousel, /Image\.prefetch\(uri, 'memory'\)/);
-  assert.match(gallery, /Image\.prefetch\(uri, 'memory'\)/);
+  assert.match(carousel, /Image\.prefetch\(uri, cachePolicy\)/);
+  assert.match(gallery, /Image\.prefetch\(uri, cachePolicy\)/);
   assert.match(carousel, /Math\.abs\(index - selectedIndex\) <= 1/);
   assert.match(gallery, /Math\.abs\(index - activeIndex\) <= 1/);
   assert.match(carousel, /ActivityIndicator/);

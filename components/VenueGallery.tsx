@@ -20,7 +20,7 @@ import { PandaIcon } from './PandaIcon';
 import { useColors } from '@/hooks/useColors';
 import { PHOTO_LOAD_TIMEOUT_MS, photoLoadTimeoutAction } from '@/utils/photo-load-recovery';
 import { useVenueCardDesign } from '@/hooks/useVenueCardDesign';
-import type { VenuePhotoItem } from './VenuePhoto';
+import type { VenuePhotoCachePolicy, VenuePhotoItem } from './VenuePhoto';
 
 function photoUriAtSize(uri: string, dimension: number) {
   if (!uri.includes('/api/place-photo') && !uri.includes('/api/partner/venues/')) return uri;
@@ -59,6 +59,7 @@ function GalleryPhotoPage({
   backgroundColor,
   contentFit,
   transition,
+  cachePolicy,
   onLoad,
   onFailure,
 }: {
@@ -70,6 +71,7 @@ function GalleryPhotoPage({
   backgroundColor: string;
   contentFit: 'cover' | 'contain';
   transition: number;
+  cachePolicy: VenuePhotoCachePolicy;
   onLoad: () => void;
   onFailure: () => void;
 }) {
@@ -145,7 +147,7 @@ function GalleryPhotoPage({
       {previewUri !== uri ? (
         <Image
           source={{ uri: previewUri }}
-          cachePolicy="memory"
+          cachePolicy={cachePolicy}
           priority="high"
           contentFit={contentFit}
           transition={0}
@@ -157,7 +159,7 @@ function GalleryPhotoPage({
         key={uri + '-' + retryKey}
         testID={'gallery-photo-' + photoIndex}
         source={{ uri }}
-        cachePolicy="memory"
+        cachePolicy={cachePolicy}
         priority="high"
         contentFit={contentFit}
         transition={transition}
@@ -231,6 +233,7 @@ export function VenueGallery({
   visible,
   onOpen,
   onClose,
+  cachePolicy = 'memory',
 }: {
   photos: VenuePhotoItem[];
   venueName: string;
@@ -240,6 +243,7 @@ export function VenueGallery({
   visible: boolean;
   onOpen: () => void;
   onClose: () => void;
+  cachePolicy?: VenuePhotoCachePolicy;
 }) {
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -285,11 +289,11 @@ export function VenueGallery({
       const uri = photo.uri;
       if (prefetchedPhotoUris.current.has(uri)) continue;
       prefetchedPhotoUris.current.add(uri);
-      void Image.prefetch(uri, 'memory').then((loaded) => {
+      void Image.prefetch(uri, cachePolicy).then((loaded) => {
         if (!loaded) prefetchedPhotoUris.current.delete(uri);
       }).catch(() => prefetchedPhotoUris.current.delete(uri));
     }
-  }, [photos]);
+  }, [cachePolicy, photos]);
 
   useEffect(() => {
     const currentUri = photos[activeIndex]?.uri;
@@ -386,7 +390,7 @@ export function VenueGallery({
             <Image
               testID="gallery-photo-underlay"
               source={{ uri: underlayPhoto.uri }}
-              cachePolicy="memory"
+              cachePolicy={cachePolicy}
               priority="high"
               contentFit="cover"
               transition={0}
@@ -426,6 +430,7 @@ export function VenueGallery({
                     backgroundColor={expanded ? colors.photoViewerBackground : 'transparent'}
                     contentFit={expanded ? 'contain' : 'cover'}
                     transition={160}
+                    cachePolicy={cachePolicy}
                     onLoad={() => handlePhotoLoad(index)}
                     onFailure={() => handlePhotoFailure(index)}
                   />

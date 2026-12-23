@@ -24,8 +24,8 @@ test('Banging hides its dots in Discover and the Banging panel', () => {
 });
 
 test('venue-card photos keep loading feedback, memory cache, and adjacent-only prefetch', () => {
-  assert.match(carousel, /cachePolicy="memory"/);
-  assert.match(carousel, /Image\.prefetch\(uri, 'memory'\)/);
+  assert.match(carousel, /cachePolicy = 'memory'/);
+  assert.match(carousel, /Image\.prefetch\(uri, cachePolicy\)/);
   assert.match(carousel, /prefetchAdjacentPhotos = false/);
   assert.match(carousel, /ActivityIndicator/);
   assert.match(carousel, /prefetchedPhotoUris\.current\.clear\(\)/);
@@ -42,8 +42,9 @@ test('venue-card photos keep loading feedback, memory cache, and adjacent-only p
 test('the detail hero shows the cached preview while full-resolution photos are ready', () => {
   const gallery = readFileSync(new URL('../components/VenueGallery.tsx', import.meta.url), 'utf8');
   const venue = readFileSync(new URL('../app/venue/[id].tsx', import.meta.url), 'utf8');
-  assert.match(gallery, /cachePolicy="memory"/);
-  assert.match(gallery, /Image\.prefetch\(uri, 'memory'\)/);
+  assert.match(gallery, /cachePolicy=\{cachePolicy\}/);
+  assert.match(gallery, /Image\.prefetch\(uri, cachePolicy\)/);
+  assert.match(venue, /activityContext\?\.surface === 'discovery'[\s\S]*?'memory-disk'\s*:\s*'memory'/);
   assert.match(venue, /venuePhotosFor\(venue, true, 900\)/);
   assert.match(gallery, /const uri = photo\.uri/);
   assert.match(gallery, /photoUriAtSize\(photo\.uri, 400\)/);
@@ -106,7 +107,7 @@ test('Banging keeps loaded hero images mounted when cards move offscreen', () =>
   assert.match(banging, /windowSize=\{9\}/);
   assert.match(photo, /mountedVisibility\.current\.started = true/);
   assert.match(photo, /isPhotoVisible \|\| mountedVisibility\.current\.started/);
-  assert.match(carousel, /cachePolicy="memory"/);
+  assert.match(carousel, /cachePolicy = 'memory'/);
 });
 
 test('photo loading surfaces stay transparent instead of flashing green', () => {

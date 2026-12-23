@@ -12,7 +12,7 @@ import {
 } from 'react-native';
 import { useColors } from '@/hooks/useColors';
 import { PHOTO_LOAD_TIMEOUT_MS, photoLoadTimeoutAction } from '@/utils/photo-load-recovery';
-import type { VenuePhotoItem } from './VenuePhoto';
+import type { VenuePhotoCachePolicy, VenuePhotoItem } from './VenuePhoto';
 
 function isTransientPhotoError(event: unknown): boolean {
   if (typeof event === 'string') return /\b429\b|\b5\d{2}\b|network|timeout|timed out|connection|reset|temporar/i.test(event);
@@ -46,7 +46,7 @@ function PhotoSlide({
   contentFit: 'cover' | 'contain';
   showPreview: boolean;
   transition: number;
-  cachePolicy: 'none' | 'memory';
+  cachePolicy: VenuePhotoCachePolicy;
   onLoad: () => void;
   onFailure: () => void;
 }) {
@@ -200,6 +200,7 @@ export function VenuePhotoCarousel({
   contentFit = 'cover',
   showPreview = false,
   transition = 160,
+  cachePolicy = 'memory',
   prefetchAdjacentPhotos = false,
   showPagination = true,
   onFirstPhotoLoad,
@@ -212,6 +213,7 @@ export function VenuePhotoCarousel({
   contentFit?: 'cover' | 'contain';
   showPreview?: boolean;
   transition?: number;
+  cachePolicy?: VenuePhotoCachePolicy;
   prefetchAdjacentPhotos?: boolean;
   showPagination?: boolean;
   onFirstPhotoLoad?: () => void;
@@ -233,11 +235,11 @@ export function VenuePhotoCarousel({
       const uri = photos[adjacentIndex]?.uri;
       if (!uri || prefetchedPhotoUris.current.has(uri)) continue;
       prefetchedPhotoUris.current.add(uri);
-      void Image.prefetch(uri, 'memory').then((loaded) => {
+      void Image.prefetch(uri, cachePolicy).then((loaded) => {
         if (!loaded) prefetchedPhotoUris.current.delete(uri);
       }).catch(() => prefetchedPhotoUris.current.delete(uri));
     }
-  }, [photos, prefetchAdjacentPhotos]);
+  }, [cachePolicy, photos, prefetchAdjacentPhotos]);
 
   useEffect(() => {
     prefetchedPhotoUris.current.clear();
@@ -316,7 +318,7 @@ export function VenuePhotoCarousel({
         <Image
           testID={`venue-photo-underlay-${venueId}`}
           source={{ uri: photos[underlayIndex].uri }}
-          cachePolicy="memory"
+          cachePolicy={cachePolicy}
           priority="high"
           contentFit={contentFit}
           transition={0}
@@ -356,7 +358,7 @@ export function VenuePhotoCarousel({
                   contentFit={contentFit}
                   showPreview={showPreview}
                   transition={transition}
-                  cachePolicy="memory"
+                  cachePolicy={cachePolicy}
                   onLoad={() => handlePhotoLoad(index)}
                   onFailure={() => handlePhotoFailure(index)}
                 />

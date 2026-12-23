@@ -114,12 +114,12 @@ test('discovery loads in 100-result scroll batches up to a safe 500-result cap',
   assert.match(screen, /category === 'Stays' && !venue\.discoveryCategories\?\.includes\('Stays'\)/);
   assert.match(screen, /setLiveVenues\(mergeIndexedVenuePages\(baseVenues, firstPageVenues\)\)/);
   assert.match(screen, /NEARBY_CACHE_MAX_VENUES = 120/);
-  assert.match(screen, /windowSize=\{9\}/);
+  assert.match(screen, /windowSize=\{11\}/);
   assert.match(screen, /removeClippedSubviews=\{false\}/);
   assert.doesNotMatch(screen, /warming categories/);
 
   const appConfig = readFileSync(new URL('../app.json', import.meta.url), 'utf8');
-  assert.match(appConfig, /"versionCode":\s*174/);
+  assert.match(appConfig, /"versionCode":\s*175/);
 });
 
 test('scroll batches append unique results without exceeding the safety cap', () => {

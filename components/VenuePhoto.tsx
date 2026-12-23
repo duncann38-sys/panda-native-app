@@ -17,6 +17,8 @@ export type VenuePhotoItem = {
   previewUri?: string;
 };
 
+export type VenuePhotoCachePolicy = 'none' | 'disk' | 'memory' | 'memory-disk';
+
 const MAX_VENUE_PHOTOS = 10;
 
 export function venuePhotoLimit(venue: Venue) {
@@ -90,6 +92,7 @@ export function VenuePhoto({
   placeholderMode = 'initial',
   preferDirectPhotoNames = false,
   maxDimension = 900,
+  cachePolicy = 'memory',
   photoVisibilitySurface,
   prefetchAdjacentPhotos = false,
   showPagination = true,
@@ -106,6 +109,7 @@ export function VenuePhoto({
   placeholderMode?: 'initial' | 'clean';
   preferDirectPhotoNames?: boolean;
   maxDimension?: number;
+  cachePolicy?: VenuePhotoCachePolicy;
   photoVisibilitySurface?: VenuePhotoVisibilitySurface;
   prefetchAdjacentPhotos?: boolean;
   showPagination?: boolean;
@@ -169,6 +173,7 @@ export function VenuePhoto({
         contentFit={contentFit}
         transition={transition}
         showPreview={showPreview}
+        cachePolicy={cachePolicy}
         prefetchAdjacentPhotos={prefetchAdjacentPhotos}
         showPagination={showPagination}
         onFirstPhotoLoad={onFirstPhotoLoad}

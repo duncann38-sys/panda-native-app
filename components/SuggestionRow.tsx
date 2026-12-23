@@ -84,6 +84,7 @@ export function SuggestionRow({
             venueName={venue.name}
             height={74}
             maxDimension={400}
+            cachePolicy={activitySurface === 'discovery' ? 'memory-disk' : 'memory'}
             photoVisibilitySurface={activitySurface === 'discovery' ? 'discovery' : undefined}
             showPagination={false}
           />

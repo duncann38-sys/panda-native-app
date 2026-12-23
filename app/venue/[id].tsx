@@ -202,6 +202,10 @@ export default function VenueDetailScreen() {
       return null;
     }
   }, [id, venueData]);
+  const detailPhotoCachePolicy =
+    (dynamicVenue as (Venue & { activityContext?: { surface?: string } }) | null)?.activityContext?.surface === 'discovery'
+      ? 'memory-disk'
+      : 'memory';
   const dynamicPlannerVenues = useMemo(
     () => parsePlannerVenueData(String(plannerVenueData || '')),
     [plannerVenueData],
@@ -843,6 +847,7 @@ export default function VenueDetailScreen() {
           visible={galleryOpen}
           onOpen={openGallery}
           onClose={closeGallery}
+          cachePolicy={detailPhotoCachePolicy}
         />
       ) : null}
 
