@@ -623,6 +623,57 @@ function mergeIndexedVenuePages(existing: Venue[], incoming: Venue[]): Venue[] {
   return [...venuesById.values()];
 }
 
+type DiscoveryFeedRowProps = {
+  item: Venue;
+  saved: boolean;
+  staysCategory: boolean;
+  onOpenVenue: (venue: Venue) => void;
+  onPrefetchVenue: (venue: Venue) => void;
+  onToggleSaved: (venue: Venue) => void;
+  onShareVenue: (venue: Venue) => void;
+  onBookStay: (venue: Venue) => void;
+  onOpenStayPhotos: (venue: Venue) => void;
+  onOpenStay: (venue: Venue) => void;
+};
+
+const DiscoveryFeedRow = React.memo(function DiscoveryFeedRow({
+  item,
+  saved,
+  staysCategory,
+  onOpenVenue,
+  onPrefetchVenue,
+  onToggleSaved,
+  onShareVenue,
+  onBookStay,
+  onOpenStayPhotos,
+  onOpenStay,
+}: DiscoveryFeedRowProps) {
+  return (
+    <View style={styles.listItem}>
+      {staysCategory ? (
+        <StaySuggestionRow
+          venue={item}
+          saved={saved}
+          onToggleSaved={() => onToggleSaved(item)}
+          onShare={() => onShareVenue(item)}
+          onBook={() => onBookStay(item)}
+          onOpenPhotos={() => onOpenStayPhotos(item)}
+          onPress={() => onOpenStay(item)}
+        />
+      ) : (
+        <SuggestionRow
+          venue={item}
+          saved={saved}
+          onPressIn={() => onPrefetchVenue(item)}
+          onToggleSaved={() => onToggleSaved(item)}
+          onShare={() => onShareVenue(item)}
+          onPress={() => onOpenVenue(item)}
+        />
+      )}
+    </View>
+  );
+});
+
 export default function DiscoverScreen() {
   const [categoryDayPart, setCategoryDayPart] = useState(discoveryDayPart);
   useFocusEffect(useCallback(() => {
@@ -1823,6 +1874,53 @@ export default function DiscoverScreen() {
         ? `${coordinates.latitude}, ${coordinates.longitude}`
         : 'London');
 
+  const openDiscoveryVenue = useCallback((item: Venue) => {
+    router.push({
+      pathname: '/venue/[id]',
+      params: {
+        id: item.id,
+        venueData: JSON.stringify(withVenueActivityContext(item, 'discovery')),
+        plannerLocation: liveArea,
+      },
+    });
+  }, [liveArea, router]);
+  const prefetchDiscoveryVenue = useCallback((item: Venue) => {
+    router.prefetch({ pathname: '/venue/[id]', params: { id: item.id } });
+  }, [router]);
+  const toggleVenueSaved = useCallback((item: Venue) => toggleSaved(item), [toggleSaved]);
+  const shareVenue = useCallback((item: Venue) => {
+    router.push({ pathname: '/panda-me', params: { shareVenueData: JSON.stringify(item) } });
+  }, [router]);
+  const bookStay = useCallback((item: Venue) => {
+    if (item.source === 'google_places') {
+      router.push({
+        pathname: '/venue/[id]/reservation',
+        params: { id: item.id, venueData: JSON.stringify(item), stayMode: '1' },
+      });
+      return;
+    }
+    if (item.stayAvailability?.bookingUrl) {
+      router.push({
+        pathname: '/stay/search',
+        params: { provider: 'expedia', url: item.stayAvailability.bookingUrl, title: 'Book ' + item.name },
+      });
+      return;
+    }
+    const destination = [item.name, item.fullAddress || item.neighborhood].filter(Boolean).join(', ');
+    router.push({
+      pathname: '/stay/search',
+      params: { provider: 'expedia', url: expediaSearchUrl(destination, staySearchInput), title: 'Find booking options' },
+    });
+  }, [router, staySearchInput]);
+  const openStayPhotos = useCallback((item: Venue) => {
+    rememberStayPhotoVenue(item);
+    router.push({ pathname: '/stay/photos/[id]', params: { id: item.id } });
+  }, [router]);
+  const openStay = useCallback((item: Venue) => {
+    rememberStayPhotoVenue(item);
+    router.push({ pathname: '/stay/[id]', params: { id: item.id } });
+  }, [router]);
+
   const isLiveCategoryLoading = category !== 'All'
     && (categoryLoading === category || feedPageLoading === category);
   const isDiscoveryRequestActive = initialBatchLoading
@@ -2228,60 +2326,18 @@ export default function DiscoverScreen() {
           </View>
         }
         renderItem={({ item }) => (
-          <View style={styles.listItem}>
-            {category === 'Stays' ? (
-              <StaySuggestionRow
-                venue={item}
-                saved={isSaved(item.id)}
-                onToggleSaved={() => toggleSaved(item)}
-                onShare={() => router.push({ pathname: '/panda-me', params: { shareVenueData: JSON.stringify(item) } })}
-                onBook={() => {
-                  if (item.source === 'google_places') {
-                    router.push({ pathname: '/venue/[id]/reservation', params: { id: item.id, venueData: JSON.stringify(item), stayMode: '1' } });
-                    return;
-                  }
-                  if (item.stayAvailability?.bookingUrl) {
-                    router.push({ pathname: '/stay/search', params: { provider: 'expedia', url: item.stayAvailability.bookingUrl, title: 'Book ' + item.name } });
-                    return;
-                  }
-                  const destination = [item.name, item.fullAddress || item.neighborhood].filter(Boolean).join(', ');
-                  router.push({ pathname: '/stay/search', params: { provider: 'expedia', url: expediaSearchUrl(destination, staySearchInput), title: 'Find booking options' } });
-                }}
-                onOpenPhotos={() => {
-                  rememberStayPhotoVenue(item);
-                  router.push({ pathname: '/stay/photos/[id]', params: { id: item.id } });
-                }}
-                onPress={() => {
-                  rememberStayPhotoVenue(item);
-                  router.push({ pathname: '/stay/[id]', params: { id: item.id } });
-                }}
-              />
-            ) : (
-              <SuggestionRow
-                venue={item}
-                saved={isSaved(item.id)}
-                onPressIn={() => router.prefetch({
-                  pathname: '/venue/[id]',
-                  params: { id: item.id },
-                })}
-                onToggleSaved={() => toggleSaved(item)}
-                onShare={() => router.push({
-                  pathname: '/panda-me',
-                  params: { shareVenueData: JSON.stringify(item) },
-                })}
-                onPress={() => {
-                  router.push({
-                    pathname: '/venue/[id]',
-                    params: {
-                      id: item.id,
-                      venueData: JSON.stringify(withVenueActivityContext(item, 'discovery')),
-                      plannerLocation: liveArea,
-                    },
-                  });
-                }}
-              />
-            )}
-          </View>
+          <DiscoveryFeedRow
+            item={item}
+            saved={isSaved(item.id)}
+            staysCategory={category === 'Stays'}
+            onOpenVenue={openDiscoveryVenue}
+            onPrefetchVenue={prefetchDiscoveryVenue}
+            onToggleSaved={toggleVenueSaved}
+            onShareVenue={shareVenue}
+            onBookStay={bookStay}
+            onOpenStayPhotos={openStayPhotos}
+            onOpenStay={openStay}
+          />
         )}
         ListEmptyComponent={
           <View style={[styles.empty, { backgroundColor: colors.card }]}>

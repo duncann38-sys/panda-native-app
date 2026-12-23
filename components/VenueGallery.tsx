@@ -56,6 +56,7 @@ function GalleryPhotoPage({
   photoCount,
   venueName,
   active,
+  expanded,
   backgroundColor,
   contentFit,
   transition,
@@ -68,6 +69,7 @@ function GalleryPhotoPage({
   photoCount: number;
   venueName: string;
   active: boolean;
+  expanded: boolean;
   backgroundColor: string;
   contentFit: 'cover' | 'contain';
   transition: number;
@@ -80,16 +82,25 @@ function GalleryPhotoPage({
   const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [retryKey, setRetryKey] = useState(0);
+  const [previewLoaded, setPreviewLoaded] = useState(false);
+  const [previewFailed, setPreviewFailed] = useState(false);
   const retryCount = useRef(0);
   const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const loadTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onFailureRef = useRef(onFailure);
   const uri = usingFallback && photo.fallbackUri ? photo.fallbackUri : photo.uri;
   const previewUri = photo.previewUri || photoUriAtSize(photo.uri, 400);
+  const hasSeparatePreview = previewUri !== uri;
+  const usePreviewOnly = !expanded && hasSeparatePreview && !previewFailed;
 
   useEffect(() => {
     onFailureRef.current = onFailure;
   }, [onFailure]);
+
+  useEffect(() => {
+    setPreviewLoaded(false);
+    setPreviewFailed(false);
+  }, [photo.uri, previewUri]);
 
   useEffect(() => {
     retryCount.current = 0;
@@ -104,6 +115,7 @@ function GalleryPhotoPage({
   useEffect(() => {
     setLoading(true);
     if (loadTimeout.current) clearTimeout(loadTimeout.current);
+    if (usePreviewOnly) return;
     loadTimeout.current = setTimeout(() => {
       loadTimeout.current = null;
       const canUseFallback = Boolean(photo.fallbackUri && photo.fallbackUri !== photo.uri);
@@ -119,7 +131,13 @@ function GalleryPhotoPage({
       if (loadTimeout.current) clearTimeout(loadTimeout.current);
       loadTimeout.current = null;
     };
-  }, [uri, retryKey, usingFallback, photo.uri, photo.fallbackUri]);
+  }, [uri, retryKey, usingFallback, photo.uri, photo.fallbackUri, usePreviewOnly]);
+
+  useEffect(() => {
+    if (!usePreviewOnly) return;
+    const timer = setTimeout(() => setPreviewFailed(true), PHOTO_LOAD_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [previewUri, usePreviewOnly]);
 
   useEffect(() => () => {
     if (retryTimer.current) clearTimeout(retryTimer.current);
@@ -152,49 +170,56 @@ function GalleryPhotoPage({
           contentFit={contentFit}
           transition={0}
           accessible={false}
+          onLoad={() => {
+            setPreviewLoaded(true);
+            if (usePreviewOnly) setLoading(false);
+          }}
+          onError={() => setPreviewFailed(true)}
           style={StyleSheet.absoluteFillObject}
         />
       ) : null}
-      <Image
-        key={uri + '-' + retryKey}
-        testID={'gallery-photo-' + photoIndex}
-        source={{ uri }}
-        cachePolicy={cachePolicy}
-        priority="high"
-        contentFit={contentFit}
-        transition={transition}
-        recyclingKey={venueName + '-' + photoIndex}
-        accessibilityLabel={venueName + ' photo ' + (photoIndex + 1) + ' of ' + photoCount}
-        onLoadStart={() => setLoading(true)}
-        onLoad={() => {
-          clearLoadTimeout();
-          setLoading(false);
-          onLoad();
-        }}
-        onError={event => {
-          if (photo.fallbackUri && photo.fallbackUri !== photo.uri && !usingFallback) {
+      {!usePreviewOnly ? (
+        <Image
+          key={uri + '-' + retryKey}
+          testID={'gallery-photo-' + photoIndex}
+          source={{ uri }}
+          cachePolicy={cachePolicy}
+          priority="high"
+          contentFit={contentFit}
+          transition={transition}
+          recyclingKey={venueName + '-' + photoIndex}
+          accessibilityLabel={venueName + ' photo ' + (photoIndex + 1) + ' of ' + photoCount}
+          onLoadStart={() => setLoading(true)}
+          onLoad={() => {
             clearLoadTimeout();
-            setUsingFallback(true);
-            setLoading(true);
-            return;
-          }
-          if (isTransientPhotoError(event) && retryCount.current < 1) {
-            retryCount.current += 1;
-            setLoading(true);
-            retryTimer.current = setTimeout(() => {
-              retryTimer.current = null;
-              setRetryKey(value => value + 1);
-            }, 300);
-            return;
-          }
-          clearLoadTimeout();
-          setLoading(false);
-          setFailed(true);
-          onFailure();
-        }}
-        style={StyleSheet.absoluteFillObject}
-      />
-      {active && loading && !failed ? (
+            setLoading(false);
+            onLoad();
+          }}
+          onError={event => {
+            if (photo.fallbackUri && photo.fallbackUri !== photo.uri && !usingFallback) {
+              clearLoadTimeout();
+              setUsingFallback(true);
+              setLoading(true);
+              return;
+            }
+            if (isTransientPhotoError(event) && retryCount.current < 1) {
+              retryCount.current += 1;
+              setLoading(true);
+              retryTimer.current = setTimeout(() => {
+                retryTimer.current = null;
+                setRetryKey(value => value + 1);
+              }, 300);
+              return;
+            }
+            clearLoadTimeout();
+            setLoading(false);
+            setFailed(true);
+            onFailure();
+          }}
+          style={StyleSheet.absoluteFillObject}
+        />
+      ) : null}
+      {active && loading && !failed && !(hasSeparatePreview && previewLoaded) ? (
         <View
           pointerEvents="none"
           testID={'gallery-photo-loading-' + photoIndex}
@@ -427,6 +452,7 @@ export function VenueGallery({
                     photoCount={photos.length}
                     venueName={venueName}
                     active={index === activeIndex}
+                    expanded={expanded}
                     backgroundColor={expanded ? colors.photoViewerBackground : 'transparent'}
                     contentFit={expanded ? 'contain' : 'cover'}
                     transition={160}

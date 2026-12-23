@@ -907,23 +907,23 @@ export default function MapScreen() {
     setRouteWatchEnabled(false);
     setFreshTransit(null);
     if (directionsReturn === 'back') {
-      if (router.canGoBack()) {
-        router.back();
-        return;
-      }
       if (plannerContextAvailable) {
         backToPlanner();
         return;
       }
       const returnVenue = directionsVenue ?? dynamicDirectionsVenue;
       if (returnVenue) {
-        router.replace({
+        router.dismissTo({
           pathname: '/venue/[id]',
           params: {
             id: returnVenue.id,
             venueData: JSON.stringify(returnVenue),
           },
         });
+        return;
+      }
+      if (router.canGoBack()) {
+        router.back();
         return;
       }
     }

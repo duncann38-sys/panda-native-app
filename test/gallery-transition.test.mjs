@@ -37,6 +37,19 @@ test('cached 400px previews stay visible beneath the detail image', () => {
   assert.match(photo, /getBangingPhotoUri\(PANDA_PRODUCTION_API, venueId, index, photoName, true, 400\)/);
 });
 
+test('restaurant detail hero shows the cached preview before fetching the full-size photo', () => {
+  const photoPage = gallery.slice(
+    gallery.indexOf('function GalleryPhotoPage'),
+    gallery.indexOf('export function VenueGallery'),
+  );
+  assert.match(photoPage, /const usePreviewOnly = !expanded && hasSeparatePreview && !previewFailed/);
+  assert.match(photoPage, /onLoad=\{\(\) => \{\s*setPreviewLoaded\(true\)/);
+  assert.match(photoPage, /\{!usePreviewOnly \? \(/);
+  assert.match(photoPage, /!\(hasSeparatePreview && previewLoaded\)/);
+  assert.doesNotMatch(photoPage, /if \(usePreviewOnly\) \{\s*setLoading\(false\);\s*onLoad\(\)/);
+  assert.match(gallery, /expanded=\{expanded\}/);
+});
+
 test('visible and neighboring photos are prepared in memory before the next swipe', () => {
   assert.match(carousel, /loadedPhotoUris\.current\.has\(currentUri\)[\s\S]{0,80}preloadAdjacentPhotos\(selectedIndex\)/);
   assert.match(gallery, /loadedPhotoUris\.current\.has\(currentUri\)[\s\S]{0,80}preloadAdjacentPhotos\(activeIndex\)/);

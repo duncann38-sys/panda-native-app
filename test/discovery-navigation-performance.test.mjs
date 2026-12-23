@@ -20,7 +20,8 @@ test('a new category replaces a cancelled request without polling on a five-seco
   assert.match(categoryLoader, /resumePendingCategoryLoad\(\)/);
   assert.match(discoveryScreen, /pendingCategorySelection\.current\.take\(false\)/);
   assert.match(discoveryScreen, /pendingCategorySelection\.current\.clear\(\)/);
-  assert.match(discoveryScreen, /onPressIn=\{\(\) => router\.prefetch\(\{\s*pathname: '\/venue\/\[id\]'/);
+  assert.match(discoveryScreen, /const prefetchDiscoveryVenue = useCallback/);
+  assert.match(discoveryScreen, /onPrefetchVenue=\{prefetchDiscoveryVenue\}/);
 });
 
 test('Back from directions restores the originating venue when history is missing', () => {
@@ -28,10 +29,16 @@ test('Back from directions restores the originating venue when history is missin
     mapScreen.indexOf('const closeDirections ='),
     mapScreen.indexOf('const returnFromMap ='),
   );
+  const returnToVenue = closeDirections.slice(
+    closeDirections.indexOf('const returnVenue ='),
+    closeDirections.indexOf('setDirectionsVenue(null)'),
+  );
   assert.match(closeDirections, /if \(directionsReturn === 'back'\)/);
-  assert.match(closeDirections, /router\.back\(\)/);
-  assert.match(closeDirections, /const returnVenue = directionsVenue \?\? dynamicDirectionsVenue/);
-  assert.match(closeDirections, /pathname: '\/venue\/\[id\]'[\s\S]*venueData: JSON\.stringify\(returnVenue\)/);
+  assert.match(returnToVenue, /const returnVenue = directionsVenue \?\? dynamicDirectionsVenue/);
+  assert.match(returnToVenue, /router\.dismissTo\(\{[\s\S]*pathname: '\/venue\/\[id\]'[\s\S]*venueData: JSON\.stringify\(returnVenue\)/);
+  const targetedReturnIndex = returnToVenue.indexOf('router.dismissTo(');
+  const historyFallbackIndex = returnToVenue.indexOf('router.back()');
+  assert.ok(targetedReturnIndex >= 0 && (historyFallbackIndex < 0 || targetedReturnIndex < historyFallbackIndex));
 });
 
 test('Discovery publishes each nearby search result as soon as its page arrives', () => {
@@ -64,6 +71,15 @@ test('Discovery renders ahead of fast scrolling and requests more before the lis
   assert.match(discoveryList, /windowSize=\{11\}/);
   assert.match(discoveryList, /scrollEventThrottle=\{64\}/);
   assert.match(discoveryList, /onEndReachedThreshold=\{1\.1\}/);
+});
+
+test('category changes reuse unchanged memoized rows and stable venue actions', () => {
+  assert.match(discoveryScreen, /const DiscoveryFeedRow = React\.memo/);
+  assert.match(discoveryScreen, /const openDiscoveryVenue = useCallback/);
+  assert.match(discoveryScreen, /const prefetchDiscoveryVenue = useCallback/);
+  assert.match(discoveryScreen, /onOpenVenue=\{openDiscoveryVenue\}/);
+  assert.match(discoveryScreen, /onPrefetchVenue=\{prefetchDiscoveryVenue\}/);
+  assert.match(discoveryScreen, /onToggleSaved=\{toggleVenueSaved\}/);
 });
 
 test('Discovery card and detail photos use disk-backed caching without changing other surfaces', () => {
