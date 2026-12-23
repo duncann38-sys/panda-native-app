@@ -12,6 +12,7 @@ import { ReservationContactActions } from './ReservationContactActions';
 import { isReserveSurface } from '@/components/ReserveButton';
 import { getReservationContacts, getReservationTarget, type ReservationTarget } from '@/utils/reservation-target';
 import { isGooglePlaceVenue } from '@/utils/google-place-eligibility';
+import { expediaSearchUrl, normalizeExpediaBookingUrl, normalizeStayWebUrl } from '@/utils/stay-booking';
 
 type Lookup =
   | { status: 'loading' }
@@ -23,15 +24,16 @@ export function VenueReservationScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { id, venueData, activitySurface, stayMode } = useLocalSearchParams<{
+  const { id, venueData, activitySurface, stayMode, expediaFallbackUrl } = useLocalSearchParams<{
     id: string;
     venueData?: string;
     activitySurface?: string;
     stayMode?: string | string[];
+    expediaFallbackUrl?: string | string[];
   }>();
   const isStayMode = String(stayMode ?? '') === '1';
   const routeSurface = isReserveSurface(activitySurface) ? activitySurface : undefined;
-  const venue = useMemo<Venue | null>(() => {
+  const routeVenue = useMemo<Venue | null>(() => {
     try {
       const parsed = venueData ? (JSON.parse(String(venueData)) as Venue) : null;
       if (parsed && parsed.id === id && typeof parsed.name === 'string') return parsed;
@@ -40,6 +42,10 @@ export function VenueReservationScreen() {
     }
     return getVenue(String(id ?? '')) ?? null;
   }, [id, venueData]);
+  const venue = useMemo(() => {
+    if (!isStayMode || !routeVenue) return routeVenue;
+    return { ...routeVenue, website: normalizeStayWebUrl(routeVenue.website) ?? '' };
+  }, [isStayMode, routeVenue]);
   // Prefer validated route surface, else the venue's retained activity context.
   const retained = (venue as (Venue & { activityContext?: { surface?: unknown } }) | null)?.activityContext?.surface;
   const surface = routeSurface ?? (isReserveSurface(retained) ? retained : undefined);
@@ -78,7 +84,19 @@ export function VenueReservationScreen() {
       ? loadOfficialVenueLinks(venue.id, controller.signal, undefined, 'reservation')
       : Promise.reject(new Error('A Google venue is required.'));
     pending
-      .then((links) => ({ links, target: getReservationTarget(links, venue) }))
+      .then((links) => {
+        const target = getReservationTarget(links, venue);
+        if (!isStayMode || !target.url || ['phone', 'maps', 'unavailable'].includes(target.provider)) {
+          return { links, target };
+        }
+        const normalizedUrl = normalizeStayWebUrl(target.url);
+        return {
+          links,
+          target: normalizedUrl
+            ? { ...target, url: normalizedUrl }
+            : getReservationTarget(null, venue),
+        };
+      })
       .catch(() => ({ links: null, target: getReservationTarget(null, venue) }))
       .then((result) => {
         if (!active || current !== requestId.current) return;
@@ -134,6 +152,28 @@ export function VenueReservationScreen() {
     : lookup.status === 'done' && lookup.venueId === venue.id ? lookup.target : null;
   const contacts = getReservationContacts(lookup.status === 'done' && lookup.venueId === venue.id ? lookup.links : null, venue);
   const isLoading = !target;
+  const fallbackParam = Array.isArray(expediaFallbackUrl) ? expediaFallbackUrl[0] : expediaFallbackUrl;
+  const staySearchFallbackUrl = isStayMode
+    ? normalizeExpediaBookingUrl(fallbackParam)
+      || expediaSearchUrl([venue.name, venue.fullAddress || venue.neighborhood].filter(Boolean).join(', '), venue.stayAvailability)
+    : null;
+  const openStaySearchFallback = () => {
+    if (!staySearchFallbackUrl) return;
+    router.push({
+      pathname: '/stay/search',
+      params: { provider: 'expedia', url: staySearchFallbackUrl, title: 'Search booking options' },
+    });
+  };
+  const staySearchFallbackButton = staySearchFallbackUrl ? (
+    <Pressable
+      testID="reservation-stay-search-fallback"
+      accessibilityRole="button"
+      onPress={openStaySearchFallback}
+      style={({ pressed }) => [styles.secondaryBtn, styles.fullBtn, { borderColor: colors.green800 }, pressed && styles.pressed]}
+    >
+      <Text style={[styles.secondaryBtnText, { color: colors.green800 }]}>Search booking options in Panda</Text>
+    </Pressable>
+  ) : null;
   const providerLabel = target?.provider === 'opentable' ? 'OpenTable' : target?.provider === 'website' ? 'the venue website' : 'Venue booking';
   const providerHost = target?.url ? safeHost(target.url) : '';
   const showBrowser = Boolean(target?.url && !['phone', 'maps'].includes(target.provider));
@@ -210,6 +250,7 @@ export function VenueReservationScreen() {
                   <Text style={[styles.primaryBtnText, { color: colors.primaryForeground }]}>Open in browser</Text>
                 </Pressable> : null}
               </View>
+              {staySearchFallbackButton}
               {!isStayMode ? <ReservationContactActions key={venue.id} venue={venue} surface={surface} contacts={contacts}
                 onWebsite={openWebsite} showWebsite={contacts.website !== target.url} /> : null}
             </ScrollView>
@@ -252,10 +293,12 @@ export function VenueReservationScreen() {
               : target.provider === 'website' ? `Official venue website (${providerHost}). Check its booking or contact options.`
                 : `Bookings and confirmations are handled by the venue at ${providerHost}.`}
           </Text>
-          <Pressable testID="reservation-open-browser" accessibilityRole="link" onPress={openExternal}
-            style={({ pressed }) => [styles.linkBtn, pressed && styles.pressed]}>
-            <Text style={[styles.linkText, { color: colors.green800 }]}>Open in browser</Text>
-          </Pressable>
+          {!isStayMode ? (
+            <Pressable testID="reservation-open-browser" accessibilityRole="link" onPress={openExternal}
+              style={({ pressed }) => [styles.linkBtn, pressed && styles.pressed]}>
+              <Text style={[styles.linkText, { color: colors.green800 }]}>Open in browser</Text>
+            </Pressable>
+          ) : null}
         </View>
       </View>
     );
@@ -286,6 +329,7 @@ export function VenueReservationScreen() {
                 <ActivityIndicator color={colors.green800} />
                 <Text style={[styles.smallText, { color: colors.foreground }]}>Checking the venue’s verified booking link</Text>
               </View>
+              {staySearchFallbackButton}
             </View>
           ) : (
             <View testID="reservation-contact-fallback" style={styles.panelInner}>
@@ -299,11 +343,12 @@ export function VenueReservationScreen() {
                 {target.provider === 'phone' ? 'Speak to the venue about a table. Panda will open your dialler; you choose whether to call.'
                   : 'Check the venue’s Google Maps listing for current contact and booking options.'}
               </Text>
-              <ReservationContactActions key={venue.id} venue={venue} surface={surface} contacts={contacts} onWebsite={openWebsite} />
+              {!isStayMode ? <ReservationContactActions key={venue.id} venue={venue} surface={surface} contacts={contacts} onWebsite={openWebsite} /> : null}
               <Pressable testID="reservation-retry" accessibilityRole="button" onPress={() => setRetryKey((k) => k + 1)}
                 style={({ pressed }) => [styles.secondaryBtn, styles.fullBtn, { borderColor: colors.green800 }, pressed && styles.pressed]}>
                 <Text style={[styles.secondaryBtnText, { color: colors.green800 }]}>Retry lookup</Text>
               </Pressable>
+              {staySearchFallbackButton}
             </View>
           )}
         </View>

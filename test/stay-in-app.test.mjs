@@ -9,7 +9,7 @@ test('Discovery automatically loads bounded pages after the first 100 results', 
   const continuity = read('../utils/discovery-continuity.ts');
   const search = read('../utils/live-discovery-search.ts');
   assert.match(screen, /onScroll=\{\(event\)/);
-  assert.match(screen, /removeClippedSubviews=\{false\}[\s\S]{0,80}windowSize=\{9\}/);
+  assert.match(screen, /removeClippedSubviews=\{false\}[\s\S]{0,80}windowSize=\{11\}/);
   assert.match(screen, /onEndReached=\{requestMoreDiscoveryAtEnd\}/);
   assert.match(screen, /nextLiveDiscoveryBatchTarget\(categoryIds\.size\)/);
   assert.match(screen, /FEED_BOTTOM_CLEARANCE/);
@@ -68,20 +68,23 @@ test('Stays show swipeable property photos and retain up to ten provider images'
   assert.match(gallery, /stay-photo-counter/);
   assert.match(gallery, /onIndexChange=\{setCurrentIndex\}/);
   assert.match(gallery, /showPreview/);
+  assert.match(gallery, /backgroundColor: '#000000'/);
+  assert.match(gallery, /barStyle="light-content"/);
+  assert.match(gallery, /color: '#FFFFFF'/);
   assert.match(screen, /rememberStayPhotoVenue\(item\)/);
   assert.match(screen, /pathname: '\/stay\/photos\/\[id\]', params: \{ id: item\.id \}/);
   assert.doesNotMatch(screen, /pathname: '\/stay\/photos\/\[id\]', params: \{ id: item\.id, venueData:/);
 });
 
-test('full-size Stay photos preserve their natural aspect ratio without changing photo loading', () => {
+test('full-size Stay photos preserve their natural aspect ratio and keep the cached preview', () => {
   const gallery = read('../app/stay/photos/[id].tsx');
   const photo = read('../components/VenuePhoto.tsx');
   const carousel = read('../components/VenuePhotoCarousel.tsx');
   assert.match(gallery, /contentFit="contain"/);
   assert.match(photo, /contentFit = 'cover'/);
   assert.match(carousel, /contentFit = 'cover'/);
-  assert.match(carousel, /cachePolicy="memory"/);
-  assert.match(carousel, /Image\.prefetch\(uri, 'memory'\)/);
+  assert.match(carousel, /cachePolicy = 'memory'/);
+  assert.match(carousel, /Image\.prefetch\(uri, cachePolicy\)/);
   assert.match(gallery, /showPreview/);
   assert.match(gallery, /prefetchAdjacentPhotos/);
 });

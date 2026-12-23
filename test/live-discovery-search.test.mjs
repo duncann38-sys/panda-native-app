@@ -16,17 +16,21 @@ import {
   LIVE_DISCOVERY_BATCH_SIZE,
   LIVE_DISCOVERY_MAX_CATEGORY_RESULTS,
   LIVE_DISCOVERY_MAX_PAGES_PER_BATCH,
+  LIVE_DISCOVERY_PROVIDER_PAGE_LIMIT,
   nextLiveDiscoveryBatchTarget,
   shouldContinueLiveDiscoveryBatch,
 } from '../utils/live-discovery-search.ts';
 import { classifyGooglePlace } from '../data/venue-categories.ts';
 import { mergeLimitedSearchResults } from '../utils/discovery-feed.ts';
 
-test('category searches use their WAP-style names and specific discovery queries', () => {
+test('category searches use concise queries with focused pub and bar coverage', () => {
   assert.equal(
     liveDiscoverySearchQuery('Pubs'),
-    'pubs inns pubs with rooms pub accommodation public houses traditional pubs gastropubs beer gardens taprooms breweries',
+    'pubs',
   );
+  assert.equal(liveDiscoverySearchQuery('Bar'), 'bars');
+  assert.deepEqual(liveDiscoverySupplementalQueries('Pubs'), ['traditional pubs', 'gastropubs']);
+  assert.deepEqual(liveDiscoverySupplementalQueries('Bar'), ['cocktail bars', 'wine bars']);
   assert.equal(liveDiscoverySearchQuery('Stays'), 'hotels bed and breakfast B&B guest houses inns hostels motels lodging');
   assert.equal(liveDiscoverySearchQuery('Sports'), 'sports bars sports pubs pubs showing live sports football rugby cricket darts and bowling');
   assert.ok(readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8').includes("label: 'Stays'"));
@@ -53,15 +57,17 @@ test('category searches use their WAP-style names and specific discovery queries
   }
 });
 
-test('live search follows WAP pages with six wider ring-centre searches', () => {
+test('live search reads all provider pages and supplemental first pages before ring searches', () => {
   assert.deepEqual(LIVE_DISCOVERY_EXPANSION_RINGS_KM, [1.6, 3.5, 6.5, 11, 18]);
   assert.equal(LIVE_DISCOVERY_RING_CENTER_COUNT, 6);
   assert.deepEqual(liveSearchRequest({ ringIndex: -1 }), {});
   assert.deepEqual(advanceLiveSearchCursor({ ringIndex: -1 }), { ringIndex: 0 });
   const nextPage = advanceLiveSearchCursor({ ringIndex: -1 }, 'next-page-token');
-  assert.deepEqual(nextPage, { pageToken: 'next-page-token', ringIndex: -1 });
+  assert.deepEqual(nextPage, { pageToken: 'next-page-token', pageNumber: 2, ringIndex: -1 });
   assert.deepEqual(liveSearchRequest(nextPage), { pageToken: 'next-page-token' });
-  const exhaustedProviderPage = advanceLiveSearchCursor(nextPage, 'third-page-token');
+  const thirdPage = advanceLiveSearchCursor(nextPage, 'third-page-token');
+  assert.deepEqual(thirdPage, { pageToken: 'third-page-token', pageNumber: 3, ringIndex: -1 });
+  const exhaustedProviderPage = advanceLiveSearchCursor(thirdPage, 'fourth-page-token');
   assert.deepEqual(exhaustedProviderPage, { ringIndex: 0 });
   assert.deepEqual(liveSearchRequest(exhaustedProviderPage), {});
   assert.deepEqual(advanceLiveSearchCursor(exhaustedProviderPage, undefined, true), { ringIndex: 1 });
@@ -80,7 +86,8 @@ test('discovery loads in 100-result scroll batches up to a safe 500-result cap',
   assert.equal(LIVE_DISCOVERY_CATEGORY_LIMIT, 100);
   assert.equal(LIVE_DISCOVERY_BATCH_SIZE, 100);
   assert.equal(LIVE_DISCOVERY_MAX_CATEGORY_RESULTS, 500);
-  assert.equal(LIVE_DISCOVERY_MAX_PAGES_PER_BATCH, 32);
+  assert.equal(LIVE_DISCOVERY_PROVIDER_PAGE_LIMIT, 3);
+  assert.equal(LIVE_DISCOVERY_MAX_PAGES_PER_BATCH, 37);
   assert.equal(nextLiveDiscoveryBatchTarget(0), 100);
   assert.equal(nextLiveDiscoveryBatchTarget(100), 200);
   assert.equal(nextLiveDiscoveryBatchTarget(450), 500);
@@ -94,7 +101,7 @@ test('discovery loads in 100-result scroll batches up to a safe 500-result cap',
   assert.equal(shouldContinueLiveDiscoveryBatch(199, 1, { ringIndex: 0 }, 200), true);
   assert.equal(shouldContinueLiveDiscoveryBatch(200, 1, { ringIndex: 0 }, 200), false);
   assert.equal(shouldContinueLiveDiscoveryBatch(500, 1, { ringIndex: 0 }, 500), false);
-  assert.equal(shouldContinueLiveDiscoveryBatch(5, 32, { ringIndex: 0 }), false);
+  assert.equal(shouldContinueLiveDiscoveryBatch(5, 37, { ringIndex: 0 }), false);
   assert.equal(shouldContinueLiveDiscoveryBatch(5, 1, undefined), false);
 
   const screen = readFileSync(new URL('../app/(tabs)/index.tsx', import.meta.url), 'utf8');
@@ -119,7 +126,7 @@ test('discovery loads in 100-result scroll batches up to a safe 500-result cap',
   assert.doesNotMatch(screen, /warming categories/);
 
   const appConfig = readFileSync(new URL('../app.json', import.meta.url), 'utf8');
-  assert.match(appConfig, /"versionCode":\s*175/);
+  assert.match(appConfig, /"versionCode":\s*178/);
 });
 
 test('scroll batches append unique results without exceeding the safety cap', () => {
@@ -186,6 +193,46 @@ test('category tags use both Google types and live query context without over-ta
   assert.equal(allRestaurant.includes('Coffee'), false);
 });
 
+test('named bar and pub fixtures match their selected categories without leaking Hotels', () => {
+  const nolan = classifyGooglePlace({
+    name: 'The Nolan',
+    type: 'bar',
+    primaryType: 'bar',
+    types: ['bar', 'point_of_interest'],
+    sourceQueries: [liveDiscoverySearchQuery('Pubs')],
+  });
+  assert.ok(nolan.categories.includes('Pubs'));
+
+  const twoDrops = classifyGooglePlace({
+    name: 'Two Drops',
+    type: 'bar',
+    primaryType: 'bar',
+    types: ['bar'],
+    sourceQueries: [liveDiscoverySearchQuery('Bar')],
+  });
+  assert.ok(twoDrops.categories.includes('Bar'));
+  assert.equal(twoDrops.categories.includes('Pubs'), false);
+
+  const publicHouse = classifyGooglePlace({
+    name: 'Chelsea Public House',
+    type: 'public house',
+    primaryType: 'public house',
+    types: ['public house'],
+    sourceQueries: [liveDiscoverySearchQuery('Pubs')],
+  });
+  assert.ok(publicHouse.categories.includes('Pubs'));
+
+  const hotel = classifyGooglePlace({
+    name: 'Hotel with a bar',
+    type: 'hotel',
+    primaryType: 'hotel',
+    types: ['hotel', 'bar'],
+    sourceQueries: [liveDiscoverySearchQuery('Pubs')],
+  });
+  assert.ok(hotel.categories.includes('Stays'));
+  assert.equal(hotel.categories.includes('Pubs'), false);
+});
+
 test('retail contains commercial fashion and shoe stores while Shops contains supermarkets, bakeries, groceries and off-licences', () => {
   const classify = (primaryType, types, name) => classifyGooglePlace({
     name, type: primaryType, primaryType, types,
@@ -206,9 +253,7 @@ test('retail contains commercial fashion and shoe stores while Shops contains su
   const pubWithRooms = classify('bed_and_breakfast', ['bed_and_breakfast', 'pub'], 'The Crown Pub & Rooms');
   assert.deepEqual(pubWithRooms, ['Stays']);
   const pubsSearch = liveDiscoverySearchQuery('Pubs');
-  assert.ok(pubsSearch.includes('pubs with rooms'));
-  assert.ok(pubsSearch.includes('pub accommodation'));
-  assert.equal(pubsSearch.includes('bed and breakfast'), false);
+  assert.equal(pubsSearch, 'pubs');
   assert.equal(classifyGooglePlace({
     name: 'The Crown B&B', type: 'bed_and_breakfast', primaryType: 'bed_and_breakfast',
     types: ['bed_and_breakfast', 'lodging'], sourceQueries: [pubsSearch],

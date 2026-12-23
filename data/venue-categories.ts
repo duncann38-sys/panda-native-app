@@ -180,8 +180,9 @@ const OTHER_SPECIFIC_CUISINE_TYPES =
 
 const SPORTS_TYPES = new Set(['sports_complex', 'sports_pub', 'football_pub', 'rugby_pub', 'bowling_alley', 'sports_bar']);
 const PUB_TYPES = new Set([
-  'beer_garden', 'brewery', 'brewery_taproom', 'brewpub', 'gastropub',
-  'football_pub', 'inn', 'microbrewery', 'pub', 'rugby_pub', 'sports_bar', 'sports_pub', 'taproom', 'tavern',
+  'alehouse', 'beer_garden', 'brewery', 'brewery_taproom', 'brewpub', 'gastropub',
+  'football_pub', 'inn', 'microbrewery', 'pub', 'public_house',
+  'rugby_pub', 'sports_bar', 'sports_pub', 'taproom', 'tavern',
 ]);
 const PUB_WITH_ROOMS_PLACE_IDS = new Set(['ChIJ7cDCPgIFdkgRc1iy60eGlLU']);
 const STAY_TYPES = new Set([
@@ -194,13 +195,22 @@ function hasAny(types: Set<string>, candidates: Set<string>) {
   return [...types].some((type) => candidates.has(type));
 }
 
+function normalizeGooglePlaceType(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[\s-]+/g, '_');
+}
+
 export function classifyGooglePlace(input: GooglePlaceCategoryInput): {
   primary: 'Restaurant' | 'Bar' | 'Coffee' | 'Pub' | 'Stay' | 'Shop' | 'Place of Interest';
   categories: DiscoveryCategory[];
 } {
-  const placeTypes = new Set((input.types ?? []).map((type) => type.toLowerCase()));
+  const placeTypes = new Set((input.types ?? []).map(normalizeGooglePlaceType));
   const knownPubWithRooms = Boolean(input.id && PUB_WITH_ROOMS_PLACE_IDS.has(input.id));
-  const primaryType = (input.primaryType ?? input.types?.[0] ?? input.type ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, '_');
+  const primaryType = normalizeGooglePlaceType(input.primaryType ?? input.types?.[0] ?? input.type ?? '');
   if (primaryType) placeTypes.add(primaryType);
   const typeText = input.type.toLowerCase();
   const normalized = `${input.name} ${typeText} ${(input.types ?? []).join(' ')}`.toLowerCase();

@@ -12,7 +12,7 @@ import {
 } from 'react-native';
 import { useColors } from '@/hooks/useColors';
 import { PHOTO_LOAD_TIMEOUT_MS, photoLoadTimeoutAction } from '@/utils/photo-load-recovery';
-import type { VenuePhotoCachePolicy, VenuePhotoItem } from './VenuePhoto';
+import type { VenuePhotoCachePolicy, VenuePhotoItem, VenuePhotoRequestPriority } from './VenuePhoto';
 
 function isTransientPhotoError(event: unknown): boolean {
   if (typeof event === 'string') return /\b429\b|\b5\d{2}\b|network|timeout|timed out|connection|reset|temporar/i.test(event);
@@ -34,6 +34,7 @@ function PhotoSlide({
   showPreview,
   transition,
   cachePolicy,
+  requestPriority,
   onLoad,
   onFailure,
 }: {
@@ -47,6 +48,7 @@ function PhotoSlide({
   showPreview: boolean;
   transition: number;
   cachePolicy: VenuePhotoCachePolicy;
+  requestPriority: VenuePhotoRequestPriority;
   onLoad: () => void;
   onFailure: () => void;
 }) {
@@ -126,7 +128,7 @@ function PhotoSlide({
           testID={'venue-photo-preview-' + venueId + '-' + index}
           source={{ uri: previewUri }}
           cachePolicy={cachePolicy}
-          priority="high"
+          priority={active ? requestPriority : 'low'}
           contentFit={contentFit}
           transition={0}
           recyclingKey={venueName + '-preview-' + index}
@@ -140,7 +142,7 @@ function PhotoSlide({
         testID={'venue-photo-image-' + venueId + '-' + index}
         source={{ uri }}
         cachePolicy={cachePolicy}
-        priority="high"
+        priority={active ? requestPriority : 'low'}
         contentFit={contentFit}
         transition={transition}
         recyclingKey={venueName + '-' + index}
@@ -201,6 +203,7 @@ export function VenuePhotoCarousel({
   showPreview = false,
   transition = 160,
   cachePolicy = 'memory',
+  requestPriority = 'high',
   prefetchAdjacentPhotos = false,
   showPagination = true,
   onFirstPhotoLoad,
@@ -214,6 +217,7 @@ export function VenuePhotoCarousel({
   showPreview?: boolean;
   transition?: number;
   cachePolicy?: VenuePhotoCachePolicy;
+  requestPriority?: VenuePhotoRequestPriority;
   prefetchAdjacentPhotos?: boolean;
   showPagination?: boolean;
   onFirstPhotoLoad?: () => void;
@@ -319,7 +323,7 @@ export function VenuePhotoCarousel({
           testID={`venue-photo-underlay-${venueId}`}
           source={{ uri: photos[underlayIndex].uri }}
           cachePolicy={cachePolicy}
-          priority="high"
+          priority={requestPriority}
           contentFit={contentFit}
           transition={0}
           accessible={false}
@@ -347,7 +351,7 @@ export function VenuePhotoCarousel({
               key={`${photo.uri}-${index}`}
               style={{ width: containerWidth, height }}
             >
-              {Math.abs(index - selectedIndex) <= 1 ? (
+              {Math.abs(index - selectedIndex) <= (prefetchAdjacentPhotos ? 1 : 0) ? (
                 <PhotoSlide
                   photo={photo}
                   venueName={venueName}
@@ -359,6 +363,7 @@ export function VenuePhotoCarousel({
                   showPreview={showPreview}
                   transition={transition}
                   cachePolicy={cachePolicy}
+                  requestPriority={requestPriority}
                   onLoad={() => handlePhotoLoad(index)}
                   onFailure={() => handlePhotoFailure(index)}
                 />

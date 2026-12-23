@@ -166,7 +166,7 @@ function GalleryPhotoPage({
         <Image
           source={{ uri: previewUri }}
           cachePolicy={cachePolicy}
-          priority="high"
+          priority={active ? 'high' : 'low'}
           contentFit={contentFit}
           transition={0}
           accessible={false}
@@ -184,7 +184,7 @@ function GalleryPhotoPage({
           testID={'gallery-photo-' + photoIndex}
           source={{ uri }}
           cachePolicy={cachePolicy}
-          priority="high"
+          priority={active ? 'high' : 'low'}
           contentFit={contentFit}
           transition={transition}
           recyclingKey={venueName + '-' + photoIndex}
@@ -308,6 +308,7 @@ export function VenueGallery({
   }, [onClose, visible]);
 
   const preloadAdjacentPhotos = useCallback((photoIndex: number) => {
+    if (!visible) return;
     for (const adjacentIndex of [photoIndex - 1, photoIndex + 1]) {
       const photo = photos[adjacentIndex];
       if (!photo) continue;
@@ -318,14 +319,15 @@ export function VenueGallery({
         if (!loaded) prefetchedPhotoUris.current.delete(uri);
       }).catch(() => prefetchedPhotoUris.current.delete(uri));
     }
-  }, [cachePolicy, photos]);
+  }, [cachePolicy, photos, visible]);
 
   useEffect(() => {
+    if (!visible) return;
     const currentUri = photos[activeIndex]?.uri;
     if (currentUri && loadedPhotoUris.current.has(currentUri)) {
       preloadAdjacentPhotos(activeIndex);
     }
-  }, [activeIndex, photos, preloadAdjacentPhotos]);
+  }, [activeIndex, photos, preloadAdjacentPhotos, visible]);
 
   const handlePhotoLoad = useCallback((index: number) => {
     const uri = photos[index]?.uri;
@@ -334,8 +336,8 @@ export function VenueGallery({
     if (index === activeIndexRef.current) {
       setUnderlayIndex(null);
     }
-    if (index === activeIndex) preloadAdjacentPhotos(index);
-  }, [activeIndex, photos, preloadAdjacentPhotos]);
+    if (visible && index === activeIndex) preloadAdjacentPhotos(index);
+  }, [activeIndex, photos, preloadAdjacentPhotos, visible]);
 
   const handlePhotoFailure = useCallback((index: number) => {
     if (index === activeIndexRef.current) setUnderlayIndex(null);

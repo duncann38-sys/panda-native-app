@@ -10,10 +10,10 @@ export const LIVE_DISCOVERY_SEARCH_QUERIES: Record<DiscoveryCategory | 'All', st
   British: 'modern british restaurants',
   Japanese: 'japanese sushi',
   Mexican: 'mexican restaurants',
-  Pubs: 'pubs inns pubs with rooms pub accommodation public houses traditional pubs gastropubs beer gardens taprooms breweries',
+  Pubs: 'pubs',
   Stays: 'hotels bed and breakfast B&B guest houses inns hostels motels lodging',
   Meat: 'steakhouses barbecue restaurants',
-  Bar: 'bars cocktail bars',
+  Bar: 'bars',
   Thai: 'thai restaurants',
   Chicken: 'fried chicken',
   Pizza: 'pizza',
@@ -34,6 +34,8 @@ export const LIVE_DISCOVERY_SEARCH_QUERIES: Record<DiscoveryCategory | 'All', st
 };
 
 export const LIVE_DISCOVERY_SUPPLEMENTAL_QUERIES: Partial<Record<DiscoveryCategory | 'All', readonly string[]>> = {
+  Pubs: ['traditional pubs', 'gastropubs'],
+  Bar: ['cocktail bars', 'wine bars'],
   'Happy Hour & Deals': [
     'happy hour bars pubs drinks offers',
     'bottomless brunch set menu deals restaurant',
@@ -76,9 +78,16 @@ export const LIVE_DISCOVERY_INITIAL_BATCH_TARGET = 100;
 export const LIVE_DISCOVERY_CATEGORY_LIMIT = 100;
 export const LIVE_DISCOVERY_BATCH_SIZE = LIVE_DISCOVERY_CATEGORY_LIMIT;
 export const LIVE_DISCOVERY_MAX_CATEGORY_RESULTS = 500;
-// Two provider pages at most, then six centre searches for each WAP ring.
+export const LIVE_DISCOVERY_PROVIDER_PAGE_LIMIT = 3;
+const LIVE_DISCOVERY_MAX_SUPPLEMENTAL_QUERIES = Math.max(
+  0,
+  ...Object.values(LIVE_DISCOVERY_SUPPLEMENTAL_QUERIES).map((queries) => queries?.length ?? 0),
+);
+// Count provider pages, category-specific first-page queries, and ring-centre searches.
 export const LIVE_DISCOVERY_MAX_PAGES_PER_BATCH =
-  2 + LIVE_DISCOVERY_EXPANSION_RINGS_KM.length * LIVE_DISCOVERY_RING_CENTER_COUNT;
+  LIVE_DISCOVERY_PROVIDER_PAGE_LIMIT
+  + LIVE_DISCOVERY_MAX_SUPPLEMENTAL_QUERIES
+  + LIVE_DISCOVERY_EXPANSION_RINGS_KM.length * LIVE_DISCOVERY_RING_CENTER_COUNT;
 
 export function nextLiveDiscoveryBatchTarget(currentCount: number): number {
   const count = Number.isFinite(currentCount) ? Math.max(0, Math.floor(currentCount)) : 0;
@@ -87,6 +96,7 @@ export function nextLiveDiscoveryBatchTarget(currentCount: number): number {
 
 export type LiveSearchCursor = {
   pageToken?: string;
+  pageNumber?: number;
   ringIndex: number;
 };
 
@@ -131,8 +141,13 @@ export function advanceLiveSearchCursor(
       ? { ringIndex: nextRingIndex }
       : undefined;
   }
-  if (cursor.pageToken) return { ringIndex: 0 };
-  if (nextPageToken) return { pageToken: nextPageToken, ringIndex: -1 };
+  if (cursor.pageToken) {
+    const currentPage = cursor.pageNumber ?? 2;
+    return nextPageToken && currentPage < LIVE_DISCOVERY_PROVIDER_PAGE_LIMIT
+      ? { pageToken: nextPageToken, pageNumber: currentPage + 1, ringIndex: -1 }
+      : { ringIndex: 0 };
+  }
+  if (nextPageToken) return { pageToken: nextPageToken, pageNumber: 2, ringIndex: -1 };
   return { ringIndex: 0 };
 }
 

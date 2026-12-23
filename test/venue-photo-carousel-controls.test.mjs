@@ -23,16 +23,18 @@ test('Banging hides its dots in Discover and the Banging panel', () => {
   assert.match(carousel, /horizontal\s+ pagingEnabled/);
 });
 
-test('venue-card photos keep loading feedback, memory cache, and adjacent-only prefetch', () => {
+test('Discover loads visible card photos first without mounting or prefetching adjacent images', () => {
   assert.match(carousel, /cachePolicy = 'memory'/);
   assert.match(carousel, /Image\.prefetch\(uri, cachePolicy\)/);
   assert.match(carousel, /prefetchAdjacentPhotos = false/);
+  assert.match(carousel, /if \(!prefetchAdjacentPhotos\) return/);
+  assert.match(carousel, /Math\.abs\(index - selectedIndex\) <= \(prefetchAdjacentPhotos \? 1 : 0\)/);
+  assert.match(carousel, /priority=\{active \? requestPriority : 'low'\}/);
   assert.match(carousel, /ActivityIndicator/);
   assert.match(carousel, /prefetchedPhotoUris\.current\.clear\(\)/);
   assert.match(carousel, /loadedPhotoUris\.current\.has\(currentUri\)/);
   assert.match(carousel, /if \(index === selectedIndex\) preloadAdjacentPhotos\(index\)/);
   assert.match(carousel, /photoIndex - 1, photoIndex \+ 1/);
-  assert.match(carousel, /Math\.abs\(index - selectedIndex\) <= 1/);
   assert.match(carousel, /testID=\{`venue-photo-underlay-\$\{venueId\}`\}/);
   assert.doesNotMatch(carousel, /underlayReleaseTimer|}, 180\)/);
   assert.match(carousel, /onFailure=\{\(\) => handlePhotoFailure\(index\)\}/);
@@ -54,7 +56,15 @@ test('the detail hero shows the cached preview while full-resolution photos are 
   assert.doesNotMatch(gallery, /expandProgress|withTiming|interpolate/);
   assert.match(gallery, /prefetchedPhotoUris\.current\.clear\(\)/);
   assert.match(gallery, /loadedPhotoUris\.current\.has\(currentUri\)/);
-  assert.match(gallery, /if \(index === activeIndex\) preloadAdjacentPhotos\(index\)/);
+  assert.match(gallery, /if \(!visible\) return/);
+  assert.match(gallery, /if \(visible && index === activeIndex\) preloadAdjacentPhotos\(index\)/);
+  assert.match(gallery, /priority=\{active \? 'high' : 'low'\}/);
+});
+
+test('off-screen Discover cards keep mounted images but lower their request priority', () => {
+  const photo = readFileSync(new URL('../components/VenuePhoto.tsx', import.meta.url), 'utf8');
+  assert.match(photo, /mountedVisibility\.current\.started = true/);
+  assert.match(photo, /requestPriority=\{photoVisibilitySurface && !isPhotoVisible \? 'low' : 'high'\}/);
 });
 
 test('photo-owner names are hidden on previews and credited in the larger viewer', () => {

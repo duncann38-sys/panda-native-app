@@ -6,12 +6,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { VenuePhoto, venuePhotosFor } from '@/components/VenuePhoto';
 import { PANDA_RUNTIME_API } from '@/constants/services';
 import { getVenue, type Venue } from '@/data/venues';
-import { useColors } from '@/hooks/useColors';
 import { normalizeStayGalleryPhotos } from '@/utils/stay-gallery-photos';
 import { getStayPhotoVenue, rememberStayPhotoVenue } from '@/utils/stay-photo-session';
 
 export default function StayPhotosScreen() {
-  const colors = useColors();
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   const router = useRouter();
@@ -32,38 +30,61 @@ export default function StayPhotosScreen() {
   const galleryVenue = hydratedVenue?.id === venue?.id ? hydratedVenue : venue;
 
   useEffect(() => {
-    if (!venue || venue.category !== 'Stay' || venue.source !== 'google_places' || venue.photoUris?.length) return undefined;
+    if (
+      !venue
+      || venue.category !== 'Stay'
+      || venue.source !== 'google_places'
+      || venue.photoUris?.length
+    ) return undefined;
+
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 15_000);
     const apiBase = PANDA_RUNTIME_API.replace(/\/+$/, '');
-    void fetch(`${apiBase}/api/partner/venues/${encodeURIComponent(venue.id)}/photos?limit=10`, { signal: controller.signal })
+    void fetch(
+      `${apiBase}/api/partner/venues/${encodeURIComponent(venue.id)}/photos?limit=10`,
+      { signal: controller.signal },
+    )
       .then(async response => response.ok ? response.json() as Promise<unknown> : null)
       .then(payload => {
         if (controller.signal.aborted) return;
         const photos = normalizeStayGalleryPhotos(payload, apiBase, venue.id, venue.name);
         if (!photos.length) return;
-        const nextVenue: Venue = { ...venue, photoUris: photos, photoCount: Math.max(venue.photoCount ?? 0, photos.length), photoAttributions: photos.map(photo => photo.attribution) };
+        const nextVenue: Venue = {
+          ...venue,
+          photoUris: photos,
+          photoCount: Math.max(venue.photoCount ?? 0, photos.length),
+          photoAttributions: photos.map(photo => photo.attribution),
+        };
         rememberStayPhotoVenue(nextVenue);
         setHydratedVenue(nextVenue);
       })
-      .catch(() => { /* Keep the existing Google cover photo if the gallery endpoint is offline. */ })
+      .catch(() => {
+        // Keep the existing Google cover photo available if the gallery endpoint is offline.
+      })
       .finally(() => clearTimeout(timeout));
-    return () => { clearTimeout(timeout); controller.abort(); };
+
+    return () => {
+      clearTimeout(timeout);
+      controller.abort();
+    };
   }, [venue]);
 
-  const photoCount = useMemo(() => galleryVenue ? venuePhotosFor(galleryVenue, false, 1600).length : 0, [galleryVenue]);
+  const photoCount = useMemo(
+    () => galleryVenue ? venuePhotosFor(galleryVenue, false, 1600).length : 0,
+    [galleryVenue],
+  );
   const galleryHeight = Math.max(280, height - insets.top - insets.bottom - 62);
 
   return (
-    <View testID="stay-photo-gallery" style={[styles.screen, { backgroundColor: colors.background }]}>
-      <StatusBar barStyle="dark-content" />
+    <View testID="stay-photo-gallery" style={[styles.screen, { backgroundColor: '#000000' }]}>
+      <StatusBar barStyle="light-content" backgroundColor="#000000" />
       <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
-        <Pressable testID="stay-photo-gallery-close" accessibilityRole="button" accessibilityLabel="Close stay photos" onPress={() => router.back()} style={({ pressed }) => [styles.close, { borderColor: colors.border, backgroundColor: colors.card }, pressed && styles.pressed]}>
-          <Ionicons name="close" size={21} color={colors.foreground} />
+        <Pressable testID="stay-photo-gallery-close" accessibilityRole="button" accessibilityLabel="Close stay photos" onPress={() => router.back()} style={({ pressed }) => [styles.close, pressed && styles.pressed]}>
+          <Ionicons name="close" size={21} color="#FFFFFF" />
         </Pressable>
         <View style={styles.heading}>
-          <Text style={[styles.eyebrow, { color: colors.goldDeep }]}>PANDA STAYS</Text>
-          <Text numberOfLines={1} style={[styles.title, { color: colors.foreground }]}>{galleryVenue?.name ?? 'Stay photos'}</Text>
+          <Text style={[styles.eyebrow, { color: '#FFFFFF' }]}>PANDA STAYS</Text>
+          <Text numberOfLines={1} style={[styles.title, { color: '#FFFFFF' }]}>{galleryVenue?.name ?? 'Stay photos'}</Text>
         </View>
       </View>
       {galleryVenue ? (
@@ -84,14 +105,14 @@ export default function StayPhotosScreen() {
             <View
               testID="stay-photo-counter"
               accessibilityLabel={`Photo ${currentIndex + 1} of ${photoCount}`}
-              style={[styles.counter, { backgroundColor: colors.photoOverlay }]}
+              style={styles.counter}
             >
-              <Text style={[styles.counterText, { color: colors.photoCredit }]}>{currentIndex + 1} / {photoCount}</Text>
+              <Text style={styles.counterText}>{currentIndex + 1} / {photoCount}</Text>
             </View>
           ) : null}
         </View>
       ) : (
-        <View style={styles.unavailable}><Text style={[styles.unavailableText, { color: colors.mutedForeground }]}>Photos are unavailable for this stay.</Text></View>
+        <View style={styles.unavailable}><Text style={[styles.unavailableText, { color: '#FFFFFF' }]}>Photos are unavailable for this stay.</Text></View>
       )}
       <View style={{ height: insets.bottom }} />
     </View>
@@ -101,13 +122,13 @@ export default function StayPhotosScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1, justifyContent: 'center' },
   header: { alignItems: 'center', flexDirection: 'row', gap: 12, paddingHorizontal: 16, paddingBottom: 12 },
-  close: { alignItems: 'center', borderRadius: 999, borderWidth: 1, height: 42, justifyContent: 'center', width: 42 },
+  close: { alignItems: 'center', backgroundColor: 'rgba(0,0,0,0.62)', borderColor: 'rgba(255,255,255,0.85)', borderRadius: 999, borderWidth: 1, height: 42, justifyContent: 'center', width: 42 },
   heading: { flex: 1, gap: 3 },
   eyebrow: { fontFamily: 'Inter_700Bold', fontSize: 9, letterSpacing: 1.5 },
   title: { fontFamily: 'Inter_700Bold', fontSize: 17 },
   gallery: { overflow: 'hidden', position: 'relative', width: '100%' },
-  counter: { borderRadius: 999, bottom: 16, paddingHorizontal: 11, paddingVertical: 7, position: 'absolute', right: 16 },
-  counterText: { fontFamily: 'Inter_700Bold', fontSize: 11 },
+  counter: { backgroundColor: 'rgba(0,0,0,0.72)', borderColor: 'rgba(255,255,255,0.72)', borderRadius: 999, borderWidth: 1, bottom: 16, paddingHorizontal: 11, paddingVertical: 7, position: 'absolute', right: 16 },
+  counterText: { color: '#FFFFFF', fontFamily: 'Inter_700Bold', fontSize: 11 },
   unavailable: { alignItems: 'center', flex: 1, justifyContent: 'center', padding: 24 },
   unavailableText: { fontFamily: 'Inter_500Medium', fontSize: 15, textAlign: 'center' },
   pressed: { opacity: 0.72 },

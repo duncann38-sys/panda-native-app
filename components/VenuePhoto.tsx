@@ -7,7 +7,12 @@ import { useColors } from '@/hooks/useColors';
 import { useVenuePhotoVisibility, type VenuePhotoVisibilitySurface } from '@/hooks/useVenuePhotoVisibility';
 import { getBangingPhotoFallbackUris, getBangingPhotoUri } from '@/utils/banging-photo-urls';
 import { PHOTO_VISIBILITY_START_FALLBACK_MS } from '@/utils/photo-load-recovery';
-import { safeStayPhotoSources, safeVenuePhotoData, safeVenuePhotoLimit, safeVenuePhotoRequestLimit } from '@/utils/venue-photo-data';
+import {
+  safeStayPhotoSources,
+  safeVenuePhotoData,
+  safeVenuePhotoLimit,
+  safeVenuePhotoRequestLimit,
+} from '@/utils/venue-photo-data';
 import { VenuePhotoCarousel } from './VenuePhotoCarousel';
 
 export type VenuePhotoItem = {
@@ -18,6 +23,7 @@ export type VenuePhotoItem = {
 };
 
 export type VenuePhotoCachePolicy = 'none' | 'disk' | 'memory' | 'memory-disk';
+export type VenuePhotoRequestPriority = 'low' | 'high';
 
 const MAX_VENUE_PHOTOS = 10;
 
@@ -36,11 +42,24 @@ export function venuePhotosFor(
   const photoData = safeVenuePhotoData(venue);
   if (venue.category === 'Stay' && photoData.photoUris.length) {
     return safeStayPhotoSources(venue).map(photo => {
-      if (photo.kind === 'uri') return { uri: photo.uri, previewUri: photo.uri, attribution: photo.attribution || venue.name };
+      if (photo.kind === 'uri') {
+        return {
+          uri: photo.uri,
+          previewUri: photo.uri,
+          attribution: photo.attribution || venue.name,
+        };
+      }
       return {
         uri: getBangingPhotoUri(PANDA_PRODUCTION_API, venue.id, photo.index, photo.name, true, maxDimension),
         previewUri: getBangingPhotoUri(PANDA_PRODUCTION_API, venue.id, photo.index, photo.name, true, 400),
-        fallbackUri: getBangingPhotoUri(PANDA_PRODUCTION_API, venue.id, photo.index, photo.name, true, Math.min(maxDimension, 320)),
+        fallbackUri: getBangingPhotoUri(
+          PANDA_PRODUCTION_API,
+          venue.id,
+          photo.index,
+          photo.name,
+          true,
+          Math.min(maxDimension, 320),
+        ),
         attribution: photo.attribution || venue.name,
       };
     });
@@ -185,6 +204,7 @@ export function VenuePhoto({
         transition={transition}
         showPreview={showPreview}
         cachePolicy={cachePolicy}
+        requestPriority={photoVisibilitySurface && !isPhotoVisible ? 'low' : 'high'}
         prefetchAdjacentPhotos={prefetchAdjacentPhotos}
         showPagination={showPagination}
         onFirstPhotoLoad={onFirstPhotoLoad}

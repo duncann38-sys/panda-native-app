@@ -1,8 +1,8 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { createElement } from 'react';
+import { createElement, useMemo } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { getVenue } from '@/data/venues';
+import { getVenue, type Venue } from '@/data/venues';
 import { PandaIcon } from '@/components/PandaIcon';
 import NativeGoogleMap from '@/components/NativeGoogleMap';
 import { useLiveVenues } from '@/context/live-venues';
@@ -13,8 +13,22 @@ export default function VenueDirectionsScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { coordinates } = useLiveVenues();
-  const { id } = useLocalSearchParams<{ id: string }>();
-  const venue = getVenue(id ?? '');
+  const { id, venueData } = useLocalSearchParams<{ id: string; venueData?: string }>();
+  const venue = useMemo(() => {
+    const routeId = String(id ?? '');
+    const snapshot = Array.isArray(venueData) ? venueData[0] : venueData;
+    if (snapshot) {
+      try {
+        const parsed = JSON.parse(snapshot) as Venue;
+        if (parsed.id === routeId && typeof parsed.name === 'string' && typeof parsed.fullAddress === 'string') {
+          return parsed;
+        }
+      } catch {
+        // Old routes may not include a serialized venue snapshot.
+      }
+    }
+    return getVenue(routeId);
+  }, [id, venueData]);
 
   if (!venue) {
     return (
@@ -35,11 +49,10 @@ export default function VenueDirectionsScreen() {
   const encodedAddress = encodeURIComponent(venue.fullAddress);
   const webMapQuery = `https://maps.google.com/maps?q=${encodedAddress}&z=16&output=embed`;
   const goBackToVenue = () => {
-    if (router.canGoBack()) {
-      router.back();
-      return;
-    }
-    router.replace(`/venue/${venue.id}`);
+    router.replace({
+      pathname: '/venue/[id]',
+      params: { id: venue.id, venueData: JSON.stringify(venue) },
+    });
   };
 
   return (

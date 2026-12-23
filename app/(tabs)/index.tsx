@@ -42,7 +42,7 @@ import { PandaWordmark } from '@/components/PandaWordmark';
 import { SuggestionRow } from '@/components/SuggestionRow';
 import { StaySuggestionRow } from '@/components/StaySuggestionRow';
 import { StaySearchPanel, type StaySearchInput } from '@/components/StaySearchPanel';
-import { airbnbSearchUrl, expediaSearchUrl } from '@/utils/stay-booking';
+import { airbnbSearchUrl, expediaSearchUrl, stayBookingDestination } from '@/utils/stay-booking';
 import {
   collectStayPropertyPages,
   fetchLiveStayOffers,
@@ -1892,24 +1892,33 @@ export default function DiscoverScreen() {
     router.push({ pathname: '/panda-me', params: { shareVenueData: JSON.stringify(item) } });
   }, [router]);
   const bookStay = useCallback((item: Venue) => {
-    if (item.source === 'google_places') {
-      router.push({
-        pathname: '/venue/[id]/reservation',
-        params: { id: item.id, venueData: JSON.stringify(item), stayMode: '1' },
-      });
-      return;
-    }
-    if (item.stayAvailability?.bookingUrl) {
+    const destination = stayBookingDestination(item, staySearchInput);
+    if (destination.source === 'expedia_rate') {
       router.push({
         pathname: '/stay/search',
-        params: { provider: 'expedia', url: item.stayAvailability.bookingUrl, title: 'Book ' + item.name },
+        params: { provider: 'expedia', url: destination.url, title: 'View live room offer' },
       });
       return;
     }
-    const destination = [item.name, item.fullAddress || item.neighborhood].filter(Boolean).join(', ');
+    if (item.source === 'google_places' || destination.source === 'property_website') {
+      const venueForBooking = destination.source === 'property_website'
+        ? { ...item, website: destination.url }
+        : item;
+      const stayArea = [item.name, item.fullAddress || item.neighborhood].filter(Boolean).join(', ');
+      router.push({
+        pathname: '/venue/[id]/reservation',
+        params: {
+          id: item.id,
+          venueData: JSON.stringify(venueForBooking),
+          stayMode: '1',
+          expediaFallbackUrl: expediaSearchUrl(stayArea, staySearchInput),
+        },
+      });
+      return;
+    }
     router.push({
       pathname: '/stay/search',
-      params: { provider: 'expedia', url: expediaSearchUrl(destination, staySearchInput), title: 'Find booking options' },
+      params: { provider: 'expedia', url: destination.url, title: 'Find booking options' },
     });
   }, [router, staySearchInput]);
   const openStayPhotos = useCallback((item: Venue) => {

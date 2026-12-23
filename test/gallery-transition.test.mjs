@@ -54,10 +54,10 @@ test('visible and neighboring photos are prepared in memory before the next swip
   assert.match(carousel, /loadedPhotoUris\.current\.has\(currentUri\)[\s\S]{0,80}preloadAdjacentPhotos\(selectedIndex\)/);
   assert.match(gallery, /loadedPhotoUris\.current\.has\(currentUri\)[\s\S]{0,80}preloadAdjacentPhotos\(activeIndex\)/);
   assert.match(carousel, /if \(index === selectedIndex\) preloadAdjacentPhotos\(index\)/);
-  assert.match(gallery, /if \(index === activeIndex\) preloadAdjacentPhotos\(index\)/);
+  assert.match(gallery, /if \(visible && index === activeIndex\) preloadAdjacentPhotos\(index\)/);
   assert.match(carousel, /Image\.prefetch\(uri, cachePolicy\)/);
   assert.match(gallery, /Image\.prefetch\(uri, cachePolicy\)/);
-  assert.match(carousel, /Math\.abs\(index - selectedIndex\) <= 1/);
+  assert.match(carousel, /Math\.abs\(index - selectedIndex\) <= \(prefetchAdjacentPhotos \? 1 : 0\)/);
   assert.match(gallery, /Math\.abs\(index - activeIndex\) <= 1/);
   assert.match(carousel, /ActivityIndicator/);
   assert.match(gallery, /ActivityIndicator/);

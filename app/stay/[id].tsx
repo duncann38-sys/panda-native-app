@@ -13,6 +13,7 @@ import { useVenueCardDesign } from '@/hooks/useVenueCardDesign';
 import { pandaRatingMarks } from '@/utils/panda-rating';
 import { recordVenueActivity } from '@/utils/record-venue-activity';
 import { getStayPhotoVenue, rememberStayPhotoVenue } from '@/utils/stay-photo-session';
+import { expediaSearchUrl, stayBookingDestination } from '@/utils/stay-booking';
 
 const PANDA_RATING_ADULT = require('../../assets/images/panda-rating-adult.png');
 const PANDA_RATING_BABY = require('../../assets/images/panda-rating-baby.png');
@@ -96,9 +97,18 @@ export default function StayDetailScreen() {
   const rating = Number(venue.rating);
   const hasRating = Number.isFinite(rating) && rating > 0 && rating <= 5;
   const stayType = venue.type || 'Hotel or guest house';
-  const hasExpediaOffer = venue.source === 'expedia' && Boolean(venue.stayAvailability?.bookingUrl);
-  const bookingLabel = hasExpediaOffer ? 'View live room offer' : 'Book direct';
-  const bookingSource = hasExpediaOffer ? 'Live Expedia room offer' : 'Open the property booking link in Panda';
+  const bookingDestination = stayBookingDestination(venue);
+  const hasExpediaOffer = bookingDestination.source === 'expedia_rate';
+  const bookingLabel = hasExpediaOffer
+    ? 'View live room offer'
+    : bookingDestination.source === 'expedia_search' && venue.source !== 'google_places'
+      ? 'Find booking options'
+      : 'Book direct';
+  const bookingSource = hasExpediaOffer
+    ? 'Live Expedia room offer'
+    : bookingDestination.source === 'expedia_search'
+      ? 'Search booking options inside Panda'
+      : 'Open the property booking link in Panda';
   const nightlyAmount = venue.stayAvailability
     ? formatStayMoney(venue.stayAvailability.nightlyAmount, venue.stayAvailability.currency)
     : '';
@@ -107,16 +117,33 @@ export default function StayDetailScreen() {
     ? formatStayMoney(venue.stayAvailability.totalAmount, venue.stayAvailability.currency)
     : '';
   const onBook = () => {
-    if (hasExpediaOffer && venue.stayAvailability?.bookingUrl) {
-      router.push({ pathname: '/stay/search', params: { provider: 'expedia', url: venue.stayAvailability.bookingUrl, title: 'View live room offer' } });
+    if (hasExpediaOffer) {
+      router.push({ pathname: '/stay/search', params: { provider: 'expedia', url: bookingDestination.url, title: 'View live room offer' } });
       return;
     }
-    onDirectBooking();
+    if (venue.source === 'google_places' || bookingDestination.source === 'property_website') {
+      const venueForBooking = bookingDestination.source === 'property_website'
+        ? { ...venue, website: bookingDestination.url }
+        : venue;
+      router.push({
+        pathname: '/venue/[id]/reservation',
+        params: {
+          id: venue.id,
+          venueData: JSON.stringify(venueForBooking),
+          stayMode: '1',
+          expediaFallbackUrl: expediaSearchUrl(
+            [venue.name, venue.fullAddress || venue.neighborhood].filter(Boolean).join(', '),
+            venue.stayAvailability,
+          ),
+        },
+      });
+      return;
+    }
+    router.push({
+      pathname: '/stay/search',
+      params: { provider: 'expedia', url: bookingDestination.url, title: 'Find booking options' },
+    });
   };
-  const onDirectBooking = () => router.push({
-    pathname: '/venue/[id]/reservation',
-    params: { id: venue.id, venueData: JSON.stringify(venue), stayMode: '1' },
-  });
   const onDirections = () => {
     recordVenueActivity('directions_click', venue, 'discovery');
     router.push({
